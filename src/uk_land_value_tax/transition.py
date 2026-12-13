@@ -318,7 +318,7 @@ def _optional(value: Any, name: str, parse) -> float | None:
         return None
     if _is_boolean(value):
         raise ValueError(
-            f"{name} must be a number, or null to switch it off, got {value!r}"
+            f"{name} must be a number, or null to leave it unset, got {value!r}"
         )
     return parse(value, name)
 

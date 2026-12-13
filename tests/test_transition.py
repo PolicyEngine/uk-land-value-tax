@@ -524,7 +524,7 @@ def test_null_switches_every_test_off():
     ],
 )
 def test_false_does_not_switch_a_threshold_off(eligibility):
-    with pytest.raises(ValueError, match="or null to switch it off"):
+    with pytest.raises(ValueError, match="or null to leave it unset"):
         params_from_dict({"design": "deferral", "eligibility": eligibility})
 
 
