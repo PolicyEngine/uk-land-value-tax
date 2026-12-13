@@ -15,7 +15,9 @@ Each results file records the Microcosm release, the versions of PolicyEngine an
 
 \subsection{Council tax}
 
-Each household's council tax is its own bill from the survey, rescaled to the Band D rate of the local authority the household is placed in, so a household's bill reflects its own band and its own authority's rate. Where the survey gives a household's band but not its bill, the bill follows the statutory ratio of its band to Band D in its authority. Council Tax Reduction moves with the bill, so a household's net council tax is its bill less any reduction. Northern Ireland pays domestic rates, which are left as they are.
+Each household's council tax is its own bill from the survey, scaled by the ratio of the 2024--25 Band D rate of the local authority the household is placed in to the expected Band D rate of the group it was drawn from. Where the survey gives a household's band but not its bill, the bill follows the 2024--25 statutory ratio of its band to Band D in its authority. Council Tax Reduction moves with the bill, so a household's net council tax is its bill less any reduction. Northern Ireland pays domestic rates, which are left as they are.
+
+\todo{The council tax baseline is to be revisited on the scope issue. As implemented, authorities' mean bills come out right, but a household's bill keeps the level of the authority it was surveyed in, so the shares paying more and less may not. Update this paragraph if the rescale changes.}
 
 \todo{OPEN: Which council tax the land value tax replaces. One option replaces only the council tax on main residences, which the survey records, and says so in every result; the other also counts the council tax paid on second homes and empty homes, which the survey does not record.}
 

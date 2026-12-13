@@ -232,6 +232,11 @@
       "description": "Published cells withheld because they would reveal another by difference",
       "value": null
     },
+    "resWithheldPartner": {
+      "format": "count",
+      "description": "Published cells withheld because another published cell differs from them by too few survey households",
+      "value": null
+    },
     "resTabIncomeDecile": {
       "kind": "table",
       "description": "Results by equivalised household income decile, council tax replaced",
