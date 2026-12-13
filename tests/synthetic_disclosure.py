@@ -159,9 +159,10 @@ def synthetic_systems_with_seeds(draw, clones: bool = False):
     Seeds stand in for cells withheld for reasons the random system would
     rarely produce, so every rule gets exercised on cells above the floor.
     """
-    cells = draw(synthetic_cell_systems(clones=clones))
-    keys = sorted((c["table"], c["key"]) for c in cells)
-    seeds = draw(st.sets(st.sampled_from(keys), max_size=3)) if draw(st.booleans()) else set()
+    cells = draw(synthetic_cell_systems(clones=clones, max_households=32))
+    # Cells with a few members: withholding them puts the most rules to work.
+    keys = sorted((c["table"], c["key"]) for c in cells if len(c["members"]) >= 2)
+    seeds = draw(st.sets(st.sampled_from(keys), max_size=4)) if keys else set()
     return cells, {k: "partner" for k in sorted(seeds)}
 
 

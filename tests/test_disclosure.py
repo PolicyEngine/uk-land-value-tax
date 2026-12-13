@@ -41,6 +41,10 @@ PROPERTY_SETTINGS = settings(
     suppress_health_check=[HealthCheck.too_slow, HealthCheck.data_too_large],
 )
 
+# The reader checks and the monotonicity check get a larger budget: the
+# structures they guard against are rare in small random systems.
+ORACLE_SETTINGS = settings(PROPERTY_SETTINGS, max_examples=1000)
+
 floors = st.integers(1, 4)
 partner_gaps = st.integers(1, 4)
 
@@ -304,7 +308,7 @@ def test_unknown_seed_raises():
 # Properties on random synthetic systems.
 
 
-@PROPERTY_SETTINGS
+@ORACLE_SETTINGS
 @given(synthetic_systems_with_seeds(), floors, partner_gaps)
 def test_no_reader_reaches_a_withheld_cell_one_record_per_household(system, floor, gap):
     cells, seeds = system
@@ -313,7 +317,7 @@ def test_no_reader_reaches_a_withheld_cell_one_record_per_household(system, floo
     assert violations(cells, result.withheld, floor, gap, one_record_per_household=True) == []
 
 
-@PROPERTY_SETTINGS
+@ORACLE_SETTINGS
 @given(synthetic_systems_with_seeds(clones=True), floors, partner_gaps)
 def test_no_reader_reaches_a_withheld_cell_with_clones(system, floor, gap):
     cells, seeds = system
@@ -360,7 +364,7 @@ def test_pass_is_deterministic_whatever_the_input_order(system, floor, gap, rng)
     assert second.receipt == first.receipt
 
 
-@PROPERTY_SETTINGS
+@ORACLE_SETTINGS
 @given(synthetic_systems_with_seeds(), floors, partner_gaps, st.data())
 def test_adding_a_cell_never_releases_a_withheld_cell(system, floor, gap, data):
     cells, seeds = system
