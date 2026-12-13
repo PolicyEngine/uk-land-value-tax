@@ -2,6 +2,7 @@
 
 import json
 import math
+import time
 from collections import defaultdict
 from pathlib import Path
 
@@ -16,6 +17,7 @@ from uk_land_value_tax.constituency import (
     NUMERIC_FIELDS,
     REGION_NAMES,
     UK_CODE,
+    _shares,
     build_internal_table,
     build_tables_and_cells,
     disclosure_cells,
@@ -25,6 +27,7 @@ from uk_land_value_tax.constituency import (
 SETTINGS = settings(max_examples=100, deadline=None)
 SCHEMA_PATH = Path(__file__).resolve().parents[1] / "schemas" / "constituency_results.v1.json"
 CONSTITUENCY_PREFIX = {"E": "E14", "W": "W07", "S": "S14", "N": "N05"}
+NATION_BY_LETTER = {"E": "E92000001", "W": "W92000004", "S": "S92000003", "N": "N92000002"}
 MEAN_SOURCES = {
     "mean_lvt_gbp": "land_value_tax",
     "mean_council_tax_gbp": "council_tax",
@@ -85,7 +88,8 @@ def brute_force(arrays):
         keys = [
             ("constituency", arrays["constituency"][i]),
             ("region", arrays["region"][i]),
-            ("nation", UK_CODE),
+            ("nation", NATION_BY_LETTER[arrays["constituency"][i][0]]),
+            ("uk", UK_CODE),
         ]
         for key in keys:
             group = groups[key]
@@ -145,18 +149,27 @@ def test_shares_are_proportions_that_sum_to_at_most_one(arrays):
 @given(arrays=synthetic_population())
 def test_parent_totals_equal_the_sum_of_their_constituencies(arrays):
     rows = build_internal_table(arrays)
-    nation = next(row for row in rows if row["table"] == "nation")
+    uk = next(row for row in rows if row["table"] == "uk")
     constituencies = [row for row in rows if row["table"] == "constituency"]
+    regions = [row for row in rows if row["table"] == "region"]
     region_of = dict(zip(arrays["constituency"], arrays["region"]))
 
     def weighted(row, field):
         return 0.0 if row[field] is None else row[field] * row["households"]
 
-    parents = [(nation, constituencies)]
+    parents = [(uk, constituencies)]
     for row in rows:
         if row["table"] == "region":
             children = [c for c in constituencies if region_of[c["code"]] == row["code"]]
             parents.append((row, children))
+        elif row["table"] == "nation":
+            letter = row["code"][0]
+            parents.append((row, [c for c in constituencies if c["code"][0] == letter]))
+            # A nation is also the sum of its regions.
+            parents.append((row, [r for r in regions if r["code"][0] == letter]))
+    assert {row["code"] for row in rows if row["table"] == "nation"} == {
+        NATION_BY_LETTER[code[0]] for code in arrays["constituency"]
+    }
     for parent, children in parents:
         total = sum(child["households"] for child in children)
         assert close(parent["households"], total, total)
@@ -209,6 +222,7 @@ def test_cells_match_the_table_and_name_their_parents(arrays):
     rows, cells = build_tables_and_cells(arrays)
     _, members = brute_force(arrays)
     rows_by_key = by_key(rows)
+    cells_by_key = {(cell["table"], cell["key"]): cell for cell in cells}
     region_of = dict(zip(arrays["constituency"], arrays["region"]))
 
     assert [(cell["table"], cell["key"]) for cell in cells] == [
@@ -220,14 +234,17 @@ def test_cells_match_the_table_and_name_their_parents(arrays):
         assert cell["members"] == frozenset(members[key])
         assert len(cell["members"]) == rows_by_key[key]["distinct_survey_households"]
         if cell["table"] == "constituency":
-            assert cell["parents"] == [["region", region_of[cell["key"]]], ["nation", UK_CODE]]
-            assert cell["members"] <= next(
-                c["members"] for c in cells if (c["table"], c["key"]) == ("region", region_of[cell["key"]])
-            )
+            nation = NATION_BY_LETTER[cell["key"][0]]
+            assert cell["parents"] == [["region", region_of[cell["key"]]], ["nation", nation]]
         elif cell["table"] == "region":
-            assert cell["parents"] == [["nation", UK_CODE]]
+            assert cell["parents"] == [["nation", NATION_BY_LETTER[cell["key"][0]]]]
+        elif cell["table"] == "nation":
+            assert cell["parents"] == [["uk", UK_CODE]]
         else:
             assert cell["parents"] == []
+        # Every parent is itself a cell and holds every member of its child.
+        for table, parent_key in cell["parents"]:
+            assert cell["members"] <= cells_by_key[(table, parent_key)]["members"]
     assert disclosure_cells(arrays) == cells
 
 
@@ -302,15 +319,31 @@ def test_a_fixed_population_gives_hand_computed_rows():
     assert empty["distinct_survey_households"] == 0
     assert all(empty[field] is None for field in NUMERIC_FIELDS[1:])
 
-    nation = rows[("nation", UK_CODE)]
-    assert nation["name"] == "United Kingdom"
-    assert nation["households"] == 10.0
-    assert nation["distinct_survey_households"] == 2  # "a" counted once across clones
-    assert nation["mean_net_change_gbp"] == pytest.approx((3 * 500 - 1.5 + 4 * 500) / 10)
+    uk = rows[("uk", UK_CODE)]
+    assert uk["name"] == "United Kingdom"
+    assert uk["households"] == 10.0
+    assert uk["distinct_survey_households"] == 2  # "a" counted once across clones
+    assert uk["mean_net_change_gbp"] == pytest.approx((3 * 500 - 1.5 + 4 * 500) / 10)
+
+    england = rows[("nation", "E92000001")]
+    assert england["name"] == "England"
+    assert england["households"] == 6.0
+    assert england["distinct_survey_households"] == 2
+    wales = rows[("nation", "W92000004")]
+    assert wales["households"] == 4.0 and wales["distinct_survey_households"] == 1
+    # The listed Scottish constituency has no households, so Scotland's region
+    # and nation rows are empty but present.
+    assert rows[("nation", "S92000003")]["households"] == 0.0
+    assert [key for key in rows if key[0] == "nation"] == [
+        ("nation", "E92000001"),
+        ("nation", "W92000004"),
+        ("nation", "S92000003"),
+    ]
     assert [key for key in rows if key[0] == "region"] == [
         ("region", "E12000007"),
         ("region", "E12000008"),
         ("region", "W92000004"),
+        ("region", "S92000003"),
     ]
 
 
@@ -322,15 +355,37 @@ def test_a_listed_constituency_with_no_households_gets_an_empty_cell():
             "E14000002": "Synthetic South",
             "W07000001": "Synthetic West",
             "S14000001": "Synthetic Empty",
+            "E14000009": "Synthetic Empty English",
         },
     )
-    empty = next(cell for cell in cells if cell["key"] == "S14000001")
-    assert empty == {
+    by_cell = {(cell["table"], cell["key"]): cell for cell in cells}
+    # Outside England the code fixes the region as well as the nation.
+    assert by_cell[("constituency", "S14000001")] == {
         "table": "constituency",
         "key": "S14000001",
         "members": frozenset(),
-        "parents": [["nation", UK_CODE]],
+        "parents": [["region", "S92000003"], ["nation", "S92000003"]],
     }
+    # An English constituency's region needs data, so only its nation is known.
+    assert by_cell[("constituency", "E14000009")]["parents"] == [["nation", "E92000001"]]
+    for cell in cells:
+        for table, key in cell["parents"]:
+            assert (table, key) in by_cell
+    assert by_cell[("nation", "S92000003")]["parents"] == [["uk", UK_CODE]]
+    assert by_cell[("uk", UK_CODE)]["parents"] == []
+
+
+def test_a_malformed_listed_constituency_is_refused():
+    with pytest.raises(ValueError, match="malformed constituency codes in the names lookup"):
+        build_internal_table(
+            small_population(),
+            constituency_names={
+                "E14000001": "Synthetic North",
+                "E14000002": "Synthetic South",
+                "W07000001": "Synthetic West",
+                "X99": "Not a code",
+            },
+        )
 
 
 def test_an_unlisted_constituency_is_refused():
@@ -357,3 +412,93 @@ def test_validation_refuses_malformed_arrays(mutate, message):
     mutate(arrays)
     with pytest.raises(ValueError, match=message):
         validate_table_arrays(arrays)
+
+
+# Illustrative synthetic weights (hex floats, exact) for 35 households in one
+# constituency: one household is worse off and the rest better off. The three
+# weighted sums leave better/total + worse/total one ulp above 1, which once
+# sent an ulp-by-ulp repair loop through tens of millions of steps.
+_SLOW_SHARE_WEIGHTS = [
+    "0x1.d7ac71ced9febp-2", "0x1.279d849d6c7aap+7", "0x1.3d46ee9b56652p-6",
+    "0x1.5c7b741249c90p-10", "0x1.01240bbb1083dp+3", "0x1.c48998f84564fp+12",
+    "0x1.50d569b16d863p+8", "0x1.a73d995b86494p-1", "0x1.6483fa86a79a7p+11",
+    "0x1.6f1285ffa1db1p+4", "0x1.e342f327821c7p+19", "0x1.2d64ea6f26ebcp+13",
+    "0x1.d3333eb78abb5p+14", "0x1.bbe2771ffa1fbp-3", "0x1.80a8692750dd6p-6",
+    "0x1.fd7a46661fb2ap-5", "0x1.f13d073d89b82p+2", "0x1.45692f263d426p+5",
+    "0x1.ce3f396fcb6e8p-5", "0x1.46da76229756fp+13", "0x1.ff4b2e4567e2bp+15",
+    "0x1.65882c8a20473p-1", "0x1.2aff6537522c4p+5", "0x1.bf18be38ab174p+7",
+    "0x1.8c9073c58e376p+11", "0x1.5c13090ebe635p-6", "0x1.59412f52c1c2ap-2",
+    "0x1.d74380ec48624p+11", "0x1.03df6fc37984fp+7", "0x1.eb373369e121bp+16",
+    "0x1.577592645b4d9p+3", "0x1.2435d8d446882p+2", "0x1.25a7402235746p-1",
+    "0x1.ef1f7cfb9ac2cp-4", "0x1.67a3a24cfd160p+9",
+]
+_SLOW_SHARE_WORSE_OFF_INDEX = 14
+
+
+@pytest.mark.parametrize("worse_weight_scale", [1.0, 1e-4])
+def test_shares_of_a_rounding_heavy_group_are_quick_and_bounded(worse_weight_scale):
+    weights = np.array([float.fromhex(value) for value in _SLOW_SHARE_WEIGHTS])
+    weights[_SLOW_SHARE_WORSE_OFF_INDEX] *= worse_weight_scale
+    n = len(weights)
+    change = np.full(n, 5.0)
+    change[_SLOW_SHARE_WORSE_OFF_INDEX] = -5.0
+    arrays = {
+        "weight": weights,
+        "constituency": np.array(["E14000001"] * n, dtype=object),
+        "region": np.array(["E12000007"] * n, dtype=object),
+        "source_household_id": np.array([f"synthetic-{i}" for i in range(n)], dtype=object),
+        "baseline_net_income": np.full(n, 20_000.0),
+        "reform_net_income": 20_000.0 + change,
+        "council_tax": np.full(n, 1_000.0),
+        "land_value_tax": np.full(n, 1_000.0),
+        "land_value": np.full(n, 100_000.0),
+    }
+    start = time.perf_counter()
+    rows = build_internal_table(arrays)
+    assert time.perf_counter() - start < 5.0
+    for row in rows:
+        assert 0.0 <= row["share_better_off"] <= 1.0
+        assert 0.0 <= row["share_worse_off"] <= 1.0
+        assert row["share_better_off"] + row["share_worse_off"] <= 1.0
+        worse = weights[_SLOW_SHARE_WORSE_OFF_INDEX] / weights.sum()
+        assert row["share_worse_off"] == pytest.approx(worse, rel=1e-9, abs=1e-15)
+
+
+def test_shares_repair_a_one_ulp_overshoot_in_constant_time():
+    better, worse = 1.0, 1e-10
+    # Find a total a few ulps below better + worse that pushes the shares over 1.
+    total = better + worse
+    for _ in range(64):
+        total = float(np.nextafter(total, 0.0))
+        if better / total + worse / total > 1.0:
+            break
+    else:
+        pytest.fail("no overshooting total found")
+    start = time.perf_counter()
+    share_better, share_worse = _shares(better, worse, total)
+    assert time.perf_counter() - start < 0.1
+    assert share_better + share_worse == 1.0
+    assert share_worse == pytest.approx(worse / total, rel=1e-5)
+    assert share_better == better / total
+
+
+@settings(max_examples=300, deadline=None)
+@given(
+    better=finite(0, 1e12),
+    worse=finite(0, 1e12),
+    neither=finite(0, 1e12),
+    ulps_low=st.integers(0, 4),
+)
+def test_shares_stay_proportions_for_any_disjoint_sums(better, worse, neither, ulps_low):
+    total = better + worse + neither
+    for _ in range(ulps_low):
+        total = float(np.nextafter(total, 0.0))
+    if not total > 0:
+        return
+    share_better, share_worse = _shares(better, worse, total)
+    assert 0.0 <= share_better <= 1.0
+    assert 0.0 <= share_worse <= 1.0
+    assert share_better + share_worse <= 1.0
+    # The repair moves a share by a few ulps of 1 at most.
+    assert abs(share_better - min(better / total, 1.0)) <= 1e-14
+    assert abs(share_worse - min(worse / total, 1.0)) <= 1e-14

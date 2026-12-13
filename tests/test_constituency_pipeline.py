@@ -98,7 +98,7 @@ def test_cli_writes_the_internal_table_and_cells(
     rows = {(row["table"], row["code"]): row for row in table["rows"]}
     assert rows[("constituency", "E14000001")]["name"] == "Synthetic North"
     assert rows[("constituency", "S14000001")]["distinct_survey_households"] == 0
-    assert rows[("nation", "K02000001")]["distinct_survey_households"] == 3
+    assert rows[("uk", "K02000001")]["distinct_survey_households"] == 3
     assert [cell["key"] for cell in cells["cells"]] == [row["code"] for row in table["rows"]]
     assert cells["cells"][0]["members"] == sorted(cells["cells"][0]["members"])
 
