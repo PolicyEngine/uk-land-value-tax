@@ -213,6 +213,13 @@ def baseline_arrays(run: EngineRun, clone_id_multiplier: int | None, land_variab
             f"the dataset has no '{CONSTITUENCY_COLUMN}' column; constituency "
             "runs need Microcosm UK's local-area household data"
         )
+    # Dataset columns line up with model output by position, so check the
+    # engine kept the dataset's household order.
+    dataset_ids = run.household_column("household_id")
+    if dataset_ids is not None and not np.array_equal(
+        np.asarray(dataset_ids), np.asarray(run.calculate("household_id"))
+    ):
+        raise ValueError("the engine's household order differs from the dataset's")
     model_regions = [str(value) for value in run.calculate("region")]
     unknown = sorted(set(model_regions) - set(MODEL_REGION_CODES))
     if unknown:

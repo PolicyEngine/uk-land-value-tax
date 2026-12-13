@@ -183,6 +183,25 @@ def test_simulate_refuses_reform_runs_in_a_different_order(tmp_path):
         simulate(synthetic_release(tmp_path), SCENARIOS["A"], year=2026, engine=engine)
 
 
+def test_simulate_refuses_an_engine_that_reorders_households(tmp_path):
+    class ReorderingEngine(SyntheticEngine):
+        def run(self, *args, **kwargs):
+            synthetic_run = super().run(*args, **kwargs)
+            original = synthetic_run.calculate
+
+            def calculate(variable, map_to="household"):
+                values = original(variable, map_to)
+                return values[::-1] if variable == "household_id" and map_to == "household" else values
+
+            synthetic_run.calculate = calculate
+            return synthetic_run
+
+    with pytest.raises(ValueError, match="household order differs"):
+        simulate(
+            synthetic_release(tmp_path), SCENARIOS["A"], year=2026, engine=ReorderingEngine()
+        )
+
+
 def test_simulate_refuses_a_household_without_a_head(tmp_path):
     households, persons = synthetic_microcosm_households()
     persons = persons.copy()
