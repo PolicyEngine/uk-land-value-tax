@@ -3,11 +3,13 @@
 import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import BaselineTab from "../src/components/BaselineTab";
+import ConstituencyTab from "../src/components/constituency/ConstituencyTab";
 import MethodologyTab from "../src/components/MethodologyTab";
 import ReformTab from "../src/components/ReformTab";
 
 const TAB_OPTIONS = [
   { id: "reform", label: "Reform" },
+  { id: "constituencies", label: "Constituencies" },
   { id: "baseline", label: "Land baseline" },
   { id: "methodology", label: "Methodology" },
 ];
@@ -108,22 +110,28 @@ function Dashboard() {
           ))}
         </div>
 
-        {error && (
-          <p className="rounded-2xl border border-red-200 bg-red-50 p-6 text-sm text-red-700">
-            Error: {error}
-          </p>
-        )}
-        {loading && !error && (
-          <p className="rounded-2xl border border-slate-200 bg-white p-6 text-sm text-slate-500">
-            Loading data...
-          </p>
-        )}
-
-        {!loading && !error && data && (
+        {activeTab === "constituencies" ? (
+          <ConstituencyTab />
+        ) : (
           <>
-            {activeTab === "reform" && <ReformTab data={data} />}
-            {activeTab === "baseline" && <BaselineTab data={data} />}
-            {activeTab === "methodology" && <MethodologyTab data={data} />}
+            {error && (
+              <p className="rounded-2xl border border-red-200 bg-red-50 p-6 text-sm text-red-700">
+                Error: {error}
+              </p>
+            )}
+            {loading && !error && (
+              <p className="rounded-2xl border border-slate-200 bg-white p-6 text-sm text-slate-500">
+                Loading data...
+              </p>
+            )}
+
+            {!loading && !error && data && (
+              <>
+                {activeTab === "reform" && <ReformTab data={data} />}
+                {activeTab === "baseline" && <BaselineTab data={data} />}
+                {activeTab === "methodology" && <MethodologyTab data={data} />}
+              </>
+            )}
           </>
         )}
 

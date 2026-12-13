@@ -312,6 +312,147 @@
   .data-table tbody tr:hover {
     background: var(--pe-color-bg-secondary);
   }
+
+  /* Constituency map */
+  .constituency-map-frame {
+    height: min(78vh, 880px);
+    min-height: 420px;
+    border: 1px solid var(--pe-color-border-light);
+    border-radius: 18px;
+    background: var(--pe-color-bg-secondary);
+    overflow: hidden;
+  }
+
+  .constituency-map {
+    height: 100%;
+  }
+
+  .constituency-path {
+    cursor: pointer;
+    outline: none;
+  }
+
+  .constituency-path:hover {
+    opacity: 0.85;
+  }
+
+  .map-zoom-button {
+    display: flex;
+    height: 32px;
+    width: 32px;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--pe-color-border-light);
+    border-radius: 8px;
+    background: var(--pe-color-bg-primary);
+    color: var(--pe-color-gray-700);
+    font-size: 1.1rem;
+    line-height: 1;
+    box-shadow: 0 1px 2px color-mix(in srgb, var(--pe-color-gray-900) 8%, transparent);
+  }
+
+  .map-zoom-button:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+
+  .map-tooltip {
+    max-width: 220px;
+    border: 1px solid var(--pe-color-border-light);
+    border-radius: 10px;
+    background: var(--pe-color-bg-primary);
+    padding: 8px 10px;
+    font-size: var(--pe-font-size-xs);
+    line-height: 1.4;
+    box-shadow: 0 2px 6px rgba(16, 24, 40, 0.1);
+  }
+
+  .constituency-search {
+    border: 1px solid var(--pe-color-border-light);
+    border-radius: 999px;
+    background: var(--pe-color-bg-primary);
+    padding: 8px 14px;
+    font-size: var(--pe-font-size-sm);
+  }
+
+  .constituency-search-list {
+    position: absolute;
+    z-index: 20;
+    left: 0;
+    right: 0;
+    margin-top: 4px;
+    max-height: 280px;
+    overflow-y: auto;
+    border: 1px solid var(--pe-color-border-light);
+    border-radius: 12px;
+    background: var(--pe-color-bg-primary);
+    padding: 4px;
+    box-shadow: 0 10px 24px color-mix(in srgb, var(--pe-color-gray-900) 10%, transparent);
+  }
+
+  .constituency-search-list li {
+    cursor: pointer;
+    border-radius: 8px;
+    padding: 6px 10px;
+    font-size: var(--pe-font-size-sm);
+  }
+
+  .constituency-search-list li.active,
+  .constituency-search-list li:hover {
+    background: color-mix(in srgb, var(--pe-color-primary-50) 78%, var(--pe-color-bg-primary));
+  }
+
+  .constituency-table-wrap {
+    max-height: 70vh;
+    overflow: auto;
+    border: 1px solid var(--pe-color-border-light);
+    border-radius: 18px;
+  }
+
+  .constituency-table thead th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--pe-color-bg-primary);
+    white-space: nowrap;
+  }
+
+  .constituency-table tbody th {
+    text-align: left;
+    padding: 12px 14px;
+    border-bottom: 1px solid color-mix(in srgb, var(--pe-color-border-light) 70%, transparent);
+  }
+
+  .constituency-table tr.selected {
+    background: color-mix(in srgb, var(--pe-color-primary-50) 78%, var(--pe-color-bg-primary));
+  }
+
+  .table-sort-button {
+    font: inherit;
+    letter-spacing: inherit;
+    text-transform: inherit;
+    color: inherit;
+  }
+
+  .table-name-button {
+    text-align: left;
+    color: var(--pe-color-gray-900);
+  }
+
+  .table-name-button:hover {
+    color: var(--pe-color-primary-700);
+    text-decoration: underline;
+  }
+
+  .withheld-badge {
+    margin-left: 8px;
+    border-radius: 999px;
+    background: var(--pe-color-gray-100);
+    padding: 2px 8px;
+    font-size: 0.7rem;
+    font-weight: var(--pe-font-weight-medium);
+    color: var(--pe-color-gray-600);
+  }
 }
 
 @keyframes fadeIn {

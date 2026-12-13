@@ -1,0 +1,362 @@
+"use client";
+
+import { memo, useCallback, useMemo, useRef, useState } from "react";
+import {
+  classifyRow,
+  fillForRow,
+  WITHHELD_HATCH,
+  WITHHELD_PATTERN_ID,
+} from "../../lib/constituency/colorScale";
+import {
+  clampViewBox,
+  isZoomed,
+  viewBoxForFeature,
+  zoomViewBox,
+} from "../../lib/constituency/geometry";
+import { WITHHELD_MESSAGE } from "../../lib/constituency/measures";
+
+const BORDER_COLOR = "#FFFFFF";
+const HIGHLIGHT_COLOR = "#101828";
+const DRAG_THRESHOLD_PX = 4;
+
+export function describeRow(row, measure) {
+  const status = classifyRow(row, measure.id);
+  if (status === "withheld") return WITHHELD_MESSAGE;
+  if (status === "missing") return "No data";
+  return `${measure.label}: ${measure.format(row[measure.id])}`;
+}
+
+// The 650 constituency paths. Memoised so hovering, which only moves the
+// tooltip and the outline overlay, does not re-render every path.
+const PathLayer = memo(function PathLayer({ features, fills, statuses, labels, tabbableCode }) {
+  return (
+    <g>
+      {features.map((feature) => (
+        <path
+          key={feature.code}
+          data-code={feature.code}
+          data-status={statuses.get(feature.code)}
+          d={feature.d}
+          fill={fills.get(feature.code)}
+          fillRule="evenodd"
+          stroke={BORDER_COLOR}
+          strokeWidth={0.5}
+          vectorEffect="non-scaling-stroke"
+          className="constituency-path"
+          role="button"
+          aria-label={labels.get(feature.code)}
+          tabIndex={feature.code === tabbableCode ? 0 : -1}
+        />
+      ))}
+    </g>
+  );
+});
+
+function Outline({ feature, width, dashed = false }) {
+  if (!feature) return null;
+  return (
+    <path
+      d={feature.d}
+      fill="none"
+      fillRule="evenodd"
+      stroke={HIGHLIGHT_COLOR}
+      strokeWidth={width}
+      strokeDasharray={dashed ? "4 3" : undefined}
+      vectorEffect="non-scaling-stroke"
+      pointerEvents="none"
+    />
+  );
+}
+
+export default function ConstituencyMap({
+  features,
+  fullViewBox,
+  rowsByCode,
+  measure,
+  scale,
+  selectedCode,
+  zoomTarget,
+  onSelect,
+}) {
+  const containerRef = useRef(null);
+  const svgRef = useRef(null);
+  const dragRef = useRef(null);
+  const suppressClickRef = useRef(false);
+  const [viewBox, setViewBox] = useState(fullViewBox);
+  const [hover, setHover] = useState(null);
+  const [focusCode, setFocusCode] = useState(null);
+
+  const featuresByCode = useMemo(
+    () => new Map(features.map((feature) => [feature.code, feature])),
+    [features],
+  );
+  const order = useMemo(
+    () =>
+      [...features]
+        .sort((a, b) => a.name.localeCompare(b.name, "en-GB"))
+        .map((feature) => feature.code),
+    [features],
+  );
+
+  const { fills, statuses, labels } = useMemo(() => {
+    const fillMap = new Map();
+    const statusMap = new Map();
+    const labelMap = new Map();
+    for (const feature of features) {
+      const row = rowsByCode.get(feature.code);
+      fillMap.set(feature.code, fillForRow(row, measure.id, scale));
+      statusMap.set(feature.code, classifyRow(row, measure.id));
+      labelMap.set(feature.code, `${feature.name}. ${describeRow(row, measure)}`);
+    }
+    return { fills: fillMap, statuses: statusMap, labels: labelMap };
+  }, [features, rowsByCode, measure, scale]);
+
+  // Frame a constituency picked from search or the table. Adjusting state
+  // while rendering, rather than in an effect, avoids drawing the old view
+  // first.
+  const [framedTarget, setFramedTarget] = useState(null);
+  if (zoomTarget !== framedTarget) {
+    setFramedTarget(zoomTarget);
+    const feature = zoomTarget ? featuresByCode.get(zoomTarget.code) : null;
+    if (feature) {
+      setViewBox(viewBoxForFeature(feature, fullViewBox));
+    }
+  }
+
+  const tabbableCode = focusCode ?? selectedCode ?? order[0];
+  const zoomed = isZoomed(viewBox, fullViewBox);
+
+  const toContainerPoint = useCallback((x, y) => {
+    const svg = svgRef.current;
+    const container = containerRef.current;
+    const matrix = svg?.getScreenCTM?.();
+    if (!svg || !container || !matrix) return null;
+    const point = new DOMPoint(x, y).matrixTransform(matrix);
+    const rect = container.getBoundingClientRect();
+    return { x: point.x - rect.left, y: point.y - rect.top };
+  }, []);
+
+  function placeTooltip(code, x, y, fromFocus = false) {
+    const width = containerRef.current?.clientWidth ?? 0;
+    setHover({ code, x, y, fromFocus, flip: width > 0 && x > width - 220 });
+  }
+
+  function codeFromEvent(event) {
+    return event.target?.getAttribute?.("data-code") ?? null;
+  }
+
+  function handlePointerDown(event) {
+    suppressClickRef.current = false;
+    if (!zoomed || event.button !== 0) return;
+    dragRef.current = { x: event.clientX, y: event.clientY, viewBox, moved: false };
+  }
+
+  function handlePointerMove(event) {
+    const drag = dragRef.current;
+    if (drag) {
+      const dx = event.clientX - drag.x;
+      const dy = event.clientY - drag.y;
+      if (!drag.moved && Math.hypot(dx, dy) < DRAG_THRESHOLD_PX) return;
+      if (!drag.moved) {
+        drag.moved = true;
+        svgRef.current?.setPointerCapture?.(event.pointerId);
+      }
+      const rect = svgRef.current.getBoundingClientRect();
+      const unitsPerPixel = Math.max(drag.viewBox[2] / rect.width, drag.viewBox[3] / rect.height);
+      const [x, y, width, height] = drag.viewBox;
+      setViewBox(
+        clampViewBox([x - dx * unitsPerPixel, y - dy * unitsPerPixel, width, height], fullViewBox),
+      );
+      setHover(null);
+      return;
+    }
+    if (event.pointerType === "touch") return;
+    const code = codeFromEvent(event);
+    if (!code) {
+      setHover(null);
+      return;
+    }
+    const rect = containerRef.current.getBoundingClientRect();
+    placeTooltip(code, event.clientX - rect.left, event.clientY - rect.top);
+  }
+
+  function handlePointerUp() {
+    if (dragRef.current?.moved) {
+      suppressClickRef.current = true;
+    }
+    dragRef.current = null;
+  }
+
+  function handleClick(event) {
+    if (suppressClickRef.current) {
+      suppressClickRef.current = false;
+      return;
+    }
+    const code = codeFromEvent(event);
+    if (code) onSelect(code);
+  }
+
+  function showFocusTooltip(code) {
+    const feature = featuresByCode.get(code);
+    const point = feature ? toContainerPoint(feature.anchor[0], feature.anchor[1]) : null;
+    if (point) {
+      placeTooltip(code, point.x, point.y, true);
+    } else {
+      setHover(null);
+    }
+  }
+
+  function handleFocus(event) {
+    const code = codeFromEvent(event);
+    if (!code) return;
+    setFocusCode(code);
+    showFocusTooltip(code);
+  }
+
+  function handleBlur(event) {
+    if (!svgRef.current?.contains(event.relatedTarget)) {
+      setHover((current) => (current?.fromFocus ? null : current));
+    }
+  }
+
+  function focusConstituency(code) {
+    const element = svgRef.current?.querySelector(`[data-code="${code}"]`);
+    element?.focus();
+  }
+
+  function handleKeyDown(event) {
+    const code = codeFromEvent(event);
+    if (!code) return;
+    const index = order.indexOf(code);
+    let next = null;
+    switch (event.key) {
+      case "ArrowRight":
+      case "ArrowDown":
+        next = order[(index + 1) % order.length];
+        break;
+      case "ArrowLeft":
+      case "ArrowUp":
+        next = order[(index - 1 + order.length) % order.length];
+        break;
+      case "Home":
+        next = order[0];
+        break;
+      case "End":
+        next = order[order.length - 1];
+        break;
+      case "Enter":
+      case " ":
+        event.preventDefault();
+        onSelect(code);
+        return;
+      case "Escape":
+        setHover(null);
+        return;
+      default:
+        return;
+    }
+    event.preventDefault();
+    focusConstituency(next);
+  }
+
+  const hoverFeature = hover ? featuresByCode.get(hover.code) : null;
+  const hoverRow = hover ? rowsByCode.get(hover.code) : null;
+  const selectedFeature = selectedCode ? featuresByCode.get(selectedCode) : null;
+
+  return (
+    <div ref={containerRef} className="constituency-map relative">
+      <div className="absolute right-2 top-2 z-[2] flex flex-col gap-1">
+        <button
+          type="button"
+          className="map-zoom-button"
+          aria-label="Zoom in"
+          onClick={() => setViewBox((current) => zoomViewBox(current, 0.5, fullViewBox))}
+        >
+          +
+        </button>
+        <button
+          type="button"
+          className="map-zoom-button"
+          aria-label="Zoom out"
+          disabled={!zoomed}
+          onClick={() =>
+            setViewBox((current) => clampViewBox(zoomViewBox(current, 2, fullViewBox), fullViewBox))
+          }
+        >
+          −
+        </button>
+        <button
+          type="button"
+          className="map-zoom-button text-xs"
+          aria-label="Show the whole map"
+          disabled={!zoomed}
+          onClick={() => setViewBox(fullViewBox)}
+        >
+          ⟲
+        </button>
+      </div>
+
+      <svg
+        ref={svgRef}
+        viewBox={viewBox.join(" ")}
+        preserveAspectRatio="xMidYMid meet"
+        className="h-full w-full"
+        style={{ touchAction: zoomed ? "none" : "auto", cursor: zoomed ? "grab" : "default" }}
+        role="group"
+        aria-label={`Map of ${features.length} Westminster constituencies coloured by ${measure.label.toLowerCase()}. Tab into the map, then use the arrow keys to move between constituencies in alphabetical order and Enter to select one.`}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerUp}
+        onPointerLeave={() => setHover((current) => (current?.fromFocus ? current : null))}
+        onClick={handleClick}
+        onFocus={handleFocus}
+        onBlur={handleBlur}
+        onKeyDown={handleKeyDown}
+      >
+        <defs>
+          <pattern
+            id={WITHHELD_PATTERN_ID}
+            width="6"
+            height="6"
+            patternUnits="userSpaceOnUse"
+            patternTransform="rotate(45)"
+          >
+            <rect width="6" height="6" fill={WITHHELD_HATCH.background} />
+            <line x1="0" y1="0" x2="0" y2="6" stroke={WITHHELD_HATCH.stroke} strokeWidth="2" />
+          </pattern>
+        </defs>
+        <PathLayer
+          features={features}
+          fills={fills}
+          statuses={statuses}
+          labels={labels}
+          tabbableCode={tabbableCode}
+        />
+        <Outline feature={selectedFeature} width={2.5} />
+        {hoverFeature && hoverFeature.code !== selectedCode ? (
+          <Outline feature={hoverFeature} width={1.5} dashed={hover?.fromFocus} />
+        ) : null}
+      </svg>
+
+      {hover && hoverFeature ? (
+        <div
+          className="map-tooltip pointer-events-none absolute z-[3]"
+          style={{
+            left: hover.x,
+            top: hover.y,
+            transform: `translate(${hover.flip ? "calc(-100% - 12px)" : "12px"}, -50%)`,
+          }}
+          role="presentation"
+        >
+          <p className="font-semibold text-slate-900">{hoverFeature.name}</p>
+          <p className="mt-1 text-slate-700">{describeRow(hoverRow, measure)}</p>
+        </div>
+      ) : null}
+
+      <p className="sr-only" aria-live="polite">
+        {hover?.fromFocus && hoverFeature ? labels.get(hoverFeature.code) : ""}
+      </p>
+    </div>
+  );
+}

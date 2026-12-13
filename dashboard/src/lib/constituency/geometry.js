@@ -106,7 +106,23 @@ export function zoomViewBox(viewBox, factor, fullViewBox) {
   const [, , fullWidth, fullHeight] = fullViewBox;
   const nextWidth = Math.min(width * factor, fullWidth);
   const nextHeight = Math.min(height * factor, fullHeight);
+  if (nextWidth >= fullWidth && nextHeight >= fullHeight) {
+    return [...fullViewBox];
+  }
   const cx = x + width / 2;
   const cy = y + height / 2;
   return [cx - nextWidth / 2, cy - nextHeight / 2, nextWidth, nextHeight];
+}
+
+// Keep a zoomed viewBox's centre over the map so panning cannot lose it.
+export function clampViewBox(viewBox, fullViewBox) {
+  const [x, y, width, height] = viewBox;
+  const [fx, fy, fullWidth, fullHeight] = fullViewBox;
+  const cx = Math.min(Math.max(x + width / 2, fx), fx + fullWidth);
+  const cy = Math.min(Math.max(y + height / 2, fy), fy + fullHeight);
+  return [cx - width / 2, cy - height / 2, width, height];
+}
+
+export function isZoomed(viewBox, fullViewBox) {
+  return viewBox[2] < fullViewBox[2] - 1e-6 || viewBox[3] < fullViewBox[3] - 1e-6;
 }

@@ -1,21 +1,22 @@
-import { palette } from "@policyengine/ui-kit";
+import { colors } from "@policyengine/ui-kit/legacy/tokens/colors";
 import { DIVERGING_GRAY_TEAL, interpolateColor } from "@policyengine/ui-kit/charts";
 
 // Losses run to grey and gains to teal, as in PolicyEngine's other maps.
 export const DIVERGING_COLORS = DIVERGING_GRAY_TEAL;
 
-export const SEQUENTIAL_COLORS = [
-  palette.teal[100],
-  palette.teal[300],
-  palette.teal[500],
-  palette.teal[700],
-  palette.teal[900],
-];
+// The ui-kit's teal ramp (legacy "primary" holds the same values as the
+// theme palette's teal; importing it avoids pulling the whole ui-kit barrel
+// into the page bundle).
+const teal = colors.primary;
+// Legacy "secondary" holds the theme palette's gray values.
+const gray = colors.secondary;
 
-export const NO_DATA_FILL = palette.gray[300];
+export const SEQUENTIAL_COLORS = [teal[100], teal[300], teal[500], teal[700], teal[900]];
+
+export const NO_DATA_FILL = gray[300];
 export const WITHHELD_PATTERN_ID = "constituency-withheld-hatch";
 export const WITHHELD_FILL = `url(#${WITHHELD_PATTERN_ID})`;
-export const WITHHELD_HATCH = { background: palette.gray[100], stroke: palette.gray[500] };
+export const WITHHELD_HATCH = { background: gray[100], stroke: gray[500] };
 
 const NICE_STEPS = [1, 2, 2.5, 5, 10];
 

@@ -8,7 +8,9 @@ import {
   signedArea2,
 } from "../scripts/build_constituency_geometry.js";
 import {
+  clampViewBox,
   geometryToPath,
+  isZoomed,
   prepareMapFeatures,
   viewBoxForFeature,
   zoomViewBox,
@@ -102,6 +104,14 @@ describe("SVG paths", () => {
     const framed = viewBoxForFeature({ bbox: [10, 10, 12, 12] }, full, 20);
     expect(framed[2] / framed[3]).toBeCloseTo(0.5);
     expect(framed[2]).toBeGreaterThanOrEqual(20);
+  });
+
+  test("panning keeps the view centred over the map", () => {
+    const full = [0, 0, 100, 200];
+    expect(clampViewBox([500, -500, 50, 100], full)).toEqual([75, -50, 50, 100]);
+    expect(clampViewBox([10, 10, 50, 100], full)).toEqual([10, 10, 50, 100]);
+    expect(isZoomed([10, 10, 50, 100], full)).toBe(true);
+    expect(isZoomed(full, full)).toBe(false);
   });
 });
 

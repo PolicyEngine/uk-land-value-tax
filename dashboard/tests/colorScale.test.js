@@ -11,6 +11,7 @@ import {
   niceCeiling,
   SEQUENTIAL_COLORS,
   WITHHELD_FILL,
+  WITHHELD_HATCH,
 } from "../src/lib/constituency/colorScale.js";
 import { getMeasure, MAP_MEASURES } from "../src/lib/constituency/measures.js";
 
@@ -27,7 +28,10 @@ describe("palette", () => {
     for (const color of SEQUENTIAL_COLORS) {
       expect(teal).toContain(lower(color));
     }
-    expect(Object.values(palette.gray).map(lower)).toContain(lower(NO_DATA_FILL));
+    const gray = Object.values(palette.gray).map(lower);
+    expect(gray).toContain(lower(NO_DATA_FILL));
+    expect(gray).toContain(lower(WITHHELD_HATCH.background));
+    expect(gray).toContain(lower(WITHHELD_HATCH.stroke));
   });
 
   test("the toggle offers the five measures, one diverging", () => {
