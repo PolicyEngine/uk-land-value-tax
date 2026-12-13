@@ -13,7 +13,7 @@
 | Retrieved | 2026-12-13T13:43:15Z |
 | Licence | Open Government Licence v3.0 (the item's licence link: https://www.ons.gov.uk/methodology/geography/licences) |
 | Downloaded file | Esri JSON, 659,689 bytes, sha256 `96f20f217262616e6b6070c24223e647a5fd38ccbd9714c833c71d6ebe2e6837` |
-| Committed file | quantised GeoJSON, 516,398 bytes, sha256 `a823a5e9a92b9f8a6724720ef36963b9e3f0c90f3af3aa626e3ded4b7d0137fc` |
+| Committed file | quantised GeoJSON-shaped file in EPSG:27700 (not WGS84), 516,398 bytes, sha256 `a823a5e9a92b9f8a6724720ef36963b9e3f0c90f3af3aa626e3ded4b7d0137fc` |
 
 Required attribution, which the map footer shows:
 
@@ -29,4 +29,4 @@ cd dashboard
 bun scripts/build_constituency_geometry.js pcon24_buc_esri.json
 ```
 
-`scripts/build_constituency_geometry.js` keeps the British National Grid coordinates (EPSG:27700) the query asks for, divides them by 100 and rounds them, so each unit is 100 m and the map can draw them as SVG coordinates without a projection library. It drops consecutive duplicate points and the rings that collapse at that grid (50 islets of about a hectare or less, 36 of them in Na h-Eileanan an Iar), groups each hole with the outer ring that contains it, and writes RFC 7946 ring order. The ONS 500 m generalisation is the only line simplification. Feature properties are `code` (the ONS `PCON24CD`) and `name` (`PCON24NM`).
+`scripts/build_constituency_geometry.js` keeps the British National Grid coordinates (EPSG:27700) the query asks for, divides them by 100 and rounds them, so each unit is 100 m and the map can draw them as SVG coordinates without a projection library. It drops consecutive duplicate points and the rings that collapse at that grid (50 islets of about a hectare or less, 36 of them in Na h-Eileanan an Iar), groups each hole with the outer ring that contains it, and winds outer rings anticlockwise and holes clockwise. The result is GeoJSON in shape but not RFC 7946 GeoJSON: its coordinates are EPSG:27700 on a 100 m grid, not WGS84 longitude and latitude, so generic GeoJSON tools will misplace it unless told the coordinate system. The ONS 500 m generalisation is the only line simplification. Feature properties are `code` (the ONS `PCON24CD`) and `name` (`PCON24NM`).

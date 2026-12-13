@@ -4,9 +4,11 @@
 //   bun scripts/make_illustrative_constituency_fixture.js
 //
 // Every figure is synthetic: a fixed sawtooth pattern over the constituencies
-// in code order, in round numbers, with no link to any model, survey or
-// administrative source. The file sets "illustrative": true, so the page shows
-// an "Illustrative data" banner over it.
+// in code order, with no link to any model, survey or administrative source.
+// Each figure repeats one digit (11,111 households, £1,111, £111,111, 22%) so
+// a screenshot or the raw JSON cannot pass for results. The file sets
+// "illustrative": true, so the page shows an "Illustrative data" banner over
+// it, and the scenario claims no revenue neutrality.
 
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -40,13 +42,13 @@ export function syntheticRow(index, { code, name }) {
   return {
     code,
     name,
-    households: 40000 + (index % 10) * 1000,
-    mean_net_change_gbp: (((index * 8) % 21) - 10) * 50,
-    share_better_off: ((index * 3) % 10) / 20,
-    share_worse_off: ((index * 7 + 4) % 10) / 20,
-    mean_lvt_gbp: 1000 + (index % 20) * 100,
-    mean_council_tax_gbp: 1500 + (index % 15) * 100,
-    mean_land_value_gbp: 100000 + (index % 25) * 10000,
+    households: 11111 * (1 + (index % 9)),
+    mean_net_change_gbp: 111 * (((index * 8) % 19) - 9),
+    share_better_off: (11 * ((index * 3) % 5)) / 100,
+    share_worse_off: (11 * ((index * 2 + 4) % 5)) / 100,
+    mean_lvt_gbp: 1111 * (1 + ((index * 4) % 9)),
+    mean_council_tax_gbp: 1111 * (1 + ((index * 5 + 2) % 9)),
+    mean_land_value_gbp: 111111 * (1 + ((index * 2) % 9)),
     withheld: false,
     withheld_reason: null,
   };
@@ -82,7 +84,7 @@ export function buildIllustrativeFixture(geojson) {
       id: "illustrative-synthetic-fixture",
       label: "Illustrative synthetic data, not model results",
       lvt_rate: 0.01,
-      revenue_neutral: true,
+      revenue_neutral: false,
       replaces: ["council_tax"],
       year: 2026,
     },

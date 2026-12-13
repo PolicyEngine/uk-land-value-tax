@@ -66,22 +66,39 @@ describe("shipped illustrative fixture", () => {
     }
   });
 
-  test("spreads each synthetic measure over many values", () => {
+  test("spreads each synthetic measure over several values", () => {
     const live = fixture.rows.filter((row) => !row.withheld);
     const distinct = (field) => new Set(live.map((row) => row[field])).size;
-    expect(distinct("mean_net_change_gbp")).toBe(21);
-    expect(distinct("share_better_off")).toBeGreaterThanOrEqual(10);
-    expect(distinct("share_worse_off")).toBeGreaterThanOrEqual(10);
-    expect(distinct("mean_lvt_gbp")).toBeGreaterThanOrEqual(10);
-    expect(distinct("mean_land_value_gbp")).toBeGreaterThanOrEqual(10);
+    expect(distinct("mean_net_change_gbp")).toBe(19);
+    expect(distinct("share_better_off")).toBe(5);
+    expect(distinct("share_worse_off")).toBe(5);
+    expect(distinct("mean_lvt_gbp")).toBe(9);
+    expect(distinct("mean_land_value_gbp")).toBe(9);
+    expect(distinct("households")).toBe(9);
   });
 
-  test("uses round, obviously synthetic figures", () => {
+  test("uses figures that repeat one digit, so they cannot pass for results", () => {
+    const repeatsOneDigit = (value) => /^(\d)\1*$/.test(String(Math.abs(value)));
     for (const row of fixture.rows.filter((r) => !r.withheld)) {
-      expect(Math.abs(row.mean_net_change_gbp % 50)).toBe(0);
-      expect(row.mean_land_value_gbp % 10000).toBe(0);
-      expect(Math.round(row.share_better_off * 20)).toBeCloseTo(row.share_better_off * 20, 9);
+      for (const field of [
+        "households",
+        "mean_net_change_gbp",
+        "mean_lvt_gbp",
+        "mean_council_tax_gbp",
+        "mean_land_value_gbp",
+      ]) {
+        expect(Number.isInteger(row[field])).toBe(true);
+        expect(repeatsOneDigit(row[field])).toBe(true);
+      }
+      for (const field of ["share_better_off", "share_worse_off"]) {
+        expect(Math.round(row[field] * 100) % 11).toBe(0);
+      }
+      expect(row.share_better_off + row.share_worse_off).toBeLessThanOrEqual(1);
     }
+  });
+
+  test("claims no revenue neutrality", () => {
+    expect(fixture.scenario.revenue_neutral).toBe(false);
   });
 });
 
