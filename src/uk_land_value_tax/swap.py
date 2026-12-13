@@ -4,7 +4,9 @@ Two scenarios replace existing taxes with a flat land value tax at the rate
 that raises the same revenue:
 
 * scenario A replaces council tax;
-* scenario B replaces council tax and stamp duty land tax.
+* scenario B replaces council tax and stamp duty land tax, which applies in
+  England and Northern Ireland. Wales's land transaction tax and Scotland's
+  land and buildings transaction tax stay in place.
 
 The revenue-neutral rate is ``rate = revenue replaced / land base``, both
 weighted sums over households. Council tax is counted net of council tax
