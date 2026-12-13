@@ -150,6 +150,8 @@ def test_household_change_is_replaced_tax_minus_rate_times_land():
         ([-5.0], [1.0], [1.0], "replaced revenue must be non-negative"),
         ([1.0, 2.0], [1.0], [1.0], "equal lengths"),
         ([float("nan")], [1.0], [1.0], "finite"),
+        ([1e10], [1e-300], [1.0], "no finite rate"),
+        ([1e300], [1.0], [1e300], "must be finite"),
     ],
 )
 def test_revenue_neutral_rate_refuses_degenerate_inputs(replaced, land, weights, message):

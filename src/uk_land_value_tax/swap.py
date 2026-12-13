@@ -117,9 +117,11 @@ def revenue_neutral_rate(replaced, land, weights) -> float:
     """Flat land value tax rate that raises the weighted replaced revenue.
 
     ``rate = sum(w * replaced) / sum(w * land)``. Raises ``ValueError`` when
-    the weighted land base is not positive (no finite rate exists), when the
-    weighted replaced revenue is negative, or when weights or land values are
-    negative, so the rate returned is always finite and non-negative.
+    the weighted land base is not positive, when the weighted replaced revenue
+    is negative, when weights or land values are negative, when a weighted sum
+    overflows, or when the division overflows (a land base so small that no
+    finite rate exists), so the rate returned is always finite and
+    non-negative.
     """
     replaced = _as_float_array("replaced", replaced)
     land = _as_float_array("land", land)
@@ -130,13 +132,22 @@ def revenue_neutral_rate(replaced, land, weights) -> float:
         raise ValueError("weights must be non-negative")
     if np.any(land < 0):
         raise ValueError("land values must be non-negative")
-    revenue = float(np.dot(weights, replaced))
-    land_base = float(np.dot(weights, land))
+    # Overflow is checked just below, so numpy need not warn about it.
+    with np.errstate(over="ignore"):
+        revenue = float(np.dot(weights, replaced))
+        land_base = float(np.dot(weights, land))
+    if not (np.isfinite(revenue) and np.isfinite(land_base)):
+        raise ValueError("the weighted replaced revenue and land base must be finite")
     if not land_base > 0:
         raise ValueError(f"the weighted land base must be positive, got {land_base}")
     if revenue < 0:
         raise ValueError(f"the weighted replaced revenue must be non-negative, got {revenue}")
-    return revenue / land_base
+    rate = revenue / land_base
+    if not np.isfinite(rate):
+        raise ValueError(
+            f"no finite rate raises {revenue} on a land base of {land_base}"
+        )
+    return rate
 
 
 def land_value_tax(land, rate: float) -> np.ndarray:
