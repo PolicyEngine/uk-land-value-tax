@@ -1,0 +1,7 @@
+{
+  "design": "alternative_rates",
+  "illustrative": true,
+  "description": "Illustrative defaults for testing the code, not a proposal. Each factor scales the revenue-neutral rate; 1 is the revenue-neutral swap.",
+  "replaces": "council_tax",
+  "factors": [0.5, 0.75, 1.0, 1.25, 1.5]
+}
