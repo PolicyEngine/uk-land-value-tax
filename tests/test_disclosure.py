@@ -277,6 +277,14 @@ def test_households_with_no_region_are_protected_within_their_nation():
     [
         ([cell("region", "R", {"a"}, [("nation", "N")])], "not a cell"),
         ([cell("region", "R", {"a"}), cell("region", "R2", {"a"}, [("region", "R")])], "own table"),
+        (
+            [
+                cell("geo", "N", {"a"}),
+                cell("other", "R", {"a"}, [("geo", "N")]),
+                cell("geo", "C", {"a"}, [("other", "R")]),
+            ],
+            "own table",
+        ),
         ([cell("region", "R", {"a"}), cell("constituency", "C", {"b"}, [("region", "R")])], "outside"),
         ([cell("region", "R", {"a"}), cell("region", "R", {"a"})], "more than once"),
         (

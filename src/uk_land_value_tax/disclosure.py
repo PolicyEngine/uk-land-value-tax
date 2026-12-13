@@ -177,6 +177,13 @@ class _Cells:
                     )
 
         self.ancestors: list[frozenset[int]] = self._ancestors()
+        for i, ancestors in enumerate(self.ancestors):
+            for a in ancestors:
+                if self.table[a] == self.table[i]:
+                    raise ValueError(
+                        f"cell {self.keys[i]} sums into {self.keys[a]} in its own table; "
+                        "each table must hold one level"
+                    )
 
         self.member_cells: dict[str, list[int]] = {}
         for i, members in enumerate(self.members):
