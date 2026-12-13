@@ -20,28 +20,31 @@ The loader rejects unknown keys, so a misspelt parameter fails loudly instead of
 | `illustrative` | `true` while the values are placeholders |
 | `description` | Plain-English summary of the design |
 | `replaces` | `council_tax` (net of council tax reduction), or `council_tax_and_sdlt` to replace stamp duty land tax (annualised) as well |
-| `rate` | `revenue_neutral` (revenue replaced divided by the weighted land base) or an explicit annual rate on land value; not used by `alternative_rates`, which always scales the revenue-neutral rate |
+
+`deferral.json` and `phase_in.json` also take `rate`: `revenue_neutral` (revenue replaced divided by the weighted land base) or an explicit annual rate on land value. `alternative_rates.json` rejects `rate`, because that design always scales the revenue-neutral rate.
 
 ## `deferral.json`
 
-A household is eligible when it has land value tax to pay and passes every enabled test. Set a test to `null` or `false` to switch it off; with every test off, every household with tax to pay is eligible.
+A household is eligible when it has land value tax to pay and passes every enabled test. Set a test to `null` to switch it off. The two yes-or-no tests, `owner_occupier` and `age_or_income.pension_age`, also switch off with `false`; the number thresholds take only `null`, and `false` there is an error. With every test off, every household with tax to pay is eligible.
+
+Switching a whole test on never adds a household. Inside `age_or_income`, though, the two parts combine by `join`: with `or`, turning on a second part widens the test and can add households; with `and` it narrows the test.
 
 | Key | Meaning |
 |---|---|
 | `eligibility.owner_occupier` | Tenure is `owner_outright` or `owner_mortgage` |
 | `eligibility.age_or_income.pension_age` | The household counts as pension age |
-| `eligibility.age_or_income.income_below` | Gross household income, £ a year, strictly below this |
+| `eligibility.age_or_income.income_below` | Gross household income, £ a year, strictly below this: income equal to it fails |
 | `eligibility.age_or_income.join` | `or`: either enabled part passes; `and`: both must |
-| `eligibility.tax_above_share_of_income` | First-year land value tax strictly above this share of gross household income |
-| `eligibility.land_value_floor` | Land value, £, at or above this |
+| `eligibility.tax_above_share_of_income` | First-year land value tax strictly above this share of gross household income: tax equal to it fails |
+| `eligibility.land_value_floor` | Land value, £, at or above this: land value equal to it passes |
 | `deferred_amount.mode` | `all` defers the whole first-year tax; `above_share_of_income` defers the part above a share of income |
-| `deferred_amount.share_of_income` | The share for `above_share_of_income`; `null` uses the eligibility test's share |
+| `deferred_amount.share_of_income` | The share for `above_share_of_income`; `null` uses the eligibility test's share, looked up when the design runs |
 | `interest.annual_rate` | Interest charged on deferred sums |
 | `interest.year_one_accrual_fraction` | Part of a year over which year-one deferred sums accrue interest: 1 if all are deferred from the first day, 0.5 if they fall due evenly through the year |
 
 Negative incomes count as zero in both share-of-income rules. Interest is recorded for year one only and adds to the deferred balance; it is not revenue received. Every eligible household is treated as taking up deferral; no take-up rate is modelled. The rate stays at the full swap's rate, so deferral lowers first-year revenue rather than raising the rate.
 
-The result holds, per household, `eligible`, `tax_due_before_deferral`, `tax_due_now`, `amount_deferred`, `interest_year_one` and `net_change_first_year`; weighted `totals`, including `weighted_eligible_households` and `first_year_revenue_effect` (minus the total deferred); and an `internal` dict of distinct survey household counts for the disclosure pass, which is never published.
+The result holds, per household, `eligible`, `tax_due_before_deferral`, `tax_due_now`, `amount_deferred`, `interest_year_one` and `net_change_first_year`; weighted `totals`, including `weighted_eligible_households` and `first_year_revenue_effect` (minus the total deferred); and an `internal` dict of distinct survey household counts across the whole input, which is never published. The disclosure pass works on cells of `source_household_id` values, which the constituency aggregator builds from the per-household `eligible` and `amount_deferred` arrays; the `internal` counts are a cross-check on those cells.
 
 ## `phase_in.json`
 

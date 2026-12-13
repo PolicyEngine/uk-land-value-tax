@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import dataclasses
+import json
+
 import numpy as np
 import pytest
 from synthetic_transition_households import synthetic_small_households
@@ -13,6 +16,7 @@ from uk_land_value_tax.transition import (
     DeferralParams,
     PhaseInParams,
     build_swap,
+    deferral_eligibility,
     distinct_survey_households,
     params_from_dict,
     revenue_neutral_rate,
@@ -251,6 +255,95 @@ def test_deferral_with_stamp_duty_replaced(households):
     )
 
 
+def _boundary_households(income, land):
+    return {
+        "tenure": np.array(["owner_outright"] * 4),
+        "is_pension_age": np.zeros(4, dtype=bool),
+        "household_income": np.array(income, dtype=float),
+        "land_value": np.array(land, dtype=float),
+    }
+
+
+# Every household owes 1,000. The numbers are exact binary fractions, so each
+# comparison sits exactly on, just under or just over its boundary.
+@pytest.mark.parametrize(
+    "eligibility, income, land, expected",
+    [
+        # Income must be strictly below the threshold: income equal to it fails.
+        (
+            DeferralEligibility(age_or_income=AgeOrIncomeTest(income_below=4000)),
+            [4000, 3999.5, 4000.5, -1],
+            [100000] * 4,
+            [False, True, False, True],
+        ),
+        (
+            DeferralEligibility(age_or_income=AgeOrIncomeTest(income_below=0)),
+            [0, -0.5, 0.5, -1000],
+            [100000] * 4,
+            [False, True, False, True],
+        ),
+        # Tax must be strictly above the share of income: tax equal to it fails.
+        (
+            DeferralEligibility(tax_above_share_of_income=0.25),
+            [4000, 3999.5, 4000.5, 0],
+            [100000] * 4,
+            [False, True, False, True],
+        ),
+        # Land value at or above the floor passes: land equal to it passes.
+        (
+            DeferralEligibility(land_value_floor=100000),
+            [0] * 4,
+            [100000, 99999.5, 100000.5, 0],
+            [True, False, True, False],
+        ),
+    ],
+)
+def test_eligibility_boundaries(eligibility, income, land, expected):
+    households = _boundary_households(income, land)
+    tax_due = np.full(4, 1000.0)
+    assert deferral_eligibility(households, eligibility, tax_due).tolist() == expected
+
+
+def test_income_equal_to_the_threshold_fails_end_to_end(households):
+    # Row 0 has income 15,000; row 2 is given an income of exactly zero.
+    households["household_income"] = np.array([15000.0, 60000.0, 0.0, 10000.0, -500.0])
+
+    def eligible(threshold):
+        test = AgeOrIncomeTest(income_below=threshold)
+        params = DeferralParams(eligibility=DeferralEligibility(age_or_income=test))
+        return run_deferral(households, params).eligible.tolist()
+
+    assert eligible(15000) == [False, False, True, False, True]
+    assert eligible(15000.5) == [True, False, True, False, True]
+    assert eligible(0) == [False, False, False, False, True]
+
+
+def test_tax_equal_to_the_share_of_income_fails_end_to_end(households):
+    # Row 2 owes 3,000 at the 1% rate; at an income of 12,000 that is a quarter.
+    households["household_income"] = np.array(
+        [15000.0, 60000.0, 12000.0, 10000.0, -500.0]
+    )
+    assert build_swap(households).land_value_tax[2] == 0.25 * 12000.0
+    params = DeferralParams(
+        eligibility=DeferralEligibility(tax_above_share_of_income=0.25)
+    )
+    eligible = run_deferral(households, params).eligible.tolist()
+    assert eligible == [False, False, False, False, True]
+
+
+def test_a_second_part_widens_the_age_or_income_test_under_or(households):
+    def eligible(**kwargs):
+        test = AgeOrIncomeTest(income_below=20000, **kwargs)
+        params = DeferralParams(eligibility=DeferralEligibility(age_or_income=test))
+        return run_deferral(households, params).eligible.tolist()
+
+    assert eligible() == [True, False, False, False, True]
+    # Row 2 is pension age with an income of 30,000: "or" adds it.
+    assert eligible(pension_age=True, join="or") == [True, False, True, False, True]
+    # Row 4 is not pension age: "and" drops it.
+    assert eligible(pension_age=True, join="and") == [True, False, False, False, False]
+
+
 # --- Phase-in ---------------------------------------------------------------
 
 
@@ -336,7 +429,8 @@ def test_deferral_amount_share_defaults_to_the_eligibility_share():
             "deferred_amount": {"mode": "above_share_of_income"},
         }
     )
-    assert params.deferred_amount_share_of_income == 0.07
+    assert params.deferred_amount_share_of_income is None
+    assert params.amount_share_of_income == 0.07
 
 
 @pytest.mark.parametrize(
@@ -358,7 +452,7 @@ def test_deferral_amount_share_defaults_to_the_eligibility_share():
                 "design": "deferral",
                 "eligibility": {"age_or_income": {"income_below": True}},
             },
-            "finite number",
+            "number, or null",
         ),
         (
             {"design": "deferral", "eligibility": {"owner_occupier": 1}},
@@ -401,3 +495,96 @@ def test_phase_in_schedule_list_sets_the_years():
     params = params_from_dict({"design": "phase_in", "schedule": [0.2, 0.6, 1.0]})
     assert params.years == 3
     np.testing.assert_allclose(params.shares(), [0, 0.2, 0.6, 1.0])
+
+
+def test_null_switches_every_test_off():
+    params = params_from_dict(
+        {
+            "design": "deferral",
+            "eligibility": {
+                "owner_occupier": None,
+                "age_or_income": {"pension_age": None, "income_below": None},
+                "tax_above_share_of_income": None,
+                "land_value_floor": None,
+            },
+        }
+    )
+    assert params.eligibility == DeferralEligibility()
+    assert params.eligibility.owner_occupier is False
+    assert params.eligibility.age_or_income.pension_age is False
+    assert not params.eligibility.age_or_income.enabled
+
+
+@pytest.mark.parametrize(
+    "eligibility",
+    [
+        {"land_value_floor": False},
+        {"tax_above_share_of_income": False},
+        {"age_or_income": {"income_below": False}},
+    ],
+)
+def test_false_does_not_switch_a_threshold_off(eligibility):
+    with pytest.raises(ValueError, match="or null to switch it off"):
+        params_from_dict({"design": "deferral", "eligibility": eligibility})
+
+
+@pytest.mark.parametrize(
+    "data, message",
+    [
+        ({"design": ["deferral"]}, "design must be one of"),
+        (
+            {"design": "deferral", "replaces": ["council_tax"]},
+            "replaces must be one of",
+        ),
+        ({"design": "phase_in", "schedule": 5}, "schedule must be"),
+        ({"design": "phase_in", "schedule": None}, "schedule must be"),
+        (
+            {"design": "deferral", "eligibility": {"age_or_income": {"join": ["or"]}}},
+            "join must be one of",
+        ),
+        ({"design": "deferral", "deferred_amount": {"mode": ["all"]}}, "mode must be"),
+        ({"design": "deferral", "rate": ["revenue_neutral"]}, "finite number"),
+        ({"design": "deferral", "rate": "flat"}, "finite number"),
+        ({"design": "phase_in", "years": "5"}, "at least 1"),
+    ],
+)
+def test_badly_typed_parameters_raise_value_error(data, message):
+    with pytest.raises(ValueError, match=message):
+        params_from_dict(data)
+
+
+def test_a_json_integer_too_large_for_a_float_is_refused():
+    text = '{"design": "deferral", "eligibility": {"land_value_floor": 1%s}}'
+    data = json.loads(text % ("0" * 400))
+    with pytest.raises(ValueError, match="finite number"):
+        params_from_dict(data)
+
+
+def test_numpy_scalars_are_accepted_as_parameters():
+    test = AgeOrIncomeTest(pension_age=np.bool_(True), income_below=np.int64(20000))
+    assert test.pension_age is True
+    assert type(test.income_below) is float
+    assert test.income_below == 20000.0
+    assert DeferralParams(rate=np.float32(0.5)).rate == 0.5
+    phase_in = PhaseInParams(years=np.int64(2), schedule=np.array([0.5, 1.0]))
+    assert type(phase_in.years) is int
+    assert phase_in.schedule == (0.5, 1.0)
+    with pytest.raises(ValueError, match="true or false"):
+        AgeOrIncomeTest(pension_age=1)
+
+
+def test_the_amount_share_follows_replaced_eligibility():
+    params = DeferralParams(
+        eligibility=DeferralEligibility(tax_above_share_of_income=0.05),
+        deferred_amount_mode="above_share_of_income",
+    )
+    changed = dataclasses.replace(
+        params, eligibility=DeferralEligibility(tax_above_share_of_income=0.2)
+    )
+    assert changed.amount_share_of_income == 0.2
+    with pytest.raises(ValueError, match=r"needs deferred_amount\.share_of_income"):
+        dataclasses.replace(params, eligibility=DeferralEligibility())
+    explicit = dataclasses.replace(params, deferred_amount_share_of_income=0.1)
+    assert explicit.amount_share_of_income == 0.1
+    no_test = dataclasses.replace(explicit, eligibility=DeferralEligibility())
+    assert no_test.amount_share_of_income == 0.1

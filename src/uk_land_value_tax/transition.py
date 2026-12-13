@@ -39,10 +39,14 @@ Assumptions, stated plainly:
 * Every household that passes the tests and has tax to defer is treated as
   deferring; the module does not model take-up.
 
-Outputs fall into two groups. Per-household arrays and weighted totals can be
-tabulated by the constituency aggregator. Each result's ``internal`` dict holds
-distinct survey household counts for the disclosure pass; those counts are
-internal and are never published.
+Per-household arrays and weighted totals can be tabulated by the constituency
+aggregator. That aggregator also builds the disclosure cells: their members are
+the ``source_household_id`` values of the rows a cell covers, which for
+deferral means the rows where ``eligible`` is true or ``amount_deferred`` is
+above zero. The deferral result's ``internal`` dict holds distinct survey
+household counts across the whole input, as a cross-check on those cells and
+for a national row's ``distinct_survey_households``. Those counts are internal
+and are never published.
 
 This module has run only on synthetic data.
 """
@@ -52,6 +56,7 @@ from __future__ import annotations
 import itertools
 import json
 import math
+import numbers
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -208,7 +213,7 @@ class Swap:
 
 
 def _check_replaces(replaces: str) -> None:
-    if replaces not in REPLACED_FIELDS:
+    if not isinstance(replaces, str) or replaces not in REPLACED_FIELDS:
         raise ValueError(
             f"replaces must be one of {sorted(REPLACED_FIELDS)}, got {replaces!r}"
         )
@@ -252,7 +257,7 @@ def _build_swap(
     replaced = _replaced_per_household(arrays, replaces)
     replaced_revenue = _weighted_sum(replaced, weight)
     land_base = _weighted_sum(land, weight)
-    if rate == REVENUE_NEUTRAL:
+    if _is_revenue_neutral(rate):
         if land_base <= 0:
             raise ValueError(
                 "the weighted land base is zero, so no rate can replace revenue"
@@ -278,14 +283,26 @@ def _build_swap(
 # ---------------------------------------------------------------------------
 
 
+def _is_boolean(value: Any) -> bool:
+    return isinstance(value, (bool, np.bool_))
+
+
 def _is_number(value: Any) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool)
+    # numbers.Real covers Python ints and floats and numpy integer and float
+    # scalars; booleans are refused even though Python counts them as ints.
+    return isinstance(value, numbers.Real) and not _is_boolean(value)
 
 
 def _finite_number(value: Any, name: str) -> float:
-    if not _is_number(value) or not math.isfinite(value):
-        raise ValueError(f"{name} must be a finite number, got {value!r}")
-    return float(value)
+    if _is_number(value):
+        try:
+            number = float(value)
+        except OverflowError:
+            # An integer too large for a float, such as a JSON 1e400 written out.
+            number = math.inf
+        if math.isfinite(number):
+            return number
+    raise ValueError(f"{name} must be a finite number, got {value!r}")
 
 
 def _non_negative_number(value: Any, name: str) -> float:
@@ -296,19 +313,41 @@ def _non_negative_number(value: Any, name: str) -> float:
 
 
 def _optional(value: Any, name: str, parse) -> float | None:
-    return None if value is None else parse(value, name)
+    """A number that may be left unset; ``None`` (JSON ``null``) leaves it unset."""
+    if value is None:
+        return None
+    if _is_boolean(value):
+        raise ValueError(
+            f"{name} must be a number, or null to switch it off, got {value!r}"
+        )
+    return parse(value, name)
 
 
 def _boolean(value: Any, name: str) -> bool:
-    if not isinstance(value, bool):
+    if not _is_boolean(value):
         raise ValueError(f"{name} must be true or false, got {value!r}")
-    return value
+    return bool(value)
+
+
+def _switch(value: Any, name: str) -> bool:
+    """A yes-or-no eligibility test; ``None`` (JSON ``null``) switches it off."""
+    return False if value is None else _boolean(value, name)
+
+
+def _is_revenue_neutral(value: Any) -> bool:
+    return isinstance(value, str) and value == REVENUE_NEUTRAL
 
 
 def _rate_spec(value: Any) -> RateSpec:
-    if value == REVENUE_NEUTRAL:
+    if _is_revenue_neutral(value):
         return REVENUE_NEUTRAL
     return _non_negative_number(value, "rate")
+
+
+def _choice(value: Any, choices: Sequence[str], name: str) -> str:
+    if not isinstance(value, str) or value not in choices:
+        raise ValueError(f"{name} must be one of {tuple(choices)}, got {value!r}")
+    return value
 
 
 def _mapping(value: Any, name: str) -> Mapping[str, Any]:
@@ -335,9 +374,13 @@ class AgeOrIncomeTest:
     """Pension age, income below a threshold, or both.
 
     The test is on when ``pension_age`` is true or ``income_below`` is set.
-    With ``join="or"`` a household passes if any enabled part passes; with
-    ``join="and"`` it must pass every enabled part. Income is gross household
-    income in pounds a year and must be strictly below the threshold.
+    ``pension_age`` is switched off by ``False`` or ``None``, and
+    ``income_below`` by ``None``. With ``join="or"`` a household passes if any
+    enabled part passes; with ``join="and"`` it must pass every enabled part.
+    So once one part is on, enabling the other widens the test under ``"or"``
+    (it can add households) and narrows it under ``"and"``. Income is gross
+    household income in pounds a year and must be strictly below the
+    threshold: income equal to the threshold fails.
     """
 
     pension_age: bool = False
@@ -345,15 +388,17 @@ class AgeOrIncomeTest:
     join: str = "or"
 
     def __post_init__(self) -> None:
-        _boolean(self.pension_age, "age_or_income.pension_age")
-        if self.income_below is not None:
-            object.__setattr__(
-                self,
-                "income_below",
-                _finite_number(self.income_below, "age_or_income.income_below"),
-            )
-        if self.join not in AGE_INCOME_JOINS:
-            raise ValueError(f"age_or_income.join must be one of {AGE_INCOME_JOINS}")
+        object.__setattr__(
+            self,
+            "pension_age",
+            _switch(self.pension_age, "age_or_income.pension_age"),
+        )
+        object.__setattr__(
+            self,
+            "income_below",
+            _optional(self.income_below, "age_or_income.income_below", _finite_number),
+        )
+        _choice(self.join, AGE_INCOME_JOINS, "age_or_income.join")
 
     @property
     def enabled(self) -> bool:
@@ -366,7 +411,7 @@ class AgeOrIncomeTest:
         data = _mapping(data, "age_or_income")
         _reject_unknown(data, {"pension_age", "income_below", "join"}, "age_or_income")
         return cls(
-            pension_age=data.get("pension_age", False),
+            pension_age=data.get("pension_age"),
             income_below=data.get("income_below"),
             join=data.get("join", "or"),
         )
@@ -379,12 +424,16 @@ class DeferralEligibility:
     * ``owner_occupier``: tenure is ``owner_outright`` or ``owner_mortgage``.
     * ``age_or_income``: see :class:`AgeOrIncomeTest`.
     * ``tax_above_share_of_income``: first-year land value tax is strictly
-      above this share of gross household income (negative income counts as zero).
-    * ``land_value_floor``: land value is at or above this many pounds.
+      above this share of gross household income (negative income counts as
+      zero); tax exactly equal to the share fails.
+    * ``land_value_floor``: land value is at or above this many pounds; land
+      value exactly at the floor passes.
 
-    ``None`` or ``False`` switches a test off. With every test off, every
-    household with land value tax to pay is eligible. A household with no
-    land value tax to pay is never eligible: it has nothing to defer.
+    ``None`` switches any test off; the yes-or-no tests (``owner_occupier``
+    and ``age_or_income.pension_age``) are also switched off by ``False``.
+    With every test off, every household with land value tax to pay is
+    eligible. A household with no land value tax to pay is never eligible:
+    it has nothing to defer.
     """
 
     owner_occupier: bool = False
@@ -393,7 +442,11 @@ class DeferralEligibility:
     land_value_floor: float | None = None
 
     def __post_init__(self) -> None:
-        _boolean(self.owner_occupier, "eligibility.owner_occupier")
+        object.__setattr__(
+            self,
+            "owner_occupier",
+            _switch(self.owner_occupier, "eligibility.owner_occupier"),
+        )
         if not isinstance(self.age_or_income, AgeOrIncomeTest):
             raise ValueError("eligibility.age_or_income must be an AgeOrIncomeTest")
         object.__setattr__(
@@ -431,7 +484,7 @@ class DeferralEligibility:
             "eligibility",
         )
         return cls(
-            owner_occupier=data.get("owner_occupier", False),
+            owner_occupier=data.get("owner_occupier"),
             age_or_income=AgeOrIncomeTest.from_dict(data.get("age_or_income")),
             tax_above_share_of_income=data.get("tax_above_share_of_income"),
             land_value_floor=data.get("land_value_floor"),
@@ -444,9 +497,12 @@ class DeferralParams:
 
     * ``deferred_amount_mode``: ``"all"`` defers an eligible household's whole
       first-year land value tax; ``"above_share_of_income"`` defers only the
-      part above ``deferred_amount_share_of_income`` of gross household
-      income. That share defaults to the eligibility test's
-      ``tax_above_share_of_income`` and must be set if that test is off.
+      part above a share of gross household income. That share is
+      ``deferred_amount_share_of_income`` when it is set; when it is ``None``
+      it is the eligibility test's ``tax_above_share_of_income``, and one of
+      the two must be set. :attr:`amount_share_of_income` gives the share in
+      use. It is looked up each time it is read, so a copy made with
+      ``dataclasses.replace`` and new eligibility follows the new test.
     * ``annual_interest_rate``: interest charged on deferred sums.
     * ``year_one_accrual_fraction``: the part of a year over which year-one
       deferred sums accrue interest before the year ends. 1 treats every sum
@@ -467,25 +523,27 @@ class DeferralParams:
         object.__setattr__(self, "rate", _rate_spec(self.rate))
         if not isinstance(self.eligibility, DeferralEligibility):
             raise ValueError("eligibility must be a DeferralEligibility")
-        if self.deferred_amount_mode not in DEFERRED_AMOUNT_MODES:
-            raise ValueError(
-                f"deferred_amount.mode must be one of {DEFERRED_AMOUNT_MODES}, "
-                f"got {self.deferred_amount_mode!r}"
-            )
-        share = _optional(
-            self.deferred_amount_share_of_income,
-            "deferred_amount.share_of_income",
-            _non_negative_number,
+        _choice(
+            self.deferred_amount_mode, DEFERRED_AMOUNT_MODES, "deferred_amount.mode"
         )
-        if self.deferred_amount_mode == "above_share_of_income" and share is None:
-            share = self.eligibility.tax_above_share_of_income
-            if share is None:
-                raise ValueError(
-                    "deferred_amount.mode 'above_share_of_income' needs "
-                    "deferred_amount.share_of_income or the "
-                    "eligibility.tax_above_share_of_income test"
-                )
-        object.__setattr__(self, "deferred_amount_share_of_income", share)
+        object.__setattr__(
+            self,
+            "deferred_amount_share_of_income",
+            _optional(
+                self.deferred_amount_share_of_income,
+                "deferred_amount.share_of_income",
+                _non_negative_number,
+            ),
+        )
+        if (
+            self.deferred_amount_mode == "above_share_of_income"
+            and self.amount_share_of_income is None
+        ):
+            raise ValueError(
+                "deferred_amount.mode 'above_share_of_income' needs "
+                "deferred_amount.share_of_income or the "
+                "eligibility.tax_above_share_of_income test"
+            )
         object.__setattr__(
             self,
             "annual_interest_rate",
@@ -499,6 +557,13 @@ class DeferralParams:
                 "interest.year_one_accrual_fraction must be between 0 and 1"
             )
         object.__setattr__(self, "year_one_accrual_fraction", fraction)
+
+    @property
+    def amount_share_of_income(self) -> float | None:
+        """The share of income kept as tax due now under ``above_share_of_income``."""
+        if self.deferred_amount_share_of_income is not None:
+            return self.deferred_amount_share_of_income
+        return self.eligibility.tax_above_share_of_income
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> DeferralParams:
@@ -541,8 +606,13 @@ class DeferralResult:
     * ``net_change_first_year``: tax replaced minus ``tax_due_now``.
 
     ``totals`` holds weighted totals that may be published once the
-    disclosure pass clears them. ``internal`` holds distinct survey household
-    counts for that pass and is never published.
+    disclosure pass clears them. That pass works on cells whose members are
+    ``source_household_id`` values, which the constituency aggregator builds
+    from the per-household ``eligible`` and ``amount_deferred > 0`` flags.
+    ``internal`` holds distinct survey household counts across the whole
+    input (all rows, eligible rows, deferring rows), as a cross-check on
+    those cells and for a national row's ``distinct_survey_households``. It
+    is never published.
     """
 
     params: DeferralParams
@@ -566,7 +636,11 @@ def deferral_eligibility(
 
     Each test is monotone in its threshold: raising ``income_below`` never
     removes a household, and raising ``tax_above_share_of_income`` or
-    ``land_value_floor`` never adds one. Switching a test on never adds one.
+    ``land_value_floor`` never adds one. Switching a whole test on, from off,
+    never adds a household. Within the age-or-income test, enabling a second
+    part (pension age alongside an income threshold, or the reverse) widens
+    the test under ``join="or"``, so it can add households, and narrows it
+    under ``join="and"``.
     """
     tax_due = np.asarray(tax_due, dtype=float)
     eligible = tax_due > 0
@@ -620,7 +694,7 @@ def run_deferral(
         tax_now = np.where(eligible, 0.0, tax)
     else:
         income = np.maximum(arrays["household_income"], 0.0)
-        kept = params.deferred_amount_share_of_income * income
+        kept = params.amount_share_of_income * income
         tax_now = np.where(eligible, np.minimum(tax, kept), tax)
     # Computing the deferred amount as a difference keeps 0 <= deferred <= tax
     # and tax_now <= tax exactly in floating point.
@@ -695,22 +769,30 @@ class PhaseInParams:
         _check_replaces(self.replaces)
         object.__setattr__(self, "rate", _rate_spec(self.rate))
         if (
-            isinstance(self.years, bool)
-            or not isinstance(self.years, int)
+            _is_boolean(self.years)
+            or not isinstance(self.years, numbers.Integral)
             or self.years < 1
         ):
             raise ValueError(
                 f"years must be a whole number of at least 1, got {self.years!r}"
             )
-        if isinstance(self.schedule, str):
-            if self.schedule != "linear":
+        object.__setattr__(self, "years", int(self.years))
+        schedule = self.schedule
+        if isinstance(schedule, str):
+            if schedule != "linear":
                 raise ValueError(
-                    f"schedule must be 'linear' or a list of shares, got {self.schedule!r}"
+                    f"schedule must be 'linear' or a list of shares, got {schedule!r}"
                 )
             return
-        shares = tuple(
-            _finite_number(value, "schedule share") for value in self.schedule
-        )
+        if isinstance(schedule, np.ndarray):
+            schedule = schedule.tolist()
+        if isinstance(schedule, (bytes, bytearray)) or not isinstance(
+            schedule, Sequence
+        ):
+            raise ValueError(
+                f"schedule must be 'linear' or a list of shares, got {schedule!r}"
+            )
+        shares = tuple(_finite_number(value, "schedule share") for value in schedule)
         if len(shares) != self.years:
             raise ValueError(
                 f"schedule has {len(shares)} shares but years is {self.years}; "
@@ -728,7 +810,7 @@ class PhaseInParams:
 
     def shares(self) -> np.ndarray:
         """Shares of the full swap for years 0 to N (``s_0 = 0``, ``s_N = 1``)."""
-        if self.schedule == "linear":
+        if isinstance(self.schedule, str):
             return np.arange(self.years + 1, dtype=float) / self.years
         return np.array((0.0, *self.schedule), dtype=float)
 
@@ -903,7 +985,7 @@ def params_from_dict(data: Mapping[str, Any]) -> DesignParams:
     """Parse a parameter dict; its ``design`` key picks the design."""
     data = _mapping(data, "parameters")
     design = data.get("design")
-    if design not in _PARAM_CLASSES:
+    if not isinstance(design, str) or design not in _PARAM_CLASSES:
         raise ValueError(f"design must be one of {DESIGNS}, got {design!r}")
     if "illustrative" in data:
         _boolean(data["illustrative"], "illustrative")
