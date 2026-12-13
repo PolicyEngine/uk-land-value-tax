@@ -1,0 +1,154 @@
+\section{Results}
+\label{sec:results}
+
+Table~\ref{tab:headline} summarises the two scenarios. A household is better off if its net income rises by more than a pound a year, and worse off if it falls by more than a pound a year. Unless stated, results are for the first scenario, in which a land value tax replaces council tax.
+
+\begin{table}[htbp]
+\centering
+\caption{The two scenarios}
+\label{tab:headline}
+\begin{tabular}{lrr}
+\toprule
+ & Council tax & Council tax and \\
+ & replaced & stamp duty replaced \\
+\midrule
+Revenue-neutral rate (share of land value a year) & \resCtRate & \resCtSdltRate \\
+Households better off & \resCtShareBetter & \resCtSdltShareBetter \\
+Households worse off & \resCtShareWorse & \resCtSdltShareWorse \\
+Constituencies where most households are better off & \resSeatsMostBetter & \resSeatsMostBetterSdlt \\
+\bottomrule
+\end{tabular}
+
+\medskip
+{\footnotesize\emph{Note:} Fiscal year 2026--27. Council tax revenue replaced: \resCtRevenue; stamp duty land tax revenue replaced: \resSdltRevenue.}
+\end{table}
+
+Among households that are better off, the mean gain is \resCtMeanGain a year; among households that are worse off, the mean change is \resCtMeanLoss a year.
+
+\subsection{By constituency}
+\label{sec:geography}
+
+Figure~\ref{fig:map} maps the mean change in household net income in each constituency, and the downloadable tables give every constituency's figures: the mean change in net income, the shares of households better and worse off, and the mean council tax, land value tax and land value per household. Results are published for \resSeatsPublished constituencies; the rest are withheld under the disclosure rules in Section~\ref{sec:disclosure}. Constituency means range from \resSeatMeanChangeLow to \resSeatMeanChangeHigh a year. Table~\ref{tab:nation} counts the constituencies in each nation, and Table~\ref{tab:seatsextreme} lists those with the largest mean gains and losses.
+
+\begin{figure}[htbp]
+\centering
+\safefig[0.8\linewidth]{figures/constituency_map.pdf}
+\caption{Mean change in household net income by constituency, council tax replaced}
+\label{fig:map}
+\end{figure}
+
+\todo{OPEN: How constituency shares are published. One option publishes each constituency's shares better and worse off as points; the other publishes them in bands with rounded means, if the precision measurement shows a constituency's share cannot be estimated to within a few points.}
+
+\begin{table}[htbp]
+\centering
+\caption{Constituencies by nation}
+\label{tab:nation}
+\begin{tabular}{lrrrr}
+\toprule
+Nation & Constituencies & Most households & Withheld & Mean change \\
+ & & better off & & (\pounds/year) \\
+\midrule
+\resTabNation
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\caption{Constituencies with the largest mean gains and losses}
+\label{tab:seatsextreme}
+\begin{tabular}{lrr}
+\toprule
+Constituency & Mean change (\pounds/year) & Better off (\%) \\
+\midrule
+\multicolumn{3}{l}{\emph{Largest mean gains}} \\
+\resTabSeatsGain
+\midrule
+Constituency & Mean change (\pounds/year) & Worse off (\%) \\
+\midrule
+\multicolumn{3}{l}{\emph{Largest mean losses}} \\
+\resTabSeatsLoss
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{By income and wealth decile}
+
+Tables~\ref{tab:incomedecile} and~\ref{tab:wealthdecile} give the mean change in net income and the shares better and worse off by decile of equivalised household net income and of household net wealth. Each decile holds a tenth of households, ranked under current law.
+
+\begin{table}[htbp]
+\centering
+\caption{Results by income decile}
+\label{tab:incomedecile}
+\begin{tabular}{lrrr}
+\toprule
+Income decile & Mean change (\pounds/year) & Better off (\%) & Worse off (\%) \\
+\midrule
+\resTabIncomeDecile
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\caption{Results by wealth decile}
+\label{tab:wealthdecile}
+\begin{tabular}{lrrr}
+\toprule
+Wealth decile & Mean change (\pounds/year) & Better off (\%) & Worse off (\%) \\
+\midrule
+\resTabWealthDecile
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{By region}
+
+Table~\ref{tab:region} gives results by region of England and by nation.
+
+\begin{table}[htbp]
+\centering
+\caption{Results by region}
+\label{tab:region}
+\begin{tabular}{lrrr}
+\toprule
+Region & Mean change (\pounds/year) & Better off (\%) & Worse off (\%) \\
+\midrule
+\resTabRegion
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{By tenure}
+
+Owners pay the land value tax on the land under their homes, landlords on the land under the homes they let, and renters gain their net council tax without paying land value tax on their homes. Table~\ref{tab:tenure} gives results by tenure.
+
+\begin{table}[htbp]
+\centering
+\caption{Results by tenure}
+\label{tab:tenure}
+\begin{tabular}{lrrr}
+\toprule
+Tenure & Mean change (\pounds/year) & Better off (\%) & Worse off (\%) \\
+\midrule
+\resTabTenure
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{By age}
+
+Table~\ref{tab:age} gives results by the age of the household reference person.
+
+\begin{table}[htbp]
+\centering
+\caption{Results by age of the household reference person}
+\label{tab:age}
+\begin{tabular}{lrrr}
+\toprule
+Age & Mean change (\pounds/year) & Better off (\%) & Worse off (\%) \\
+\midrule
+\resTabAge
+\bottomrule
+\end{tabular}
+\end{table}

@@ -1,0 +1,36 @@
+\appendix
+\section{Sources}
+\label{sec:sources}
+
+Every input to the land values is registered once in PolicyEngine's Chronicle data registry and pinned by its checksum; the land build's provenance file records each input's version and checksum. Table~\ref{tab:sources} lists the sources this report draws on.
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\caption{Sources}
+\label{tab:sources}
+\begin{tabular}{>{\raggedright\arraybackslash}p{0.32\linewidth}>{\raggedright\arraybackslash}p{0.2\linewidth}>{\raggedright\arraybackslash}p{0.38\linewidth}}
+\toprule
+Source & Publisher & Used for \\
+\midrule
+Price Paid data & HM Land Registry & Each home's latest sale \\
+UK House Price Index & HM Land Registry and ONS & Moving sales to calendar-2024 prices \\
+National Statistics Postcode Lookup & ONS & Placing each sale in its small area \\
+Council tax stock of properties (\seriesid{CTSOP1.1}, \seriesid{CTSOP3.1}, \seriesid{CTSOP4.1}) & VOA & Homes by small area, band, property type and build period \\
+Census 2021 tenure (\seriesid{TS054}) & ONS & Social rented homes by authority and small area \\
+Market Value Survey 2024 & VOA & Values of social rented homes; a check on sales-based values \\
+Price Paid--EPC linked file & UCL & Floor area, built form and age of sold homes \\
+Land value tax model & Tax Policy Associates & Rebuilding cost per square metre and regional cost factors \\
+Capital stocks (\seriesid{MJF7}, \seriesid{MJF8}) & ONS & The depreciation of the dwelling stock \\
+National balance sheet 2025 (\seriesid{E44N}, \seriesid{E44R}, \seriesid{E46Y}) & ONS & National land and dwellings \citep{ons2025} \\
+Land value estimates for policy appraisal 2023 & MHCLG & The comparison pattern \citep{mhclg2023} \\
+Band D council tax and tax base & MHCLG, Welsh Government, Scottish Government & Council tax by authority \\
+Family Resources Survey & DWP & The households \\
+Wealth and Assets Survey & ONS & Household wealth \\
+PolicyEngine UK & PolicyEngine & The tax and benefit model \citep{policyengine} \\
+Microcosm UK local-area release & PolicyEngine & Households placed in small areas, and the land build \citep{microcosm} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\todo{Data attribution lines for each source to add.}

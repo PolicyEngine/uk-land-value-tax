@@ -1,0 +1,22 @@
+\section{Scenarios}
+\label{sec:scenarios}
+
+The report models two scenarios. Both are revenue-neutral and static: the land value tax raises, before any change in behaviour or prices, the same revenue as the taxes it replaces, so the scenarios move tax between households without changing the total.
+
+\subsection{Council tax replaced by a land value tax}
+
+The first scenario abolishes council tax, and with it Council Tax Reduction, and levies a flat annual land value tax on the land each household holds, at the single rate that replaces council tax revenue of \resCtRevenue. On a land base of \resLandBase, that rate is \resCtRate of land value a year. A household's change in net income is the net council tax it no longer pays less the land value tax it now owes. Landlords pay the tax on the land under the homes they let, and rents do not change, so renters gain their net council tax and pay no land value tax on their homes.
+
+\subsection{Council tax and stamp duty replaced}
+
+The second scenario also abolishes residential stamp duty land tax, which raises \resSdltRevenue, and solves a single combined rate, \resCtSdltRate, that replaces both. Stamp duty land tax applies in England and Northern Ireland; Scotland and Wales have their own transaction taxes. Stamp duty is paid only by the households that buy a home in the year, so how its gain is counted decides who gains from abolishing it.
+
+\todo{OPEN: How stamp duty enters. One option gives the whole gain to the households that buy a home in the analysis year, drawn from the survey; the other gives each owner an annualised gain, the stamp duty on its home times its yearly chance of buying, which is the steady state of a permanent swap. Both can come from one purchase probability by age, region and price band.}
+
+\todo{OPEN: The transaction taxes covered. One option replaces residential stamp duty land tax only, and leaves Scotland's and Wales's transaction taxes in place; the other also replaces those taxes, which needs switches in PolicyEngine UK to abolish them.}
+
+\subsection{Northern Ireland}
+
+Northern Ireland has domestic rates rather than council tax, so abolishing council tax returns nothing to its households, and a UK-wide land value tax would be a pure rise in its seats.
+
+\todo{OPEN: Northern Ireland. One option leaves Northern Ireland out of the swap and reports its seats as not modelled; the other brings domestic rates into the swap, so that they are abolished alongside council tax.}

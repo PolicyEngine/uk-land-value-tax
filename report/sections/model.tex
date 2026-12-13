@@ -1,0 +1,36 @@
+\section{Model and data}
+\label{sec:model}
+
+\subsection{The model}
+
+The simulations use PolicyEngine UK \citep{policyengine}, an open-source static microsimulation model of the UK tax and benefit system. For each household it computes taxes, benefits and net income under current law and under a reform, and the difference is the household's gain or loss. The analysis year is fiscal year 2026--27.
+
+\subsection{Local-area data}
+
+PolicyEngine UK runs on Microcosm UK's local-area release \citep{microcosm}. The release is built from the Family Resources Survey, with wealth imputed from the Wealth and Assets Survey, and it represents each survey household as a set of weighted clones placed in small areas. Every clone carries its output area, local authority and Westminster constituency, so constituency results are weighted sums over the clones placed in each seat and need no separate weights matrix. Clones of one survey household share its survey record, which is why the disclosure rules in Section~\ref{sec:disclosure} count distinct survey households, not clones.
+
+Each results file records the Microcosm release, the versions of PolicyEngine and PolicyEngine UK, and the commit of the land dataset it was built from, and the pipeline refuses to run when they do not match. The macros that carry every figure in this report are generated from that file, and the title page prints its stamp.
+
+\todo{State whether these results come from the land overlay on the current local-area release, labelled provisional, or from the full build on the geography-first spine.}
+
+\subsection{Council tax}
+
+Each household's council tax is its own bill from the survey, rescaled to the Band D rate of the local authority the household is placed in, so a household's bill reflects its own band and its own authority's rate. Where the survey gives a household's band but not its bill, the bill follows the statutory ratio of its band to Band D in its authority. Council Tax Reduction moves with the bill, so a household's net council tax is its bill less any reduction. Northern Ireland pays domestic rates, which are left as they are.
+
+\todo{OPEN: Which council tax the land value tax replaces. One option replaces only the council tax on main residences, which the survey records, and says so in every result; the other also counts the council tax paid on second homes and empty homes, which the survey does not record.}
+
+\subsection{Land}
+
+A household's land has up to three parts: the land under its home, other land it holds directly, and land held by companies it owns.
+
+\begin{itemize}
+\item \emph{The land under its home.} An owner household's own council tax band and its small area pick its cell in the stock table (Section~\ref{sec:land}). Its home value from the survey serves only as a rank among owners of its region and band; its home value is read off the cell's value distribution at that rank, and its land is the cell's land per home, capped at a stated share of that value.
+\item \emph{Other land held directly,} including other residential property and land held as an asset in its own right.
+\item \emph{Land held by companies,} which reaches households in proportion to their shareholdings, held directly and through pensions.
+\end{itemize}
+
+Land is written after the survey weights are solved, and no land total is a weight target, so a change to the land values reruns a lookup, not the build. Land prices are held fixed in the main analysis: the tax does not change the value of the land it is levied on. Section~\ref{sec:sensitivities} relaxes this.
+
+\todo{OPEN: The tax base. One option taxes land held by households and by companies and leaves out land held by government and by non-profit institutions serving households, and reports how much land that leaves out; the other taxes every sector's land.}
+
+\todo{OPEN: How land held by companies reaches households. One option keeps the current allocation in proportion to UK households' shareholdings; the other scales it by the UK-owned share of companies, or treats land held by housing associations and public corporations separately.}
