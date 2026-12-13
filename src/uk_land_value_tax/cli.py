@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import sys
 from pathlib import Path
 
 from .pipeline import (
@@ -9,6 +10,7 @@ from .pipeline import (
     DEFAULT_YEAR,
     generate_results_file,
 )
+from .swap import DEFAULT_LAND_VARIABLE, LVT_RATE_PARAMETERS, SCENARIOS
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -32,12 +34,79 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         help="Optional path to a local policyengine-uk-data checkout.",
     )
+    subparsers = parser.add_subparsers(dest="command")
+    constituencies = subparsers.add_parser(
+        "constituencies",
+        help=(
+            "Build the internal constituency, region and nation tables from a "
+            "pinned Microcosm UK release (writes only to .internal/)."
+        ),
+        description=(
+            "Verify the pinned release, run the baseline and revenue-neutral "
+            "reform, and write the internal table and disclosure cells to a "
+            ".internal/ folder. Writes no published file."
+        ),
+    )
+    constituencies.add_argument(
+        "--manifest", type=Path, required=True, help="Pinned release manifest (JSON)."
+    )
+    constituencies.add_argument(
+        "--data-dir",
+        type=Path,
+        required=True,
+        help="Directory holding the release's data files.",
+    )
+    constituencies.add_argument(
+        "--scenario",
+        choices=sorted(SCENARIOS),
+        default="A",
+        help="A: replace council tax. B: replace council tax and stamp duty land tax.",
+    )
+    constituencies.add_argument(
+        "--year", dest="constituency_year", type=int, default=DEFAULT_YEAR
+    )
+    constituencies.add_argument(
+        "--land-variable",
+        choices=sorted(LVT_RATE_PARAMETERS),
+        default=DEFAULT_LAND_VARIABLE,
+        help="policyengine-uk land variable the land value tax applies to.",
+    )
+    constituencies.add_argument(
+        "--output-dir",
+        type=Path,
+        default=Path(".internal/constituency"),
+        help="Where to write the internal files; must be inside a .internal/ folder.",
+    )
     return parser
+
+
+def run_constituencies(args: argparse.Namespace) -> int:
+    from .constituency_pipeline import OutputLocationError, run
+    from .release import ManifestError, ReleaseVerificationError
+
+    try:
+        paths = run(
+            args.manifest,
+            args.data_dir,
+            scenario=args.scenario,
+            year=args.constituency_year,
+            output_dir=args.output_dir,
+            land_variable=args.land_variable,
+        )
+    except (ManifestError, ReleaseVerificationError, OutputLocationError) as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 2
+    print(f"Internal table written to {paths['table']}")
+    print(f"Disclosure cells written to {paths['cells']}")
+    print("These files are internal: the disclosure pass produces publishable files.")
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.command == "constituencies":
+        return run_constituencies(args)
     results = generate_results_file(
         year=args.year,
         output_path=args.output,
