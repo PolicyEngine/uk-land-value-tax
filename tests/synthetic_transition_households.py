@@ -9,7 +9,13 @@ from __future__ import annotations
 import numpy as np
 from hypothesis import strategies as st
 
-TENURE_VALUES = ("owner_outright", "owner_mortgage", "private_rent", "social_rent", "other")
+TENURE_VALUES = (
+    "owner_outright",
+    "owner_mortgage",
+    "private_rent",
+    "social_rent",
+    "other",
+)
 
 
 def synthetic_small_households() -> dict:
@@ -22,7 +28,9 @@ def synthetic_small_households() -> dict:
     return {
         "illustrative": True,
         "weight": np.array([1.0, 2.0, 1.0, 1.0, 3.0]),
-        "constituency": np.array(["SYN0001", "SYN0001", "SYN0002", "SYN0002", "SYN0003"]),
+        "constituency": np.array(
+            ["SYN0001", "SYN0001", "SYN0002", "SYN0002", "SYN0003"]
+        ),
         "region": np.array(["SYNTHETIC"] * 5),
         "source_household_id": np.array(
             ["synthetic-1", "synthetic-2", "synthetic-2", "synthetic-3", "synthetic-4"]
@@ -34,13 +42,19 @@ def synthetic_small_households() -> dict:
         "household_income": np.array([15000.0, 60000.0, 30000.0, 10000.0, -500.0]),
         "head_age": np.array([70, 45, 68, 30, 52]),
         "tenure": np.array(
-            ["owner_outright", "owner_mortgage", "owner_outright", "private_rent", "social_rent"]
+            [
+                "owner_outright",
+                "owner_mortgage",
+                "owner_outright",
+                "private_rent",
+                "social_rent",
+            ]
         ),
         "is_pension_age": np.array([True, False, True, False, False]),
     }
 
 
-_FLOATS = dict(allow_nan=False, allow_infinity=False, allow_subnormal=False)
+_FLOATS = {"allow_nan": False, "allow_infinity": False, "allow_subnormal": False}
 
 
 def _zero_or(low: float, high: float):

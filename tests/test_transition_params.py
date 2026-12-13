@@ -7,8 +7,8 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-
 from synthetic_transition_households import synthetic_small_households
+
 from uk_land_value_tax.transition import (
     DEFAULT_PARAMS_DIR,
     DESIGNS,
@@ -56,7 +56,10 @@ def test_each_design_runs_from_its_parameter_file(path):
         assert result.tax_due_now.shape == (n,)
         assert result.amount_deferred.shape == (n,)
         assert result.eligible.dtype == bool
-        assert result.totals["first_year_revenue_effect"] == -result.totals["total_deferred"]
+        assert (
+            result.totals["first_year_revenue_effect"]
+            == -result.totals["total_deferred"]
+        )
     elif isinstance(result, PhaseInResult):
         assert result.net_change.shape == (result.params.years + 1, n)
         np.testing.assert_array_equal(result.net_change[0], np.zeros(n))

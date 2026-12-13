@@ -47,11 +47,13 @@ This module has run only on synthetic data.
 
 from __future__ import annotations
 
+import itertools
 import json
 import math
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Mapping, Sequence, Union
+from typing import Any
 
 import numpy as np
 
@@ -76,7 +78,7 @@ DEFAULT_PARAMS_DIR = Path(__file__).resolve().parents[2] / "params" / "transitio
 # Keys a parameter file may carry besides the design's own parameters.
 _METADATA_KEYS = frozenset({"design", "illustrative", "description"})
 
-RateSpec = Union[str, float]
+RateSpec = str | float
 
 
 # ---------------------------------------------------------------------------
@@ -210,7 +212,9 @@ def _check_replaces(replaces: str) -> None:
         )
 
 
-def _replaced_per_household(arrays: Mapping[str, np.ndarray], replaces: str) -> np.ndarray:
+def _replaced_per_household(
+    arrays: Mapping[str, np.ndarray], replaces: str
+) -> np.ndarray:
     _check_replaces(replaces)
     total = np.zeros_like(arrays["council_tax"], dtype=float)
     for name in REPLACED_FIELDS[replaces]:
@@ -238,7 +242,9 @@ def build_swap(
     return _build_swap(validate_households(households, replaces), replaces, rate)
 
 
-def _build_swap(arrays: Mapping[str, np.ndarray], replaces: str, rate: RateSpec) -> Swap:
+def _build_swap(
+    arrays: Mapping[str, np.ndarray], replaces: str, rate: RateSpec
+) -> Swap:
     weight = arrays["weight"]
     land = arrays["land_value"]
     replaced = _replaced_per_household(arrays, replaces)
@@ -246,7 +252,9 @@ def _build_swap(arrays: Mapping[str, np.ndarray], replaces: str, rate: RateSpec)
     land_base = _weighted_sum(land, weight)
     if rate == REVENUE_NEUTRAL:
         if land_base <= 0:
-            raise ValueError("the weighted land base is zero, so no rate can replace revenue")
+            raise ValueError(
+                "the weighted land base is zero, so no rate can replace revenue"
+            )
         resolved = replaced_revenue / land_base
     else:
         resolved = _non_negative_number(rate, "rate")
@@ -307,7 +315,9 @@ def _mapping(value: Any, name: str) -> Mapping[str, Any]:
     return value
 
 
-def _reject_unknown(data: Mapping[str, Any], allowed: set[str] | frozenset[str], where: str) -> None:
+def _reject_unknown(
+    data: Mapping[str, Any], allowed: set[str] | frozenset[str], where: str
+) -> None:
     unknown = sorted(set(data) - set(allowed))
     if unknown:
         raise ValueError(f"unknown {where} parameters: {', '.join(unknown)}")
@@ -348,7 +358,7 @@ class AgeOrIncomeTest:
         return self.pension_age or self.income_below is not None
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, Any] | None) -> "AgeOrIncomeTest":
+    def from_dict(cls, data: Mapping[str, Any] | None) -> AgeOrIncomeTest:
         if data is None:
             return cls()
         data = _mapping(data, "age_or_income")
@@ -396,17 +406,26 @@ class DeferralEligibility:
         object.__setattr__(
             self,
             "land_value_floor",
-            _optional(self.land_value_floor, "eligibility.land_value_floor", _non_negative_number),
+            _optional(
+                self.land_value_floor,
+                "eligibility.land_value_floor",
+                _non_negative_number,
+            ),
         )
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, Any] | None) -> "DeferralEligibility":
+    def from_dict(cls, data: Mapping[str, Any] | None) -> DeferralEligibility:
         if data is None:
             return cls()
         data = _mapping(data, "eligibility")
         _reject_unknown(
             data,
-            {"owner_occupier", "age_or_income", "tax_above_share_of_income", "land_value_floor"},
+            {
+                "owner_occupier",
+                "age_or_income",
+                "tax_above_share_of_income",
+                "land_value_floor",
+            },
             "eligibility",
         )
         return cls(
@@ -474,21 +493,26 @@ class DeferralParams:
             self.year_one_accrual_fraction, "interest.year_one_accrual_fraction"
         )
         if not 0 <= fraction <= 1:
-            raise ValueError("interest.year_one_accrual_fraction must be between 0 and 1")
+            raise ValueError(
+                "interest.year_one_accrual_fraction must be between 0 and 1"
+            )
         object.__setattr__(self, "year_one_accrual_fraction", fraction)
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "DeferralParams":
+    def from_dict(cls, data: Mapping[str, Any]) -> DeferralParams:
         data = _mapping(data, "deferral parameters")
         _reject_unknown(
             data,
-            _METADATA_KEYS | {"replaces", "rate", "eligibility", "deferred_amount", "interest"},
+            _METADATA_KEYS
+            | {"replaces", "rate", "eligibility", "deferred_amount", "interest"},
             "deferral",
         )
         amount = _mapping(data.get("deferred_amount", {}), "deferred_amount")
         _reject_unknown(amount, {"mode", "share_of_income"}, "deferred_amount")
         interest = _mapping(data.get("interest", {}), "interest")
-        _reject_unknown(interest, {"annual_rate", "year_one_accrual_fraction"}, "interest")
+        _reject_unknown(
+            interest, {"annual_rate", "year_one_accrual_fraction"}, "interest"
+        )
         return cls(
             replaces=data.get("replaces", "council_tax"),
             rate=data.get("rate", REVENUE_NEUTRAL),
@@ -546,7 +570,9 @@ def deferral_eligibility(
     eligible = tax_due > 0
 
     if eligibility.owner_occupier:
-        eligible &= np.isin(np.asarray(households["tenure"]).astype(str), list(OWNER_OCCUPIER_TENURES))
+        eligible &= np.isin(
+            np.asarray(households["tenure"]).astype(str), list(OWNER_OCCUPIER_TENURES)
+        )
 
     test = eligibility.age_or_income
     if test.enabled:
@@ -554,7 +580,10 @@ def deferral_eligibility(
         if test.pension_age:
             parts.append(np.asarray(households["is_pension_age"], dtype=bool))
         if test.income_below is not None:
-            parts.append(np.asarray(households["household_income"], dtype=float) < test.income_below)
+            parts.append(
+                np.asarray(households["household_income"], dtype=float)
+                < test.income_below
+            )
         combine = np.logical_or if test.join == "or" else np.logical_and
         passed = parts[0]
         for part in parts[1:]:
@@ -562,16 +591,23 @@ def deferral_eligibility(
         eligible &= passed
 
     if eligibility.tax_above_share_of_income is not None:
-        income = np.maximum(np.asarray(households["household_income"], dtype=float), 0.0)
+        income = np.maximum(
+            np.asarray(households["household_income"], dtype=float), 0.0
+        )
         eligible &= tax_due > eligibility.tax_above_share_of_income * income
 
     if eligibility.land_value_floor is not None:
-        eligible &= np.asarray(households["land_value"], dtype=float) >= eligibility.land_value_floor
+        eligible &= (
+            np.asarray(households["land_value"], dtype=float)
+            >= eligibility.land_value_floor
+        )
 
     return eligible
 
 
-def run_deferral(households: Mapping[str, Any], params: DeferralParams) -> DeferralResult:
+def run_deferral(
+    households: Mapping[str, Any], params: DeferralParams
+) -> DeferralResult:
     """Model first-year deferral for eligible households."""
     arrays = validate_households(households, params.replaces)
     swap = _build_swap(arrays, params.replaces, params.rate)
@@ -656,13 +692,23 @@ class PhaseInParams:
     def __post_init__(self) -> None:
         _check_replaces(self.replaces)
         object.__setattr__(self, "rate", _rate_spec(self.rate))
-        if isinstance(self.years, bool) or not isinstance(self.years, int) or self.years < 1:
-            raise ValueError(f"years must be a whole number of at least 1, got {self.years!r}")
+        if (
+            isinstance(self.years, bool)
+            or not isinstance(self.years, int)
+            or self.years < 1
+        ):
+            raise ValueError(
+                f"years must be a whole number of at least 1, got {self.years!r}"
+            )
         if isinstance(self.schedule, str):
             if self.schedule != "linear":
-                raise ValueError(f"schedule must be 'linear' or a list of shares, got {self.schedule!r}")
+                raise ValueError(
+                    f"schedule must be 'linear' or a list of shares, got {self.schedule!r}"
+                )
             return
-        shares = tuple(_finite_number(value, "schedule share") for value in self.schedule)
+        shares = tuple(
+            _finite_number(value, "schedule share") for value in self.schedule
+        )
         if len(shares) != self.years:
             raise ValueError(
                 f"schedule has {len(shares)} shares but years is {self.years}; "
@@ -670,8 +716,10 @@ class PhaseInParams:
             )
         if any(not 0 <= value <= 1 for value in shares):
             raise ValueError("schedule shares must lie between 0 and 1")
-        if any(later < earlier for earlier, later in zip(shares, shares[1:])):
-            raise ValueError("schedule shares must never fall from one year to the next")
+        if any(later < earlier for earlier, later in itertools.pairwise(shares)):
+            raise ValueError(
+                "schedule shares must never fall from one year to the next"
+            )
         if shares[-1] != 1:
             raise ValueError("the last schedule share must be 1, the full swap")
         object.__setattr__(self, "schedule", shares)
@@ -683,9 +731,11 @@ class PhaseInParams:
         return np.array((0.0, *self.schedule), dtype=float)
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "PhaseInParams":
+    def from_dict(cls, data: Mapping[str, Any]) -> PhaseInParams:
         data = _mapping(data, "phase_in parameters")
-        _reject_unknown(data, _METADATA_KEYS | {"replaces", "rate", "years", "schedule"}, "phase_in")
+        _reject_unknown(
+            data, _METADATA_KEYS | {"replaces", "rate", "years", "schedule"}, "phase_in"
+        )
         schedule = data.get("schedule", "linear")
         if isinstance(schedule, list):
             schedule = tuple(schedule)
@@ -767,9 +817,11 @@ class AlternativeRatesParams:
         object.__setattr__(self, "factors", factors)
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "AlternativeRatesParams":
+    def from_dict(cls, data: Mapping[str, Any]) -> AlternativeRatesParams:
         data = _mapping(data, "alternative_rates parameters")
-        _reject_unknown(data, _METADATA_KEYS | {"replaces", "factors"}, "alternative_rates")
+        _reject_unknown(
+            data, _METADATA_KEYS | {"replaces", "factors"}, "alternative_rates"
+        )
         factors = data.get("factors", [1.0])
         if not isinstance(factors, list):
             raise ValueError("factors must be a list of numbers")
@@ -835,8 +887,8 @@ def run_alternative_rates(
 # Parameter files
 # ---------------------------------------------------------------------------
 
-DesignParams = Union[DeferralParams, PhaseInParams, AlternativeRatesParams]
-DesignResult = Union[DeferralResult, PhaseInResult, AlternativeRatesResult]
+DesignParams = DeferralParams | PhaseInParams | AlternativeRatesParams
+DesignResult = DeferralResult | PhaseInResult | AlternativeRatesResult
 
 _PARAM_CLASSES = {
     "deferral": DeferralParams,

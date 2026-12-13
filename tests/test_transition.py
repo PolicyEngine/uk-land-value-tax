@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
-
 from synthetic_transition_households import synthetic_small_households
+
 from uk_land_value_tax.transition import (
     AgeOrIncomeTest,
     AlternativeRatesParams,
@@ -46,7 +46,9 @@ def test_revenue_neutral_rate_with_stamp_duty(households):
     assert swap.replaced_revenue == pytest.approx(10900.0)
     assert swap.council_tax_revenue == pytest.approx(10000.0)
     np.testing.assert_allclose(swap.net_change, [-90, 165, -1270, 400, 210], atol=1e-9)
-    assert revenue_neutral_rate(households, "council_tax_and_sdlt") == pytest.approx(0.0109)
+    assert revenue_neutral_rate(households, "council_tax_and_sdlt") == pytest.approx(
+        0.0109
+    )
 
 
 def test_explicit_rate_is_used_as_given(households):
@@ -124,7 +126,10 @@ def test_distinct_survey_households_counts_clones_once_and_skips_zero_weight():
     ids = np.array(["a", "a", "b", "c", "c"])
     weight = np.array([1.0, 2.0, 0.0, 1.0, 1.0])
     assert distinct_survey_households(ids, np.ones(5, dtype=bool), weight) == 2
-    assert distinct_survey_households(ids, np.array([1, 1, 1, 0, 0], dtype=bool), weight) == 1
+    assert (
+        distinct_survey_households(ids, np.array([1, 1, 1, 0, 0], dtype=bool), weight)
+        == 1
+    )
 
 
 # --- Deferral ---------------------------------------------------------------
@@ -134,7 +139,9 @@ def test_deferral_with_illustrative_defaults(households):
     params = DeferralParams(
         eligibility=DeferralEligibility(
             owner_occupier=True,
-            age_or_income=AgeOrIncomeTest(pension_age=True, income_below=20000, join="or"),
+            age_or_income=AgeOrIncomeTest(
+                pension_age=True, income_below=20000, join="or"
+            ),
             tax_above_share_of_income=0.05,
         ),
         deferred_amount_mode="above_share_of_income",
@@ -146,7 +153,9 @@ def test_deferral_with_illustrative_defaults(households):
     np.testing.assert_allclose(result.tax_due_now, [750, 1500, 1500, 0, 1000])
     np.testing.assert_allclose(result.amount_deferred, [250, 0, 1500, 0, 0], atol=1e-9)
     np.testing.assert_allclose(result.interest_year_one, [5, 0, 30, 0, 0], atol=1e-9)
-    np.testing.assert_allclose(result.net_change_first_year, [250, 0, 500, 400, 200], atol=1e-9)
+    np.testing.assert_allclose(
+        result.net_change_first_year, [250, 0, 500, 400, 200], atol=1e-9
+    )
     totals = result.totals
     assert totals["weighted_eligible_households"] == pytest.approx(2.0)
     assert totals["weighted_deferring_households"] == pytest.approx(2.0)
@@ -189,7 +198,9 @@ def test_deferral_with_no_tests_lets_everyone_with_tax_defer_it_all(households):
         ),
         (
             DeferralEligibility(
-                age_or_income=AgeOrIncomeTest(pension_age=True, income_below=20000, join="and")
+                age_or_income=AgeOrIncomeTest(
+                    pension_age=True, income_below=20000, join="and"
+                )
             ),
             [True, False, False, False, False],
         ),
@@ -197,7 +208,10 @@ def test_deferral_with_no_tests_lets_everyone_with_tax_defer_it_all(households):
             DeferralEligibility(tax_above_share_of_income=0.05),
             [True, False, True, False, True],
         ),
-        (DeferralEligibility(land_value_floor=150000), [False, True, True, False, False]),
+        (
+            DeferralEligibility(land_value_floor=150000),
+            [False, True, True, False, False],
+        ),
         (
             DeferralEligibility(owner_occupier=True, land_value_floor=150000),
             [False, True, True, False, False],
@@ -211,7 +225,8 @@ def test_each_eligibility_test(households, eligibility, expected):
 
 def test_deferring_only_the_part_above_a_share_of_income(households):
     params = DeferralParams(
-        deferred_amount_mode="above_share_of_income", deferred_amount_share_of_income=0.1
+        deferred_amount_mode="above_share_of_income",
+        deferred_amount_share_of_income=0.1,
     )
     result = run_deferral(households, params)
     np.testing.assert_allclose(result.tax_due_now, [1000, 1500, 3000, 0, 0])
@@ -231,7 +246,9 @@ def test_deferral_with_stamp_duty_replaced(households):
     assert result.swap.rate == pytest.approx(0.0109)
     assert result.eligible.tolist() == [False, False, True, False, False]
     assert result.totals["first_year_revenue_effect"] == pytest.approx(-3270.0)
-    np.testing.assert_allclose(result.net_change_first_year, [-90, 165, 2000, 400, 210], atol=1e-9)
+    np.testing.assert_allclose(
+        result.net_change_first_year, [-90, 165, 2000, 400, 210], atol=1e-9
+    )
 
 
 # --- Phase-in ---------------------------------------------------------------
@@ -278,7 +295,9 @@ def test_phase_in_refuses_bad_schedules(kwargs, message):
 
 
 def test_alternative_rates(households):
-    result = run_alternative_rates(households, AlternativeRatesParams(factors=(0.5, 1.0, 2.0)))
+    result = run_alternative_rates(
+        households, AlternativeRatesParams(factors=(0.5, 1.0, 2.0))
+    )
     np.testing.assert_allclose(result.rates, [0.005, 0.01, 0.02])
     np.testing.assert_allclose(result.revenue, [5000, 10000, 20000])
     np.testing.assert_allclose(result.revenue_change, [-5000, 0, 10000], atol=1e-6)
@@ -326,13 +345,19 @@ def test_deferral_amount_share_defaults_to_the_eligibility_share():
         ({"design": "rebate"}, "design must be one of"),
         ({}, "design must be one of"),
         ({"design": "deferral", "rate": -0.01}, "zero or more"),
-        ({"design": "deferral", "colour": "teal"}, "unknown deferral parameters: colour"),
+        (
+            {"design": "deferral", "colour": "teal"},
+            "unknown deferral parameters: colour",
+        ),
         (
             {"design": "deferral", "eligibility": {"owner_occupied": True}},
             "unknown eligibility parameters",
         ),
         (
-            {"design": "deferral", "eligibility": {"age_or_income": {"income_below": True}}},
+            {
+                "design": "deferral",
+                "eligibility": {"age_or_income": {"income_below": True}},
+            },
             "finite number",
         ),
         (
@@ -340,18 +365,30 @@ def test_deferral_amount_share_defaults_to_the_eligibility_share():
             "true or false",
         ),
         (
-            {"design": "deferral", "deferred_amount": {"mode": "above_share_of_income"}},
+            {
+                "design": "deferral",
+                "deferred_amount": {"mode": "above_share_of_income"},
+            },
             "needs deferred_amount.share_of_income",
         ),
         (
             {"design": "deferral", "interest": {"year_one_accrual_fraction": 1.5}},
             "between 0 and 1",
         ),
-        ({"design": "deferral", "deferred_amount": {"mode": "half"}}, "mode must be one of"),
-        ({"design": "phase_in", "schedule": [0.5, 1.0], "years": 3}, "one share for each year"),
+        (
+            {"design": "deferral", "deferred_amount": {"mode": "half"}},
+            "mode must be one of",
+        ),
+        (
+            {"design": "phase_in", "schedule": [0.5, 1.0], "years": 3},
+            "one share for each year",
+        ),
         ({"design": "phase_in", "schedule": "linear", "years": 2.5}, "at least 1"),
         ({"design": "alternative_rates", "factors": 1.5}, "list of numbers"),
-        ({"design": "alternative_rates", "rate": 0.01}, "unknown alternative_rates parameters"),
+        (
+            {"design": "alternative_rates", "rate": 0.01},
+            "unknown alternative_rates parameters",
+        ),
         ({"design": "phase_in", "illustrative": "yes"}, "true or false"),
     ],
 )
