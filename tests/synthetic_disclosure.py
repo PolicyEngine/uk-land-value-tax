@@ -1,0 +1,271 @@
+"""Synthetic cell systems for the disclosure tests, and a naive checker.
+
+Everything here is made up: household ids, areas and values are illustrative
+and come from no survey.
+"""
+
+from __future__ import annotations
+
+import random
+from itertools import combinations
+
+from hypothesis import strategies as st
+
+UK_KEY = "K02000001"
+NATION_PREFIXES = ("E", "W", "S", "N")
+
+
+def _key(table: str, index: int) -> str:
+    return {
+        "uk": UK_KEY,
+        "nation": f"N{index}",
+        "region": f"R{index}",
+        "local_authority": f"L{index}",
+        "income_decile": f"D{index}",
+    }[table]
+
+
+def seat_code(nation: int, index: int) -> str:
+    prefix = {0: "E14", 1: "W07", 2: "S14", 3: "N05"}[nation % 4]
+    return f"{prefix}{index:06d}"
+
+
+def cells_from_records(records, n_nations, region_nation, seat_region, la_region, n_deciles):
+    """Build cells from records of (household, nation, region, seat, la, decile).
+
+    A household with several records is a survey household with clones; it
+    counts once in each cell that holds any of its records.
+    """
+    members: dict[tuple[str, str], set[str]] = {}
+
+    def add(table, key, household):
+        members.setdefault((table, key), set()).add(household)
+
+    for household, nation, region, seat, la, decile in records:
+        hh = f"h{household:03d}"
+        add("uk", UK_KEY, hh)
+        add("nation", _key("nation", nation), hh)
+        if region is not None:
+            add("region", _key("region", region), hh)
+        if seat is not None:
+            add("constituency", seat_code(region_nation[seat_region[seat]], seat), hh)
+        if la is not None:
+            add("local_authority", _key("local_authority", la), hh)
+        if decile is not None:
+            add("income_decile", _key("income_decile", decile), hh)
+
+    cells = [{"table": "uk", "key": UK_KEY, "parents": []}]
+    for n in range(n_nations):
+        cells.append({"table": "nation", "key": _key("nation", n), "parents": [["uk", UK_KEY]]})
+    for r, n in enumerate(region_nation):
+        cells.append(
+            {"table": "region", "key": _key("region", r), "parents": [["nation", _key("nation", n)]]}
+        )
+    for s, r in enumerate(seat_region):
+        n = region_nation[r]
+        cells.append(
+            {
+                "table": "constituency",
+                "key": seat_code(n, s),
+                "parents": [["region", _key("region", r)], ["nation", _key("nation", n)]],
+            }
+        )
+    for a, r in enumerate(la_region):
+        cells.append(
+            {
+                "table": "local_authority",
+                "key": _key("local_authority", a),
+                "parents": [["region", _key("region", r)]],
+            }
+        )
+    for d in range(n_deciles):
+        cells.append(
+            {"table": "income_decile", "key": _key("income_decile", d), "parents": [["uk", UK_KEY]]}
+        )
+    for cell in cells:
+        cell["members"] = frozenset(members.get((cell["table"], cell["key"]), ()))
+    return cells
+
+
+@st.composite
+def synthetic_cell_systems(draw, clones: bool = False, max_households: int = 24):
+    """A random synthetic cell system: UK, nations, regions, seats, authorities, deciles.
+
+    With ``clones`` false each household has one record, so it sits in at most
+    one cell of each table. With ``clones`` true a household can have up to
+    three records in different places, as clones in a local-area dataset do.
+    """
+    n_nations = draw(st.integers(1, 2))
+    region_nation = []
+    for n in range(n_nations):
+        region_nation += [n] * draw(st.integers(1, 2))
+    seat_region, la_region = [], []
+    for r in range(len(region_nation)):
+        seat_region += [r] * draw(st.integers(1, 3))
+        la_region += [r] * draw(st.integers(0, 2))
+    n_deciles = draw(st.integers(0, 3))
+
+    regions_of = {n: [r for r, rn in enumerate(region_nation) if rn == n] for n in range(n_nations)}
+    seats_of = {r: [s for s, sr in enumerate(seat_region) if sr == r] for r in range(len(region_nation))}
+    las_of = {r: [a for a, ar in enumerate(la_region) if ar == r] for r in range(len(region_nation))}
+
+    records = []
+    for household in range(draw(st.integers(0, max_households))):
+        copies = draw(st.integers(1, 3)) if clones else 1
+        for _ in range(copies):
+            nation = draw(st.integers(0, n_nations - 1))
+            region = seat = la = None
+            if draw(st.integers(0, 9)):  # one record in ten has no region
+                region = draw(st.sampled_from(regions_of[nation]))
+                if draw(st.integers(0, 9)):
+                    seat = draw(st.sampled_from(seats_of[region]))
+                if las_of[region] and draw(st.integers(0, 9)):
+                    la = draw(st.sampled_from(las_of[region]))
+            decile = draw(st.integers(0, n_deciles - 1)) if n_deciles else None
+            records.append((household, nation, region, seat, la, decile))
+    return cells_from_records(records, n_nations, region_nation, seat_region, la_region, n_deciles)
+
+
+def synthetic_uk_cells(seed: int = 20261213):
+    """An illustrative made-up UK: 650 seats, 360 authorities, 12 regions, 4 nations, 10 deciles.
+
+    Seat sizes, household ids and assignments are random. A few seats are
+    tiny, one authority equals a seat, one differs from a seat by one
+    household, and two households have no region, so every rule has work.
+    """
+    rng = random.Random(seed)
+    # Seats per region: nine English regions, then Wales, Scotland, Northern Ireland.
+    seats_per_region = [27, 73, 54, 47, 57, 61, 75, 91, 58, 32, 57, 18]
+    region_nation = [0] * 9 + [1, 2, 3]
+    total_las = 360
+    shares = [s * total_las / 650 for s in seats_per_region]
+    las_per_region = [max(1, int(x)) for x in shares]
+    for r in sorted(range(12), key=lambda r: shares[r] - int(shares[r]), reverse=True):
+        if sum(las_per_region) >= total_las:
+            break
+        las_per_region[r] += 1
+
+    seat_region = [r for r, n in enumerate(seats_per_region) for _ in range(n)]
+    la_region = [r for r, n in enumerate(las_per_region) for _ in range(n)]
+    tiny = set(rng.sample(range(len(seat_region)), 6))
+
+    records = []
+    household = 0
+    for r in range(12):
+        seats = [s for s, sr in enumerate(seat_region) if sr == r]
+        las = [a for a, ar in enumerate(la_region) if ar == r]
+        region_households = []
+        for s in seats:
+            size = rng.randint(1, 2) if s in tiny else rng.randint(15, 60)
+            for _ in range(size):
+                region_households.append((household, s))
+                household += 1
+        if r == 10:
+            # Scotland: the first authority equals the first seat; the second
+            # holds the second seat less one household.
+            first, second = seats[0], seats[1]
+            la_of = {}
+            for hh, s in region_households:
+                if s == first:
+                    la_of[hh] = las[0]
+            second_households = [hh for hh, s in region_households if s == second]
+            for hh in second_households[:-1]:
+                la_of[hh] = las[1]
+            rest = [hh for hh, s in region_households if hh not in la_of]
+        else:
+            la_of = {}
+            rest = [hh for hh, _ in region_households]
+        free_las = [a for a in las if a not in la_of.values()]
+        for position, hh in enumerate(rest):
+            la_of[hh] = free_las[position * len(free_las) // len(rest)]
+        for hh, s in region_households:
+            records.append((hh, region_nation[r], r, s, la_of[hh], rng.randrange(10)))
+    for _ in range(2):  # households with no region
+        records.append((household, 0, None, None, None, rng.randrange(10)))
+        household += 1
+    return cells_from_records(records, 4, region_nation, seat_region, la_region, 10)
+
+
+# Naive checks, written independently of the module under test.
+
+
+def _ancestors(cells):
+    parents = {(c["table"], c["key"]): [tuple(p) for p in c["parents"]] for c in cells}
+    found = {}
+
+    def visit(key):
+        if key not in found:
+            out = set()
+            for p in parents[key]:
+                out.add(p)
+                out |= visit(p)
+            found[key] = out
+        return found[key]
+
+    return {key: visit(key) for key in parents}
+
+
+def violations(cells, withheld, floor, partner_gap, one_record_per_household):
+    """Every way a reader could reach a withheld cell or a thin number.
+
+    Checks the floor, partners, one subtraction of published cells from a
+    published parent, and one addition of published cells. Checks that rely on
+    equal member sets meaning equal values run only when each household sits
+    in at most one cell of each table.
+    """
+    members = {(c["table"], c["key"]): c["members"] for c in cells}
+    published = [k for k in members if k not in withheld]
+    problems = []
+
+    for k in published:
+        if len(members[k]) < floor:
+            problems.append(("floor", k))
+
+    for a, b in combinations(sorted(published), 2):
+        if 1 <= len(members[a] ^ members[b]) <= partner_gap - 1:
+            problems.append(("partner", a, b))
+
+    ancestors = _ancestors(cells)
+    withheld_sets = {members[k] for k in withheld if members[k]}
+    tables = sorted({k[0] for k in members})
+    for parent in members:
+        for table in tables:
+            children = [k for k in members if k[0] == table and parent in ancestors[k]]
+            if not children:
+                continue
+            covered = set().union(*(members[c] for c in children))
+            loose = members[parent] - covered
+            hidden = [c for c in children if c in withheld and members[c]]
+            if parent in withheld:
+                if members[parent] and not loose and not hidden:
+                    problems.append(("sum of children", parent, table))
+                continue
+            remainder = loose.union(*(members[c] for c in hidden))
+            if not remainder:
+                continue
+            if len(remainder) < floor:
+                problems.append(("thin remainder", parent, table))
+            if not loose and len(hidden) == 1:
+                problems.append(("one sibling", parent, table, hidden[0]))
+            if one_record_per_household and frozenset(remainder) in withheld_sets:
+                problems.append(("remainder equals a withheld cell", parent, table))
+
+    if one_record_per_household:
+        for k in withheld:
+            if not members[k]:
+                continue
+            for table in tables:
+                inside = [p for p in published if p[0] == table and members[p] and members[p] <= members[k]]
+                if inside and set().union(*(members[p] for p in inside)) == members[k]:
+                    problems.append(("sum of published cells", k, table))
+    return problems
+
+
+def naive_partner_pairs(cells, floor, partner_gap):
+    keys = sorted((c["table"], c["key"]) for c in cells if len(c["members"]) >= floor)
+    members = {(c["table"], c["key"]): c["members"] for c in cells}
+    return {
+        (a, b)
+        for a, b in combinations(keys, 2)
+        if 1 <= len(members[a] ^ members[b]) <= partner_gap - 1
+    }

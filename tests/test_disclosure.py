@@ -1,0 +1,448 @@
+from __future__ import annotations
+
+import json
+import os
+import random
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+from hypothesis import HealthCheck, given, settings
+from hypothesis import strategies as st
+from jsonschema import Draft202012Validator
+
+from synthetic_disclosure import (
+    naive_partner_pairs,
+    synthetic_cell_systems,
+    synthetic_uk_cells,
+    violations,
+)
+from uk_land_value_tax.disclosure import (
+    INTERNAL_ROW_FIELDS,
+    NUMERIC_ROW_FIELDS,
+    PUBLISHED_ROW_FIELDS,
+    REASONS,
+    RULE_VERSION,
+    _Cells,
+    _partner_losers,
+    apply_to_rows,
+    run_disclosure,
+)
+
+ROOT = Path(__file__).resolve().parents[1]
+SCHEMA = json.loads((ROOT / "schemas" / "constituency_results.v1.json").read_text())
+
+PROPERTY_SETTINGS = settings(
+    max_examples=300,
+    deadline=None,
+    suppress_health_check=[HealthCheck.too_slow, HealthCheck.data_too_large],
+)
+
+floors = st.integers(1, 4)
+partner_gaps = st.integers(1, 4)
+
+
+def cell(table, key, members, parents=()):
+    return {"table": table, "key": key, "members": frozenset(members), "parents": [list(p) for p in parents]}
+
+
+def keys_of(result):
+    return set(result.withheld)
+
+
+# The rules on small hand-built systems.
+
+
+def test_floor_withholds_cells_below_the_floor():
+    cells = [
+        cell("uk", "UK", set("abcdefgh")),
+        cell("income_decile", "D1", set("ab"), [("uk", "UK")]),
+        cell("income_decile", "D2", set("cde"), [("uk", "UK")]),
+        cell("income_decile", "D3", set("fgh"), [("uk", "UK")]),
+    ]
+    result = run_disclosure(cells)
+    # UK minus D2 and D3 would give D1 back, so the smaller sibling, D2, goes too.
+    assert result.withheld == {
+        ("income_decile", "D1"): "floor",
+        ("income_decile", "D2"): "differencing",
+    }
+    assert not result.is_withheld("uk", "UK")
+
+
+def test_differencing_withholds_the_smallest_sibling_first():
+    region = {f"h{i}" for i in range(20)}
+    cells = [
+        cell("region", "R", region),
+        cell("constituency", "E14000001", {"h0", "h1"}, [("region", "R")]),
+        cell("constituency", "E14000002", {f"h{i}" for i in range(2, 6)}, [("region", "R")]),
+        cell("constituency", "E14000003", {f"h{i}" for i in range(6, 12)}, [("region", "R")]),
+        cell("constituency", "E14000004", {f"h{i}" for i in range(12, 20)}, [("region", "R")]),
+    ]
+    result = run_disclosure(cells)
+    assert result.withheld == {
+        ("constituency", "E14000001"): "floor",
+        ("constituency", "E14000002"): "differencing",
+    }
+
+
+def test_ties_break_by_key():
+    cells = [
+        cell("region", "R", {f"h{i}" for i in range(11)}),
+        cell("constituency", "E14000003", {"h0"}, [("region", "R")]),
+        cell("constituency", "E14000002", {"h1", "h2", "h3", "h4", "h5"}, [("region", "R")]),
+        cell("constituency", "E14000001", {"h6", "h7", "h8", "h9", "h10"}, [("region", "R")]),
+    ]
+    result = run_disclosure(cells)
+    assert ("constituency", "E14000001") in result.withheld
+    assert ("constituency", "E14000002") not in result.withheld
+
+
+def test_partner_withholds_the_smaller_of_two_near_identical_cells():
+    seat = {f"h{i}" for i in range(10)}
+    cells = [
+        cell("constituency", "E14000001", seat),
+        cell("local_authority", "E06000001", seat - {"h9"}),
+        cell("local_authority", "E06000002", {f"h{i}" for i in range(10, 20)}),
+    ]
+    result = run_disclosure(cells)
+    assert result.withheld == {("local_authority", "E06000001"): "partner"}
+
+
+def test_partner_gap_of_one_turns_the_rule_off():
+    seat = {f"h{i}" for i in range(10)}
+    cells = [cell("constituency", "E14000001", seat), cell("local_authority", "E06000001", seat - {"h9"})]
+    assert run_disclosure(cells, partner_gap=1).withheld == {}
+
+
+def test_withheld_cell_takes_its_identical_twin_with_it():
+    seat = {f"h{i}" for i in range(10)}
+    cells = [
+        cell("constituency", "S14000027", seat),
+        cell("local_authority", "S12000013", seat),
+        cell("local_authority", "S12000014", {f"h{i}" for i in range(10, 25)}),
+    ]
+    assert run_disclosure(cells).withheld == {}
+    result = run_disclosure(cells, already_withheld={("constituency", "S14000027"): "partner"})
+    assert result.withheld == {
+        ("constituency", "S14000027"): "partner",
+        ("local_authority", "S12000013"): "differencing",
+    }
+
+
+def test_members_in_no_child_count_in_the_remainder():
+    nation = {f"h{i}" for i in range(30)}
+    cells = [
+        cell("nation", "N", nation),
+        cell("region", "R1", {f"h{i}" for i in range(0, 10)}, [("nation", "N")]),
+        cell("region", "R2", {f"h{i}" for i in range(10, 28)}, [("nation", "N")]),
+    ]
+    # Two households sit in no region, so N minus R1 minus R2 shows them.
+    result = run_disclosure(cells)
+    assert result.withheld == {("region", "R1"): "differencing"}
+
+
+def test_withheld_parent_does_not_come_back_as_the_sum_of_its_children():
+    cells = [
+        cell("region", "R", {f"h{i}" for i in range(12)}),
+        cell("constituency", "E14000001", {f"h{i}" for i in range(0, 5)}, [("region", "R")]),
+        cell("constituency", "E14000002", {f"h{i}" for i in range(5, 12)}, [("region", "R")]),
+    ]
+    result = run_disclosure(cells, already_withheld={("region", "R"): "partner"})
+    # The first seat stops R coming back as the sum of both seats. The second
+    # follows because the rules protect a withheld seat whatever R's state.
+    assert result.withheld == {
+        ("region", "R"): "partner",
+        ("constituency", "E14000001"): "differencing",
+        ("constituency", "E14000002"): "differencing",
+    }
+    assert violations(cells, result.withheld, 3, 3, True) == []
+
+
+def test_withheld_cell_is_not_a_published_parent_minus_another_tables_cells():
+    island = {f"h{i}" for i in range(0, 8)}
+    cells = [
+        cell("region", "R", {f"h{i}" for i in range(30)}),
+        cell("constituency", "E14000001", {f"h{i}" for i in range(0, 4)}, [("region", "R")]),
+        cell("constituency", "E14000002", {f"h{i}" for i in range(4, 8)}, [("region", "R")]),
+        cell("constituency", "E14000003", {f"h{i}" for i in range(8, 30)}, [("region", "R")]),
+        cell("island", "I", island),
+    ]
+    result = run_disclosure(cells, already_withheld={("island", "I"): "partner"})
+    # The two island seats add up to I, so one goes; its sibling follows; and
+    # R minus the third seat would still give I back, so the third goes too.
+    assert set(result.withheld) == {
+        ("island", "I"),
+        ("constituency", "E14000001"),
+        ("constituency", "E14000002"),
+        ("constituency", "E14000003"),
+    }
+    assert violations(cells, result.withheld, 3, 3, True) == []
+
+
+def test_cell_with_no_members_is_withheld_by_the_floor_and_protects_nothing():
+    cells = [
+        cell("region", "R", {f"h{i}" for i in range(10)}),
+        cell("constituency", "E14000001", set(), [("region", "R")]),
+        cell("constituency", "E14000002", {f"h{i}" for i in range(10)}, [("region", "R")]),
+    ]
+    assert run_disclosure(cells).withheld == {("constituency", "E14000001"): "floor"}
+
+
+@pytest.mark.parametrize(
+    "cells, message",
+    [
+        ([cell("region", "R", {"a"}, [("nation", "N")])], "not a cell"),
+        ([cell("region", "R", {"a"}), cell("region", "R2", {"a"}, [("region", "R")])], "own table"),
+        ([cell("region", "R", {"a"}), cell("constituency", "C", {"b"}, [("region", "R")])], "outside"),
+        ([cell("region", "R", {"a"}), cell("region", "R", {"a"})], "more than once"),
+        (
+            [cell("a", "1", {"x"}, [("b", "1")]), cell("b", "1", {"x"}, [("a", "1")])],
+            "cycle",
+        ),
+        ([{"table": "region", "key": "R", "members": "abc", "parents": []}], "not a string"),
+        ([{"table": "region", "key": "R", "parents": []}], "members"),
+    ],
+)
+def test_invalid_cells_raise(cells, message):
+    with pytest.raises((ValueError, TypeError), match=message):
+        run_disclosure(cells)
+
+
+@pytest.mark.parametrize("kwargs", [{"floor": 0}, {"partner_gap": 0}, {"floor": 2.5}, {"floor": True}])
+def test_invalid_parameters_raise(kwargs):
+    with pytest.raises(ValueError):
+        run_disclosure([cell("uk", "UK", {"a"})], **kwargs)
+
+
+def test_unknown_seed_raises():
+    with pytest.raises(ValueError, match="not a cell"):
+        run_disclosure([cell("uk", "UK", {"a"})], already_withheld={("uk", "X"): "floor"})
+    with pytest.raises(ValueError, match="unknown reason"):
+        run_disclosure([cell("uk", "UK", {"a"})], already_withheld={("uk", "UK"): "manual"})
+
+
+# Properties on random synthetic systems.
+
+
+@PROPERTY_SETTINGS
+@given(synthetic_cell_systems(), floors, partner_gaps)
+def test_no_reader_reaches_a_withheld_cell_one_record_per_household(cells, floor, gap):
+    result = run_disclosure(cells, floor=floor, partner_gap=gap)
+    assert violations(cells, result.withheld, floor, gap, one_record_per_household=True) == []
+
+
+@PROPERTY_SETTINGS
+@given(synthetic_cell_systems(clones=True), floors, partner_gaps)
+def test_no_reader_reaches_a_withheld_cell_with_clones(cells, floor, gap):
+    result = run_disclosure(cells, floor=floor, partner_gap=gap)
+    assert violations(cells, result.withheld, floor, gap, one_record_per_household=False) == []
+
+
+@PROPERTY_SETTINGS
+@given(synthetic_cell_systems(clones=True), floors, partner_gaps)
+def test_partner_index_finds_every_pair(cells, floor, gap):
+    indexed = _Cells(cells)
+    order = {(c["table"], c["key"]): (len(c["members"]), c["table"], c["key"]) for c in cells}
+    expected = {min(pair, key=order.__getitem__) for pair in naive_partner_pairs(cells, floor, gap)}
+    found = {indexed.keys[i] for i in _partner_losers(indexed, floor, gap)}
+    assert found == expected
+
+
+@PROPERTY_SETTINGS
+@given(synthetic_cell_systems(clones=True), floors, partner_gaps)
+def test_pass_is_idempotent(cells, floor, gap):
+    first = run_disclosure(cells, floor=floor, partner_gap=gap)
+    again = run_disclosure(cells, floor=floor, partner_gap=gap, already_withheld=first.withheld)
+    assert again.withheld == first.withheld
+    assert again.receipt["withheld"] == first.receipt["withheld"]
+
+
+@PROPERTY_SETTINGS
+@given(synthetic_cell_systems(clones=True), floors, partner_gaps, st.randoms(use_true_random=False))
+def test_pass_is_deterministic_whatever_the_input_order(cells, floor, gap, rng):
+    first = run_disclosure(cells, floor=floor, partner_gap=gap)
+    shuffled = []
+    for c in cells:
+        members = sorted(c["members"])
+        rng.shuffle(members)
+        parents = list(c["parents"])
+        rng.shuffle(parents)
+        shuffled.append({**c, "members": members, "parents": parents})
+    rng.shuffle(shuffled)
+    second = run_disclosure(shuffled, floor=floor, partner_gap=gap)
+    assert second.withheld == first.withheld
+    assert list(second.withheld) == list(first.withheld)
+    assert second.receipt == first.receipt
+
+
+@PROPERTY_SETTINGS
+@given(synthetic_cell_systems(), floors, partner_gaps, st.data())
+def test_adding_a_cell_never_releases_a_withheld_cell(cells, floor, gap, data):
+    named_as_parent = {tuple(p) for c in cells for p in c["parents"]}
+    leaves = [c for c in cells if (c["table"], c["key"]) not in named_as_parent]
+    added = data.draw(st.sampled_from(leaves))
+    without = [c for c in cells if c is not added]
+    before = run_disclosure(without, floor=floor, partner_gap=gap)
+    after = run_disclosure(cells, floor=floor, partner_gap=gap)
+    assert keys_of(before) <= keys_of(after)
+
+
+@PROPERTY_SETTINGS
+@given(synthetic_cell_systems(clones=True), floors, partner_gaps)
+def test_receipt_counts_add_up_and_name_no_household(cells, floor, gap):
+    result = run_disclosure(cells, floor=floor, partner_gap=gap)
+    receipt = result.receipt
+    assert receipt["rule_version"] == RULE_VERSION
+    assert receipt["parameters"] == {"floor": floor, "partner_gap": gap}
+    assert set(receipt["withheld"]) == set(REASONS)
+    assert sum(sum(t.values()) for t in receipt["withheld"].values()) == receipt["withheld_total"]
+    assert receipt["withheld_total"] == len(result.withheld)
+    assert sum(receipt["cells_checked"].values()) == len(cells)
+    text = json.dumps(receipt)
+    for c in cells:
+        for member in c["members"]:
+            assert f'"{member}"' not in text
+    assert set(result.withheld.values()) <= set(REASONS)
+
+
+# Published rows.
+
+
+def synthetic_rows(cells, rng):
+    """Illustrative internal rows for the seat cells, with made-up values."""
+    rows = []
+    for c in cells:
+        if c["table"] != "constituency":
+            continue
+        rows.append(
+            {
+                "table": "constituency",
+                "code": c["key"],
+                "name": f"Illustrative seat {c['key']}",
+                "households": rng.uniform(1_000, 100_000),
+                "mean_net_change_gbp": rng.uniform(-500, 500),
+                "share_better_off": rng.random(),
+                "share_worse_off": rng.random(),
+                "mean_lvt_gbp": rng.uniform(0, 3_000),
+                "mean_council_tax_gbp": rng.uniform(0, 3_000),
+                "mean_land_value_gbp": rng.uniform(0, 500_000),
+                "distinct_survey_households": len(c["members"]),
+            }
+        )
+    return rows
+
+
+def published_document(rows, result):
+    return {
+        "schema_version": "1",
+        "illustrative": True,
+        "provenance": {
+            "microcosm_release": "illustrative",
+            "engine": {"policyengine": "illustrative", "policyengine_uk": "illustrative"},
+            "land_dataset_commit": "illustrative",
+            "built_at": "2026-12-13T00:00:00Z",
+            "disclosure": result.receipt,
+        },
+        "scenario": {
+            "id": "illustrative",
+            "label": "Illustrative scenario",
+            "lvt_rate": 0.01,
+            "revenue_neutral": True,
+            "replaces": ["council_tax"],
+            "year": 2026,
+        },
+        "geography": "westminster_2024",
+        "rows": rows,
+    }
+
+
+def check_published_rows(cells, result, published):
+    Draft202012Validator(SCHEMA).validate(published_document(published, result))
+    member_ids = {m for c in cells for m in c["members"]}
+    for row in published:
+        assert set(row) == set(PUBLISHED_ROW_FIELDS)
+        reason = result.withheld.get(("constituency", row["code"]))
+        assert row["withheld"] is (reason is not None)
+        assert row["withheld_reason"] == reason
+        if reason:
+            assert all(row[f] is None for f in NUMERIC_ROW_FIELDS)
+        assert not member_ids & {v for v in row.values() if isinstance(v, str)}
+
+
+def test_row_fields_match_the_schema():
+    properties = SCHEMA["properties"]["rows"]["items"]["properties"]
+    assert set(PUBLISHED_ROW_FIELDS) == set(properties)
+    numeric = {f for f, spec in properties.items() if "number" in spec.get("type", [])}
+    assert set(NUMERIC_ROW_FIELDS) == numeric
+    assert not set(INTERNAL_ROW_FIELDS) & set(properties)
+
+
+@PROPERTY_SETTINGS
+@given(synthetic_cell_systems(clones=True), floors, partner_gaps, st.randoms(use_true_random=False))
+def test_published_rows_validate_and_carry_no_ids_or_counts(cells, floor, gap, rng):
+    result = run_disclosure(cells, floor=floor, partner_gap=gap)
+    rows = synthetic_rows(cells, rng)
+    published = apply_to_rows(rows, result)
+    assert [r["code"] for r in published] == [r["code"] for r in rows]
+    check_published_rows(cells, result, published)
+
+
+def test_apply_to_rows_refuses_unknown_fields_and_unchecked_rows():
+    cells = [cell("constituency", "E14000001", {f"h{i}" for i in range(5)})]
+    result = run_disclosure(cells)
+    base = {"table": "constituency", "code": "E14000001", "name": "Illustrative seat"}
+    assert apply_to_rows([base], result)[0]["withheld"] is False
+    with pytest.raises(ValueError, match="outside the published schema"):
+        apply_to_rows([{**base, "members": ["h0"]}], result)
+    with pytest.raises(ValueError, match="not checked"):
+        apply_to_rows([{**base, "code": "E14000002"}], result)
+    with pytest.raises(ValueError, match="'table'"):
+        apply_to_rows([{"code": "E14000001", "name": "x"}], result)
+
+
+# The full-size synthetic case.
+
+
+def test_full_size_synthetic_case_runs_in_seconds_and_holds_every_rule():
+    cells = synthetic_uk_cells()
+    counts = {}
+    for c in cells:
+        counts[c["table"]] = counts.get(c["table"], 0) + 1
+    assert counts["constituency"] == 650
+    assert counts["local_authority"] == 360
+    assert counts["region"] == 12
+
+    started = time.perf_counter()
+    result = run_disclosure(cells)
+    elapsed = time.perf_counter() - started
+    assert elapsed < 20, f"the pass took {elapsed:.1f} s"
+
+    withheld = result.receipt["withheld"]
+    assert sum(withheld["floor"].values()) >= 6
+    assert sum(withheld["partner"].values()) >= 1
+    assert sum(withheld["differencing"].values()) >= 1
+    assert violations(cells, result.withheld, 3, 3, one_record_per_household=True) == []
+
+    published = apply_to_rows(synthetic_rows(cells, random.Random(1)), result)
+    check_published_rows(cells, result, published)
+
+
+def test_decision_does_not_depend_on_the_hash_seed():
+    script = (
+        "import json, sys\n"
+        f"sys.path[:0] = [{str(ROOT / 'src')!r}, {str(ROOT / 'tests')!r}]\n"
+        "from synthetic_disclosure import synthetic_uk_cells\n"
+        "from uk_land_value_tax.disclosure import run_disclosure\n"
+        "r = run_disclosure(synthetic_uk_cells(7))\n"
+        "print(json.dumps([sorted(map(list, r.withheld.items())), r.receipt]))\n"
+    )
+    outputs = set()
+    for seed in ("0", "1", "12345"):
+        env = {**os.environ, "PYTHONHASHSEED": seed}
+        done = subprocess.run(
+            [sys.executable, "-c", script], env=env, capture_output=True, text=True, check=True
+        )
+        outputs.add(done.stdout)
+    assert len(outputs) == 1
