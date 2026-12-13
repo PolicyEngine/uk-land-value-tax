@@ -138,6 +138,21 @@ export function svgPointToPixels([x, y], viewBox, width, height) {
   return [offsetX + (x - vx) * scale, offsetY + (y - vy) * scale];
 }
 
+// Height in pixels assumed for the map before the browser has measured it
+// (server rendering and the first paint).
+export const FALLBACK_MAP_HEIGHT_PX = 700;
+
+// SVG units per screen pixel for a viewBox drawn "xMidYMid meet" into an
+// element of the given size, so fill patterns can be sized in pixels.
+export function unitsPerPixel(viewBox, size) {
+  const [, , vw, vh] = viewBox;
+  const [width, height] = size ?? [];
+  if (!(width > 0) || !(height > 0)) {
+    return vh / FALLBACK_MAP_HEIGHT_PX;
+  }
+  return Math.max(vw / width, vh / height);
+}
+
 export function viewBoxContains(viewBox, [x, y]) {
   const [vx, vy, vw, vh] = viewBox;
   return x >= vx && x <= vx + vw && y >= vy && y <= vy + vh;

@@ -13,10 +13,17 @@ const gray = colors.secondary;
 
 export const SEQUENTIAL_COLORS = [teal[100], teal[300], teal[500], teal[700], teal[900]];
 
-export const NO_DATA_FILL = gray[300];
+// Rows without a figure and withheld rows get textures rather than flat
+// colours, because every light grey sits on the diverging scale and would
+// read as a small loss. No data is grey dots on white (white is off both
+// scales); withheld is a grey diagonal hatch. Sizes are in screen pixels: the
+// map scales the patterns with the zoom so they stay visible at every level.
+export const NO_DATA_PATTERN_ID = "constituency-no-data-dots";
+export const NO_DATA_FILL = `url(#${NO_DATA_PATTERN_ID})`;
+export const NO_DATA_DOTS = { background: colors.white, dot: gray[400], tilePx: 5, radiusPx: 1.1 };
 export const WITHHELD_PATTERN_ID = "constituency-withheld-hatch";
 export const WITHHELD_FILL = `url(#${WITHHELD_PATTERN_ID})`;
-export const WITHHELD_HATCH = { background: gray[100], stroke: gray[500] };
+export const WITHHELD_HATCH = { background: gray[100], stroke: gray[500], tilePx: 6, strokePx: 2 };
 
 const NICE_STEPS = [1, 2, 2.5, 5, 10];
 
@@ -35,6 +42,15 @@ export function measureValues(rows, measureId) {
     .filter((row) => !row.withheld)
     .map((row) => row[measureId])
     .filter((value) => typeof value === "number" && Number.isFinite(value));
+}
+
+// The measure the map opens on: the preferred one, or, when the file has no
+// figures for it (a local land value preview, say), the first that has some.
+export function initialMeasureId(rows, measures, preferredId) {
+  const preferred = measures.find((measure) => measure.id === preferredId) ?? measures[0];
+  const hasFigures = (measure) => measureValues(rows, measure.id).length > 0;
+  if (hasFigures(preferred)) return preferred.id;
+  return (measures.find(hasFigures) ?? preferred).id;
 }
 
 export function computeDomain(values, kind) {
@@ -77,7 +93,7 @@ export function buildColorScale(rows, measure) {
 }
 
 // How a row is drawn for a measure: withheld rows get the hatch, rows with no
-// figure get the no-data grey, and the rest get a colour from the scale.
+// figure get the no-data dots, and the rest get a colour from the scale.
 export function classifyRow(row, measureId) {
   if (!row) {
     return "missing";

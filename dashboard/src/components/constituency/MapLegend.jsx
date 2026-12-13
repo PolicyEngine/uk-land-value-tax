@@ -1,7 +1,4 @@
-import {
-  NO_DATA_FILL,
-  WITHHELD_HATCH,
-} from "../../lib/constituency/colorScale";
+import { NO_DATA_DOTS, WITHHELD_HATCH } from "../../lib/constituency/colorScale";
 import { WITHHELD_MESSAGE } from "../../lib/constituency/measures";
 
 function Swatch({ style }) {
@@ -10,16 +7,20 @@ function Swatch({ style }) {
 
 const HATCH_STYLE = {
   backgroundColor: WITHHELD_HATCH.background,
-  backgroundImage: `repeating-linear-gradient(45deg, ${WITHHELD_HATCH.stroke} 0 2px, transparent 2px 6px)`,
+  backgroundImage: `repeating-linear-gradient(45deg, ${WITHHELD_HATCH.stroke} 0 ${WITHHELD_HATCH.strokePx}px, transparent ${WITHHELD_HATCH.strokePx}px ${WITHHELD_HATCH.tilePx}px)`,
 };
 
-export default function MapLegend({ measure, scale, showWithheld, showMissing }) {
+const DOTS_STYLE = {
+  backgroundColor: NO_DATA_DOTS.background,
+  backgroundImage: `radial-gradient(circle, ${NO_DATA_DOTS.dot} ${NO_DATA_DOTS.radiusPx}px, transparent ${NO_DATA_DOTS.radiusPx + 0.4}px)`,
+  backgroundSize: `${NO_DATA_DOTS.tilePx}px ${NO_DATA_DOTS.tilePx}px`,
+};
+
+function ColourRamp({ measure, scale }) {
   const [low, high] = scale.domain;
   const gradient = `linear-gradient(to right, ${scale.colors.join(", ")})`;
   return (
-    <div className="map-legend" aria-label={`Legend: ${measure.label}`} role="group">
-      <p className="text-sm font-semibold text-slate-800">{measure.label}</p>
-      <p className="mt-1 text-xs leading-5 text-slate-500">{measure.description}</p>
+    <>
       <div className="mt-3 h-3 w-full rounded-full" style={{ background: gradient }} aria-hidden="true" />
       <div className="relative mt-1 h-4 text-[11px] text-slate-600" aria-hidden="true">
         {scale.ticks.map((tick, index) => {
@@ -42,6 +43,20 @@ export default function MapLegend({ measure, scale, showWithheld, showMissing })
           scale.kind === "diverging" ? ", with grey for losses and teal for gains" : ""
         }.`}
       </p>
+    </>
+  );
+}
+
+export default function MapLegend({ measure, scale, showWithheld, showMissing }) {
+  return (
+    <div className="map-legend" aria-label={`Legend: ${measure.label}`} role="group">
+      <p className="text-sm font-semibold text-slate-800">{measure.label}</p>
+      <p className="mt-1 text-xs leading-5 text-slate-500">{measure.description}</p>
+      {scale.hasValues ? (
+        <ColourRamp measure={measure} scale={scale} />
+      ) : (
+        <p className="mt-3 text-xs text-slate-600">This file has no figures for this measure.</p>
+      )}
       <ul className="mt-3 space-y-2 text-xs text-slate-600">
         {showWithheld ? (
           <li className="flex items-center gap-2">
@@ -51,7 +66,7 @@ export default function MapLegend({ measure, scale, showWithheld, showMissing })
         ) : null}
         {showMissing ? (
           <li className="flex items-center gap-2">
-            <Swatch style={{ backgroundColor: NO_DATA_FILL }} />
+            <Swatch style={DOTS_STYLE} />
             No data
           </li>
         ) : null}

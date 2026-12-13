@@ -1,10 +1,13 @@
-// Fold accents, case and punctuation so "ynys mon" finds "Ynys Môn" and
-// "weston super" finds "Weston-super-Mare".
+// Fold accents, case and punctuation so "ynys mon" finds "Ynys Môn",
+// "weston super" finds "Weston-super-Mare" and "queens park" finds
+// "Queen's Park and Maida Vale". Apostrophes are dropped rather than turned
+// into spaces.
 export function normaliseName(text) {
   return String(text ?? "")
     .normalize("NFD")
     .replace(/[̀-ͯ]/g, "")
     .toLowerCase()
+    .replace(/['‘’`]/g, "")
     .replace(/[^a-z0-9]+/g, " ")
     .trim();
 }

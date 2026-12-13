@@ -8,7 +8,7 @@ import ConstituencyTable from "./ConstituencyTable";
 import IllustrativeBanner from "./IllustrativeBanner";
 import MapLegend from "./MapLegend";
 import { BOUNDARY_ATTRIBUTION, BOUNDARY_DESCRIPTION } from "../../lib/constituency/attribution";
-import { buildColorScale, classifyRow } from "../../lib/constituency/colorScale";
+import { buildColorScale, classifyRow, initialMeasureId } from "../../lib/constituency/colorScale";
 import { isIllustrative } from "../../lib/constituency/contract";
 import { prepareMapFeatures } from "../../lib/constituency/geometry";
 import {
@@ -84,11 +84,13 @@ function ProvenanceDetails({ data }) {
 export default function ConstituencyView({
   data,
   geojson,
-  initialMeasureId = DEFAULT_MEASURE_ID,
+  preferredMeasureId = DEFAULT_MEASURE_ID,
   initialView = "map",
   notice = null,
 }) {
-  const [measureId, setMeasureId] = useState(initialMeasureId);
+  const [measureId, setMeasureId] = useState(() =>
+    initialMeasureId(data.rows ?? [], MAP_MEASURES, preferredMeasureId),
+  );
   const [view, setView] = useState(initialView);
   const [query, setQuery] = useState("");
   const [selectedCode, setSelectedCode] = useState(null);

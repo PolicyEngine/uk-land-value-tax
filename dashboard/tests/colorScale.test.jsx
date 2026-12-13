@@ -1,21 +1,45 @@
 import { describe, expect, test } from "bun:test";
 import { palette } from "@policyengine/ui-kit";
-import { DIVERGING_GRAY_TEAL } from "@policyengine/ui-kit/charts";
+import { DIVERGING_GRAY_TEAL, interpolateColor } from "@policyengine/ui-kit/charts";
+import { colors } from "@policyengine/ui-kit/legacy/tokens/colors";
+import { renderToStaticMarkup } from "react-dom/server";
+import MapLegend from "../src/components/constituency/MapLegend.jsx";
+import { MapPatterns } from "../src/components/constituency/ConstituencyMap.jsx";
 import {
   buildColorScale,
   classifyRow,
   computeDomain,
   DIVERGING_COLORS,
   fillForRow,
+  initialMeasureId,
+  NO_DATA_DOTS,
   NO_DATA_FILL,
+  NO_DATA_PATTERN_ID,
   niceCeiling,
   SEQUENTIAL_COLORS,
   WITHHELD_FILL,
   WITHHELD_HATCH,
+  WITHHELD_PATTERN_ID,
 } from "../src/lib/constituency/colorScale.js";
+import { FALLBACK_MAP_HEIGHT_PX, unitsPerPixel } from "../src/lib/constituency/geometry.js";
 import { getMeasure, MAP_MEASURES } from "../src/lib/constituency/measures.js";
 
 const lower = (hex) => hex.toLowerCase();
+
+function rgb(hex) {
+  const h = hex.replace("#", "");
+  return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16));
+}
+
+function distance(a, b) {
+  const [x, y] = [rgb(a), rgb(b)];
+  return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]);
+}
+
+// 1,001 colours along each map scale.
+function scaleSamples(stops) {
+  return Array.from({ length: 1001 }, (_, i) => interpolateColor(i / 1000, 0, 1, stops));
+}
 
 function row(code, values = {}, withheld = false) {
   return { code, name: code, withheld, ...values };
@@ -29,7 +53,8 @@ describe("palette", () => {
       expect(teal).toContain(lower(color));
     }
     const gray = Object.values(palette.gray).map(lower);
-    expect(gray).toContain(lower(NO_DATA_FILL));
+    expect(lower(NO_DATA_DOTS.background)).toBe(lower(colors.white));
+    expect(gray).toContain(lower(NO_DATA_DOTS.dot));
     expect(gray).toContain(lower(WITHHELD_HATCH.background));
     expect(gray).toContain(lower(WITHHELD_HATCH.stroke));
   });
@@ -45,6 +70,43 @@ describe("palette", () => {
     expect(MAP_MEASURES.filter((m) => m.scale === "diverging").map((m) => m.id)).toEqual([
       "mean_net_change_gbp",
     ]);
+  });
+});
+
+describe("no data and withheld fills", () => {
+  test("are patterns, not flat colours, and differ from each other", () => {
+    expect(NO_DATA_FILL).toBe(`url(#${NO_DATA_PATTERN_ID})`);
+    expect(WITHHELD_FILL).toBe(`url(#${WITHHELD_PATTERN_ID})`);
+    expect(NO_DATA_FILL).not.toBe(WITHHELD_FILL);
+  });
+
+  test("the no-data background sits well off both colour scales", () => {
+    // White is about 40 from the diverging scale's light grey midpoint; the
+    // old flat grey (#CBD5E1) was 1 away from a small loss.
+    for (const stops of [DIVERGING_COLORS, SEQUENTIAL_COLORS]) {
+      const nearest = Math.min(...scaleSamples(stops).map((c) => distance(c, NO_DATA_DOTS.background)));
+      expect(nearest).toBeGreaterThan(35);
+    }
+    expect(Math.min(...scaleSamples(DIVERGING_COLORS).map((c) => distance(c, "#CBD5E1")))).toBeLessThan(2);
+  });
+
+  test("patterns keep the same size on screen at every zoom", () => {
+    const full = [0, 0, 7000, 12000];
+    const zoomed = [1000, 1000, 700, 1200];
+    for (const viewBox of [full, zoomed]) {
+      const pixel = unitsPerPixel(viewBox, [500, 800]);
+      const html = renderToStaticMarkup(
+        <svg>
+          <MapPatterns pixel={pixel} />
+        </svg>,
+      );
+      const width = (id) => Number(html.match(new RegExp(`id="${id}" width="([0-9.e+-]+)"`))[1]);
+      expect(width(WITHHELD_PATTERN_ID) / pixel).toBeCloseTo(WITHHELD_HATCH.tilePx, 9);
+      expect(width(NO_DATA_PATTERN_ID) / pixel).toBeCloseTo(NO_DATA_DOTS.tilePx, 9);
+    }
+    expect(unitsPerPixel(full, [500, 800])).toBe(15);
+    expect(unitsPerPixel(zoomed, [500, 800])).toBe(1.5);
+    expect(unitsPerPixel(full, null)).toBe(12000 / FALLBACK_MAP_HEIGHT_PX);
   });
 });
 
@@ -122,7 +184,7 @@ describe("withheld and missing rows", () => {
     expect(fillForRow(withheld, "mean_lvt_gbp", scale)).toBe(WITHHELD_FILL);
   });
 
-  test("a row with no figure, or no row at all, gets the no-data grey", () => {
+  test("a row with no figure, or no row at all, gets the no-data dots", () => {
     expect(fillForRow(row("N", { share_worse_off: null }), "share_worse_off", scale)).toBe(NO_DATA_FILL);
     expect(fillForRow(undefined, "share_worse_off", scale)).toBe(NO_DATA_FILL);
     expect(classifyRow(row("N", { share_worse_off: Number.NaN }), "share_worse_off")).toBe("missing");
@@ -132,5 +194,43 @@ describe("withheld and missing rows", () => {
     const fill = fillForRow(row("A", { share_worse_off: 0.2 }), "share_worse_off", scale);
     expect(fill).toMatch(/^#[0-9a-f]{6}$/i);
     expect(fill).not.toBe(NO_DATA_FILL);
+  });
+});
+
+describe("measures without figures", () => {
+  const landOnly = [
+    row("A", { mean_net_change_gbp: null, mean_land_value_gbp: 120000 }),
+    row("B", { mean_net_change_gbp: null, mean_land_value_gbp: null }),
+  ];
+  const ids = ["mean_net_change_gbp", "share_better_off", "mean_land_value_gbp"].map(getMeasure);
+
+  test("the map opens on the first measure with figures", () => {
+    expect(initialMeasureId(landOnly, ids, "mean_net_change_gbp")).toBe("mean_land_value_gbp");
+    expect(initialMeasureId([row("C", { share_better_off: 0.1 })], ids, "share_better_off")).toBe(
+      "share_better_off",
+    );
+    expect(initialMeasureId([], ids, "share_better_off")).toBe("share_better_off");
+  });
+
+  test("the legend says so instead of drawing a ramp from -£1 to +£1", () => {
+    const measure = getMeasure("mean_net_change_gbp");
+    const scale = buildColorScale(landOnly, measure);
+    expect(scale.hasValues).toBe(false);
+    const html = renderToStaticMarkup(
+      <MapLegend measure={measure} scale={scale} showWithheld={false} showMissing />,
+    );
+    expect(html).toContain("This file has no figures for this measure.");
+    expect(html).not.toContain("Colours run from");
+    expect(html).not.toContain("£1");
+    expect(html).toContain("No data");
+  });
+
+  test("the legend draws the ramp when there are figures", () => {
+    const measure = getMeasure("mean_land_value_gbp");
+    const html = renderToStaticMarkup(
+      <MapLegend measure={measure} scale={buildColorScale(landOnly, measure)} showWithheld showMissing />,
+    );
+    expect(html).toContain("Colours run from");
+    expect(html).not.toContain("no figures");
   });
 });

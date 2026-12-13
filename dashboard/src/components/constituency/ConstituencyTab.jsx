@@ -54,6 +54,7 @@ function LocalPreviewPicker({ onLoad }) {
 export default function ConstituencyTab() {
   const [state, setState] = useState({ status: "loading" });
   const [localData, setLocalData] = useState(null);
+  const [localLoads, setLocalLoads] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -89,11 +90,18 @@ export default function ConstituencyTab() {
   }
 
   const picker =
-    process.env.NODE_ENV === "development" ? <LocalPreviewPicker onLoad={setLocalData} /> : null;
+    process.env.NODE_ENV === "development" ? (
+      <LocalPreviewPicker
+        onLoad={(parsed) => {
+          setLocalData(parsed);
+          setLocalLoads((count) => count + 1);
+        }}
+      />
+    ) : null;
 
   return (
     <ConstituencyView
-      key={localData ? "local" : "published"}
+      key={localData ? `local-${localLoads}` : "published"}
       data={localData ?? state.data}
       geojson={state.geojson}
       notice={picker}

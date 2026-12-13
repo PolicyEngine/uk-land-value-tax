@@ -70,7 +70,7 @@ describe("map", () => {
   });
 
   test("labels paths with the measure for screen readers", () => {
-    expect(html).toContain('aria-label="Aldershot. Mean net change: −£500"');
+    expect(html).toContain('aria-label="Aldershot. Mean net change: −£999"');
   });
 
   test("shows the boundary attribution in the footer, matching the README", () => {
@@ -78,6 +78,23 @@ describe("map", () => {
       expect(html).toContain(line);
       expect(geoReadme).toContain(line);
     }
+  });
+
+  test("opens a land-values-only file on the mean land value", () => {
+    const landOnly = {
+      ...fixture,
+      illustrative: false,
+      rows: fixture.rows.map((row) => ({
+        ...row,
+        mean_net_change_gbp: null,
+        share_better_off: null,
+        share_worse_off: null,
+        mean_lvt_gbp: null,
+      })),
+    };
+    const landHtml = render({ data: landOnly });
+    expect(landHtml).toContain('aria-pressed="true">Mean land value</button>');
+    expect(landHtml).not.toContain("no figures for this measure");
   });
 
   test("colours constituencies without a row as no data", () => {

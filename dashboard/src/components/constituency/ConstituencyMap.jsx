@@ -1,9 +1,11 @@
 "use client";
 
-import { memo, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import {
   classifyRow,
   fillForRow,
+  NO_DATA_DOTS,
+  NO_DATA_PATTERN_ID,
   WITHHELD_HATCH,
   WITHHELD_PATTERN_ID,
 } from "../../lib/constituency/colorScale";
@@ -12,6 +14,7 @@ import {
   clampViewBox,
   isZoomed,
   svgPointToPixels,
+  unitsPerPixel,
   viewBoxContains,
   viewBoxForFeature,
   zoomViewBox,
@@ -55,6 +58,32 @@ const PathLayer = memo(function PathLayer({ features, fills, statuses, labels, t
   );
 });
 
+// Fill patterns sized in screen pixels: at the full view one pixel covers
+// more than a kilometre, so patterns sized in map units would blur into a
+// flat grey.
+export function MapPatterns({ pixel }) {
+  const hatch = WITHHELD_HATCH.tilePx * pixel;
+  const dots = NO_DATA_DOTS.tilePx * pixel;
+  return (
+    <defs>
+      <pattern
+        id={WITHHELD_PATTERN_ID}
+        width={hatch}
+        height={hatch}
+        patternUnits="userSpaceOnUse"
+        patternTransform="rotate(45)"
+      >
+        <rect width={hatch} height={hatch} fill={WITHHELD_HATCH.background} />
+        <rect width={WITHHELD_HATCH.strokePx * pixel} height={hatch} fill={WITHHELD_HATCH.stroke} />
+      </pattern>
+      <pattern id={NO_DATA_PATTERN_ID} width={dots} height={dots} patternUnits="userSpaceOnUse">
+        <rect width={dots} height={dots} fill={NO_DATA_DOTS.background} />
+        <circle cx={dots / 2} cy={dots / 2} r={NO_DATA_DOTS.radiusPx * pixel} fill={NO_DATA_DOTS.dot} />
+      </pattern>
+    </defs>
+  );
+}
+
 function Outline({ feature, width, dashed = false }) {
   if (!feature) return null;
   return (
@@ -88,6 +117,20 @@ export default function ConstituencyMap({
   const [viewBox, setViewBox] = useState(fullViewBox);
   const [hover, setHover] = useState(null);
   const [focusCode, setFocusCode] = useState(null);
+  const [hasFocus, setHasFocus] = useState(false);
+  const [pixelSize, setPixelSize] = useState(null);
+
+  // Track the drawn size so fill patterns keep a fixed size on screen.
+  useEffect(() => {
+    const svg = svgRef.current;
+    if (!svg || typeof ResizeObserver === "undefined") return undefined;
+    const observer = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect;
+      if (width > 0 && height > 0) setPixelSize([width, height]);
+    });
+    observer.observe(svg);
+    return () => observer.disconnect();
+  }, []);
 
   const featuresByCode = useMemo(
     () => new Map(features.map((feature) => [feature.code, feature])),
@@ -214,11 +257,13 @@ export default function ConstituencyMap({
     const code = codeFromEvent(event);
     if (!code) return;
     setFocusCode(code);
+    setHasFocus(true);
     showFocusTooltip(code);
   }
 
   function handleBlur(event) {
     if (!svgRef.current?.contains(event.relatedTarget)) {
+      setHasFocus(false);
       setHover((current) => (current?.fromFocus ? null : current));
     }
   }
@@ -266,6 +311,15 @@ export default function ConstituencyMap({
   const hoverFeature = hover ? featuresByCode.get(hover.code) : null;
   const hoverRow = hover ? rowsByCode.get(hover.code) : null;
   const selectedFeature = selectedCode ? featuresByCode.get(selectedCode) : null;
+  // The paths hide the browser's focus outline, so the focused constituency
+  // gets a dashed outline for as long as it has focus (Escape only closes the
+  // tooltip). The selected one already has a solid outline.
+  const focusFeature =
+    hasFocus && focusCode && focusCode !== selectedCode ? featuresByCode.get(focusCode) : null;
+  const pointerFeature =
+    hoverFeature && !hover.fromFocus && hoverFeature.code !== selectedCode && hoverFeature !== focusFeature
+      ? hoverFeature
+      : null;
 
   return (
     <div ref={containerRef} className="constituency-map relative">
@@ -318,18 +372,7 @@ export default function ConstituencyMap({
         onBlur={handleBlur}
         onKeyDown={handleKeyDown}
       >
-        <defs>
-          <pattern
-            id={WITHHELD_PATTERN_ID}
-            width="6"
-            height="6"
-            patternUnits="userSpaceOnUse"
-            patternTransform="rotate(45)"
-          >
-            <rect width="6" height="6" fill={WITHHELD_HATCH.background} />
-            <line x1="0" y1="0" x2="0" y2="6" stroke={WITHHELD_HATCH.stroke} strokeWidth="2" />
-          </pattern>
-        </defs>
+        <MapPatterns pixel={unitsPerPixel(viewBox, pixelSize)} />
         <PathLayer
           features={features}
           fills={fills}
@@ -338,9 +381,8 @@ export default function ConstituencyMap({
           tabbableCode={tabbableCode}
         />
         <Outline feature={selectedFeature} width={2.5} />
-        {hoverFeature && hoverFeature.code !== selectedCode ? (
-          <Outline feature={hoverFeature} width={1.5} dashed={hover?.fromFocus} />
-        ) : null}
+        <Outline feature={focusFeature} width={2} dashed />
+        <Outline feature={pointerFeature} width={1.5} />
       </svg>
 
       {hover && hoverFeature ? (

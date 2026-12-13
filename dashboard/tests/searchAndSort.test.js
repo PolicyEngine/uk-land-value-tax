@@ -25,6 +25,17 @@ describe("search by constituency name", () => {
     expect(searchConstituencies(items, "WESTON SUPER").map((i) => i.name)).toEqual(["Weston-super-Mare"]);
   });
 
+  test("drops apostrophes instead of splitting words at them", () => {
+    const named = [{ code: "E14001435", name: "Queen's Park and Maida Vale" }];
+    expect(normaliseName("Queen's Park")).toBe("queens park");
+    expect(normaliseName("Queen’s Park")).toBe("queens park");
+    for (const query of ["Queens Park and Maida Vale", "queen's park", "Queen’s", "queens"]) {
+      expect(searchConstituencies(named, query).map((i) => i.name)).toEqual([
+        "Queen's Park and Maida Vale",
+      ]);
+    }
+  });
+
   test("ranks exact, then prefix, then word prefix, then substring", () => {
     expect(searchConstituencies(items, "bath").map((i) => i.name)).toEqual([
       "Bath",
