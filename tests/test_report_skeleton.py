@@ -40,7 +40,14 @@ def test_the_skeleton_passes_the_guard():
         cwd=ROOT,
     )
     assert result.returncode == 0, result.stdout + result.stderr
-    assert f"({len(SECTIONS)} file(s))" in result.stdout
+    # main.tex and every section.
+    assert f"({len(SECTIONS) + 1} file(s))" in result.stdout
+
+
+def test_placeholders_print_markers_the_final_check_finds():
+    main = MAIN.read_text(encoding="utf-8")
+    assert re.search(r"\\newcommand\{\\todo\}\[1\]\{[^\n]*\[TODO: #1\]", main)
+    assert "Figure pending" in main and "Illustrative data" in main
 
 
 def test_main_inputs_every_section_and_nothing_else():

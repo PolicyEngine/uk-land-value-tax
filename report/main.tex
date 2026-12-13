@@ -23,8 +23,9 @@
 
 % Placeholders. \TBD stands for a result not yet computed; \todo marks text
 % still to write, and \todo{OPEN: ...} a choice the project has not settled.
+% Both print a marker that the final check (check_report.sh --final) finds.
 \newcommand{\TBD}{\textcolor{tbdcolor}{\textbf{TBD}}}
-\newcommand{\todo}[1]{{\color{todocolor}\sffamily\small[#1]}}
+\newcommand{\todo}[1]{{\color{todocolor}\sffamily\small[TODO: #1]}}
 % Codes of published series and tables (ONS series, census tables). The
 % source guard (scripts/check_report.sh) lets these hold digits.
 \newcommand{\seriesid}[1]{\texttt{#1}}
