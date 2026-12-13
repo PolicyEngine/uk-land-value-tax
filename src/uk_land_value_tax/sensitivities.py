@@ -42,8 +42,6 @@ from pathlib import Path
 
 import numpy as np
 
-from .analysis import REGION_ORDER
-
 SCENARIOS: dict[str, tuple[str, ...]] = {
     "A": ("council_tax",),
     "B": ("council_tax", "sdlt_annualised"),
@@ -774,16 +772,16 @@ def capitalisation_scenarios(
 
 
 __all__ = [
+    "ILLUSTRATIVE_CAPITALISATION_PATH",
+    "MAX_CONTRACTION",
+    "PARAMS_DIR",
+    "SCENARIOS",
+    "SYNTHETIC_RENTAL_YIELDS_PATH",
     "BasisComparison",
     "CapitalisationDomainError",
     "CapitalisationResult",
     "CapitalisationScenario",
-    "ILLUSTRATIVE_CAPITALISATION_PATH",
-    "MAX_CONTRACTION",
     "NetChangeComparison",
-    "REGION_ORDER",
-    "SCENARIOS",
-    "SYNTHETIC_RENTAL_YIELDS_PATH",
     "SensitivityInputError",
     "SwapResult",
     "capital_basis_swap",
