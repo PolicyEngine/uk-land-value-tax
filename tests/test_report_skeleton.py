@@ -96,6 +96,17 @@ def test_every_result_macro_is_defined_and_every_value_is_used():
     assert values - used == set(), "in the results file but never used in the text"
 
 
+def test_disclosure_reports_a_count_for_each_withholding_reason():
+    schema = json.loads((ROOT / "schemas" / "constituency_results.v1.json").read_text(encoding="utf-8"))
+    reasons = schema["properties"]["rows"]["items"]["properties"]["withheld_reason"]["enum"]
+    expected = {f"resWithheld{reason.title()}" for reason in reasons if reason}
+    disclosure = (REPORT / "sections" / "disclosure.tex").read_text(encoding="utf-8")
+    counts = {name for name in MACRO_USE_RE.findall(disclosure) if name.startswith("resWithheld")}
+    assert counts == expected
+    values = json.loads(STUB.read_text(encoding="utf-8"))["values"]
+    assert all(values[name]["format"] == "count" for name in counts)
+
+
 def test_open_choices_are_marked():
     text = source_text()
     # The scope's open choices each carry an OPEN note with both options.

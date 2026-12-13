@@ -17,7 +17,9 @@ Each results file records the Microcosm release, the versions of PolicyEngine an
 
 Each household's council tax is its own bill from the survey, scaled by the ratio of the 2024--25 Band D rate of the local authority the household is placed in to the expected Band D rate of the group it was drawn from. Where the survey gives a household's band but not its bill, the bill follows the 2024--25 statutory ratio of its band to Band D in its authority. Council Tax Reduction moves with the bill, so a household's net council tax is its bill less any reduction. Northern Ireland pays domestic rates, which are left as they are.
 
-\todo{The council tax baseline is to be revisited on the scope issue. As implemented, authorities' mean bills come out right, but a household's bill keeps the level of the authority it was surveyed in, so the shares paying more and less may not. Update this paragraph if the rescale changes.}
+Rescaling can preserve differences between the authorities where households originally took part in the survey. Even when the mean bill in each assigned authority is correct, those differences can affect the estimated shares of households that pay more or less.
+
+\todo{Confirm the council tax baseline after checking the spread of bills within each authority and band.}
 
 \todo{OPEN: Which council tax the land value tax replaces. One option replaces only the council tax on main residences, which the survey records, and says so in every result; the other also counts the council tax paid on second homes and empty homes, which the survey does not record.}
 
@@ -31,7 +33,7 @@ A household's land has up to three parts: the land under its home, other land it
 \item \emph{Land held by companies,} which reaches households in proportion to their shareholdings, held directly and through pensions.
 \end{itemize}
 
-Land is written after the survey weights are solved, and no land total is a weight target, so a change to the land values reruns a lookup, not the build. Land prices are held fixed in the main analysis: the tax does not change the value of the land it is levied on. Section~\ref{sec:sensitivities} relaxes this.
+The model assigns land after it sets the survey weights. As no land total is a weight target, changing land values requires only a fresh lookup. The main analysis holds land prices fixed. Section~\ref{sec:sensitivities} describes how the results could change if prices respond.
 
 \todo{OPEN: The tax base. One option taxes land held by households and by companies and leaves out land held by government and by non-profit institutions serving households, and reports how much land that leaves out; the other taxes every sector's land.}
 
