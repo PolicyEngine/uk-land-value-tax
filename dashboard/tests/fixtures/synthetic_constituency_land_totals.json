@@ -1,0 +1,46 @@
+{
+ "basis_year": 2024,
+ "built_on": "2000-01-01",
+ "constituencies": [
+  "E14001063",
+  "E14001064",
+  "E14001065",
+  "W07000081"
+ ],
+ "description": "Synthetic test input shaped like Microcosm's constituency_land_totals.json. Every number is made up.",
+ "digests": {
+  "structure_block_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "value_block_sha256": "1111111111111111111111111111111111111111111111111111111111111111"
+ },
+ "illustrative": true,
+ "inputs_sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+ "kind": "uk_constituency_land_totals",
+ "method": "synthetic-test-method",
+ "resource": "constituency_land_totals.json",
+ "schema_version": 1,
+ "stock_date": "2000-03-31",
+ "variants": {
+  "central": {
+   "land": [
+    1000000000.0,
+    2000000000.0,
+    3000000000.0,
+    4000000000.0
+   ],
+   "value": [
+    5000000000.0,
+    6000000000.0,
+    7000000000.0,
+    8000000000.0
+   ]
+  },
+  "kappa_0_75": {
+   "land": [
+    500000000.0,
+    1000000000.0,
+    1500000000.0,
+    2000000000.0
+   ]
+  }
+ }
+}
