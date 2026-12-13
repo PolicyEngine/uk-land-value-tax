@@ -15,20 +15,26 @@
 // choose; the script records its sha256.
 //
 // The output fills only mean_land_value_gbp (every other figure is null), sets
-// "illustrative": false and names the Microcosm commit in its provenance. It
-// goes to dashboard/.local-preview/, which git ignores. Never commit it and
-// never point the deployed page at it; `bun run dev` can load it through the
-// development-only file picker on the Constituencies tab.
+// "illustrative": false and names the Microcosm commit in its provenance. The
+// commit is read from git only when the land file is tracked in a Microcosm
+// checkout; for a copy, pass --microcosm-commit. The output goes to
+// dashboard/.local-preview/, which git ignores; --out-dir may name another
+// folder outside this repository, as long as it is in no git checkout or one
+// that ignores it.
+// Never commit the output and never point the deployed page at it;
+// `bun run dev` can load it through the development-only file picker on the
+// Constituencies tab.
 
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { CODE_PATTERN, validateAgainstSchema } from "../src/lib/constituency/contract.js";
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const DASHBOARD_DIR = path.resolve(SCRIPT_DIR, "..");
+const REPO_DIR = path.resolve(DASHBOARD_DIR, "..");
 export const DEFAULT_OUT_DIR = path.join(DASHBOARD_DIR, ".local-preview");
 export const OUTPUT_NAME = "constituency_results.json";
 const DEFAULT_GEOMETRY = path.join(DASHBOARD_DIR, "public", "data", "geo", "westminster_2024_buc.geo.json");
@@ -75,30 +81,112 @@ export function parseArgs(argv) {
   return { landTotalsPath: positional[0], ...options };
 }
 
-// The preview must never land where Next serves files or where the deployed
-// page reads data.
-export function assertSafeOutDir(outDir) {
-  const resolved = path.resolve(outDir);
-  const publicDir = path.join(DASHBOARD_DIR, "public");
-  if (resolved === publicDir || resolved.startsWith(`${publicDir}${path.sep}`)) {
-    throw new Error(`Refusing to write a local preview under ${publicDir}`);
-  }
-  return resolved;
+function runGit(cwd, args) {
+  const result = spawnSync("git", ["-C", cwd, ...args], { encoding: "utf8" });
+  return {
+    ran: !result.error,
+    ok: !result.error && result.status === 0,
+    stdout: result.stdout ?? "",
+  };
 }
 
-export function detectMicrocosmCommit(landTotalsPath) {
-  const dir = path.dirname(path.resolve(landTotalsPath));
-  const head = spawnSync("git", ["-C", dir, "rev-parse", "HEAD"], { encoding: "utf8" });
-  if (head.status !== 0) {
-    return null;
+function entryExists(p) {
+  try {
+    lstatSync(p);
+    return true;
+  } catch {
+    return false;
   }
-  const status = spawnSync(
-    "git",
-    ["-C", dir, "status", "--porcelain", "--", path.resolve(landTotalsPath)],
-    { encoding: "utf8" },
-  );
-  const dirty = status.status === 0 && status.stdout.trim() !== "";
-  return `${head.stdout.trim()}${dirty ? "+dirty" : ""}`;
+}
+
+// The real location of p: its nearest existing ancestor resolved through
+// symlinks (and, on case-insensitive disks, to its on-disk case), with the
+// part that does not exist yet appended.
+export function realLocation(p) {
+  let existing = path.resolve(p);
+  const tail = [];
+  while (!entryExists(existing)) {
+    const parent = path.dirname(existing);
+    if (parent === existing) break;
+    tail.unshift(path.basename(existing));
+    existing = parent;
+  }
+  let realExisting;
+  try {
+    realExisting = realpathSync.native(existing);
+  } catch {
+    throw new Error(`Refusing to write a local preview through ${existing}, which does not resolve`);
+  }
+  return { real: path.join(realExisting, ...tail), existing: realExisting };
+}
+
+// Compare whole path segments, optionally ignoring case so that a case
+// variant of a folder counts as that folder.
+function isWithin(child, parent, { ignoreCase = false } = {}) {
+  const fold = (p) => (ignoreCase ? p.toLowerCase() : p);
+  const relative = path.relative(fold(parent), fold(child));
+  return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
+}
+
+// The preview holds real Microcosm-derived figures, so it may only go where
+// git will not pick it up: this repository's dashboard/.local-preview/, or a
+// folder outside every git work tree, or one that git ignores. Paths are
+// checked after resolving symlinks and case, so dashboard/Public/data or a
+// link into public/ is refused like public/ itself.
+export function assertSafeOutDir(outDir, { repoDir = REPO_DIR } = {}) {
+  const { real, existing } = realLocation(outDir);
+  const realRepo = realpathSync.native(repoDir);
+  const allowed = path.join(realRepo, "dashboard", ".local-preview");
+  if (isWithin(real, realRepo, { ignoreCase: true }) && !isWithin(real, allowed)) {
+    throw new Error(
+      `Refusing to write a local preview to ${real}: inside this repository it may only go to ${allowed}`,
+    );
+  }
+  const workTree = runGit(existing, ["rev-parse", "--show-toplevel"]);
+  if (workTree.ok) {
+    const target = path.join(real, OUTPUT_NAME);
+    const ignored = runGit(existing, ["check-ignore", "-q", "--", target]);
+    if (!ignored.ok) {
+      throw new Error(
+        `Refusing to write a local preview to ${real}: git in ${workTree.stdout.trim()} does not ignore it`,
+      );
+    }
+  }
+  return path.resolve(outDir);
+}
+
+// The Microcosm commit the land file came from. Only a file that git tracks
+// in a Microcosm checkout (one with packages/microcosm-build) names a commit:
+// a copy anywhere else, tracked or not, would borrow another repository's sha.
+export function detectMicrocosmCommit(landTotalsPath) {
+  let file;
+  try {
+    file = realpathSync.native(path.resolve(landTotalsPath));
+  } catch {
+    return { commit: null, reason: `${landTotalsPath} does not resolve` };
+  }
+  const top = runGit(path.dirname(file), ["rev-parse", "--show-toplevel"]);
+  if (!top.ok) {
+    return { commit: null, reason: "the land file is not inside a git checkout" };
+  }
+  const root = realpathSync.native(top.stdout.trim());
+  if (!existsSync(path.join(root, "packages", "microcosm-build"))) {
+    return {
+      commit: null,
+      reason: `${root} is not a Microcosm checkout (it has no packages/microcosm-build)`,
+    };
+  }
+  const relative = path.relative(root, file);
+  if (!runGit(root, ["ls-files", "--error-unmatch", "--", relative]).ok) {
+    return { commit: null, reason: `git does not track ${relative} in ${root}` };
+  }
+  const head = runGit(root, ["rev-parse", "HEAD"]);
+  if (!head.ok) {
+    return { commit: null, reason: `could not read HEAD in ${root}` };
+  }
+  const status = runGit(root, ["status", "--porcelain", "--", relative]);
+  const dirty = !status.ok || status.stdout.trim() !== "";
+  return { commit: `${head.stdout.trim()}${dirty ? "+dirty" : ""}`, reason: null };
 }
 
 function checkLandTotals(landTotals, variant) {
@@ -220,9 +308,15 @@ export function runCli(argv, { now = () => new Date().toISOString(), log = conso
   const outDir = assertSafeOutDir(options.outDir ?? DEFAULT_OUT_DIR);
   const landText = readFileSync(options.landTotalsPath, "utf8");
   const householdsText = readFileSync(options.householdsPath, "utf8");
-  const microcosmCommit = options.microcosmCommit ?? detectMicrocosmCommit(options.landTotalsPath);
+  let microcosmCommit = options.microcosmCommit;
   if (!microcosmCommit) {
-    throw new Error("Could not read the Microcosm commit from git; pass --microcosm-commit <sha>");
+    const detected = detectMicrocosmCommit(options.landTotalsPath);
+    if (!detected.commit) {
+      throw new Error(
+        `Could not read the Microcosm commit from git (${detected.reason}); pass --microcosm-commit <sha>`,
+      );
+    }
+    microcosmCommit = detected.commit;
   }
 
   const preview = buildLocalPreview({

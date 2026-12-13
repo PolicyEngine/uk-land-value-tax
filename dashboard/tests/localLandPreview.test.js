@@ -1,12 +1,23 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {
   assertSafeOutDir,
   buildLocalPreview,
   DEFAULT_OUT_DIR,
+  detectMicrocosmCommit,
   loadNames,
   parseArgs,
   runCli,
@@ -33,6 +44,46 @@ function tempDir() {
   tempDirs.push(dir);
   return dir;
 }
+
+// Scratch git repositories for the guards. Commits skip signing and hooks so
+// the tests do not depend on the machine's git configuration.
+function git(cwd, ...args) {
+  const result = spawnSync(
+    "git",
+    [
+      "-C",
+      cwd,
+      "-c",
+      "user.name=Test",
+      "-c",
+      "user.email=test@example.com",
+      "-c",
+      "commit.gpgsign=false",
+      "-c",
+      "core.hooksPath=/dev/null",
+      ...args,
+    ],
+    { encoding: "utf8" },
+  );
+  if (result.status !== 0) throw new Error(`git ${args.join(" ")} failed: ${result.stderr}`);
+  return result.stdout.trim();
+}
+
+function scratchRepo(files) {
+  const dir = realpathSync(tempDir());
+  git(dir, "init", "-q");
+  for (const [relative, text] of Object.entries(files)) {
+    mkdirSync(path.dirname(path.join(dir, relative)), { recursive: true });
+    writeFileSync(path.join(dir, relative), text);
+  }
+  git(dir, "add", "-A");
+  git(dir, "commit", "-q", "-m", "scratch");
+  return dir;
+}
+
+const noCommit = (reason) => ({ commit: null, reason: expect.stringMatching(reason) });
+
+const MICROCOSM_LAND = "packages/microcosm-build/src/microcosm/build/uk/constituency_land_totals.json";
 
 afterAll(() => {
   for (const dir of tempDirs) rmSync(dir, { recursive: true, force: true });
@@ -120,7 +171,46 @@ describe("command line", () => {
   test("refuses to write anywhere under public/", () => {
     expect(() => assertSafeOutDir(path.join(ROOT, "public"))).toThrow(/Refusing/);
     expect(() => assertSafeOutDir(path.join(ROOT, "public", "data"))).toThrow(/Refusing/);
-    expect(assertSafeOutDir(path.join(ROOT, "public-other"))).toBe(path.join(ROOT, "public-other"));
+  });
+
+  test("refuses a case variant of public/ and a link into it", () => {
+    expect(() => assertSafeOutDir(path.join(ROOT, "Public", "data"))).toThrow(/Refusing/);
+    expect(() => assertSafeOutDir(path.join(ROOT, "PUBLIC"))).toThrow(/Refusing/);
+    const link = path.join(tempDir(), "looks-harmless");
+    symlinkSync(path.join(ROOT, "public"), link);
+    expect(() => assertSafeOutDir(link)).toThrow(/Refusing/);
+    expect(() => assertSafeOutDir(path.join(link, "data", "new"))).toThrow(/Refusing/);
+  });
+
+  test("inside this repository, allows only dashboard/.local-preview/", () => {
+    expect(() => assertSafeOutDir(path.join(ROOT, "public-other"))).toThrow(/Refusing/);
+    expect(() => assertSafeOutDir(path.join(ROOT, "..", "data"))).toThrow(/Refusing/);
+    expect(() => assertSafeOutDir(path.join(ROOT, "src"))).toThrow(/Refusing/);
+    expect(() => assertSafeOutDir(path.join(ROOT, ".."))).toThrow(/Refusing/);
+    expect(assertSafeOutDir(DEFAULT_OUT_DIR)).toBe(DEFAULT_OUT_DIR);
+    expect(assertSafeOutDir(path.join(DEFAULT_OUT_DIR, "run-2"))).toBe(
+      path.join(DEFAULT_OUT_DIR, "run-2"),
+    );
+  });
+
+  test("refuses a .local-preview that links into public/", () => {
+    const repo = scratchRepo({
+      ".gitignore": "dashboard/.local-preview/\n",
+      "dashboard/public/data/keep.json": "{}\n",
+    });
+    symlinkSync(path.join(repo, "dashboard", "public"), path.join(repo, "dashboard", ".local-preview"));
+    expect(() => assertSafeOutDir(path.join(repo, "dashboard", ".local-preview"), { repoDir: repo })).toThrow(
+      /Refusing/,
+    );
+  });
+
+  test("outside this repository, refuses folders another git checkout would pick up", () => {
+    const other = scratchRepo({ ".gitignore": "scratch/\n", "README.md": "other\n" });
+    expect(() => assertSafeOutDir(other)).toThrow(/does not ignore/);
+    expect(() => assertSafeOutDir(path.join(other, "results", "new"))).toThrow(/does not ignore/);
+    expect(assertSafeOutDir(path.join(other, "scratch"))).toBe(path.join(other, "scratch"));
+    const loose = tempDir();
+    expect(assertSafeOutDir(path.join(loose, "preview"))).toBe(path.join(loose, "preview"));
   });
 
   test("writes the preview to the folder it is given", () => {
@@ -139,6 +229,55 @@ describe("command line", () => {
       }),
     );
     expect(written.provenance.local_preview.source_sha256).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  test("reads the commit only for a file git tracks in a Microcosm checkout", () => {
+    const landText = readFileSync(LAND_PATH, "utf8");
+    const microcosm = scratchRepo({ [MICROCOSM_LAND]: landText, ".gitignore": "local/\n" });
+    const head = git(microcosm, "rev-parse", "HEAD");
+    const tracked = path.join(microcosm, MICROCOSM_LAND);
+    expect(detectMicrocosmCommit(tracked)).toEqual({ commit: head, reason: null });
+
+    writeFileSync(tracked, `${landText}\n`);
+    expect(detectMicrocosmCommit(tracked).commit).toBe(`${head}+dirty`);
+    git(microcosm, "checkout", "-q", "--", MICROCOSM_LAND);
+
+    const untracked = path.join(microcosm, "copy.json");
+    copyFileSync(tracked, untracked);
+    expect(detectMicrocosmCommit(untracked)).toEqual(noCommit(/does not track/));
+
+    mkdirSync(path.join(microcosm, "local"));
+    const ignored = path.join(microcosm, "local", "constituency_land_totals.json");
+    copyFileSync(tracked, ignored);
+    expect(detectMicrocosmCommit(ignored)).toEqual(noCommit(/does not track/));
+
+    const other = scratchRepo({ "data/constituency_land_totals.json": landText });
+    expect(detectMicrocosmCommit(path.join(other, "data", "constituency_land_totals.json"))).toEqual(
+      noCommit(/not a Microcosm checkout/),
+    );
+
+    const outside = path.join(tempDir(), "constituency_land_totals.json");
+    copyFileSync(tracked, outside);
+    expect(detectMicrocosmCommit(outside)).toEqual(noCommit(/not inside a git checkout/));
+  });
+
+  test("names the Microcosm commit read from git in the written preview", () => {
+    const microcosm = scratchRepo({ [MICROCOSM_LAND]: readFileSync(LAND_PATH, "utf8") });
+    const head = git(microcosm, "rev-parse", "HEAD");
+    const target = runCli(
+      [path.join(microcosm, MICROCOSM_LAND), "--households", HOUSEHOLDS_PATH, "--out-dir", tempDir()],
+      { log: () => {} },
+    );
+    const written = JSON.parse(readFileSync(target, "utf8"));
+    expect(written.provenance.microcosm_release).toBe(`microcosm@${head}`);
+    expect(written.provenance.land_dataset_commit).toBe(head);
+  });
+
+  test("refuses to borrow this repository's commit for a land file kept here", () => {
+    expect(detectMicrocosmCommit(LAND_PATH)).toEqual(noCommit(/not a Microcosm checkout/));
+    expect(() =>
+      runCli([LAND_PATH, "--households", HOUSEHOLDS_PATH, "--out-dir", tempDir()], { log: () => {} }),
+    ).toThrow(/--microcosm-commit/);
   });
 
   test("fails when it cannot name the Microcosm commit", () => {
