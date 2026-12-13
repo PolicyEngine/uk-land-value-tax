@@ -156,7 +156,7 @@ def format_number(value: float | int, decimals: int, *, signed: bool = False) ->
 
 def render_value(value, spec: dict, where: str) -> str:
     fmt = spec.get("format")
-    if fmt not in FORMATS:
+    if not isinstance(fmt, str) or fmt not in FORMATS:
         raise ResultsError(f"{where}: unknown format {fmt!r} (expected one of {sorted(FORMATS)})")
     if value is None:
         return "\\TBD"
@@ -227,15 +227,14 @@ def _table_lines(name: str, spec: dict) -> list[str]:
 
 
 def _missing_values(values: dict) -> list[str]:
+    """List placeholders after rendering has validated the shape of each table."""
     missing = []
     for name, spec in values.items():
         if spec.get("kind", "scalar") == "table":
-            for i, row in enumerate(spec.get("rows") or []):
-                if not isinstance(row, dict):
-                    continue
+            for i, row in enumerate(spec["rows"]):
                 if row.get("label") is None:
                     missing.append(f"{name} row {i} label")
-                for j, value in enumerate(row.get("values") or []):
+                for j, value in enumerate(row["values"]):
                     if value is None:
                         missing.append(f"{name} row {i} column {j}")
         elif spec.get("value") is None:
@@ -277,7 +276,8 @@ def report_macro_names(report_dir: Path = REPORT_DIR) -> set[str] | None:
 def build_macros(data: dict, raw: bytes, source_label: str, required_names: set[str] | None = None) -> str:
     """Return the text of macros.tex for a parsed results file.
 
-    With ``required_names``, the file must define exactly those macros.
+    Final results default to the macro names used in the report. Callers
+    can supply the exact name set for a different report or a fixture.
     """
     if not isinstance(data, dict):
         raise ResultsError("results JSON must be an object")
@@ -302,6 +302,8 @@ def build_macros(data: dict, raw: bytes, source_label: str, required_names: set[
             problems.append(f"{name}: each value must be an object")
         elif spec.get("kind", "scalar") not in ("scalar", "table"):
             problems.append(f"{name}: kind must be 'scalar' or 'table'")
+    if required_names is None and not illustrative:
+        required_names = report_macro_names()
     if required_names is not None and values:
         absent = sorted(required_names - set(values))
         unused = sorted(set(values) - required_names)
@@ -309,12 +311,6 @@ def build_macros(data: dict, raw: bytes, source_label: str, required_names: set[
             problems.append("the report uses macros the file does not define: " + ", ".join(absent))
         if unused:
             problems.append("the file defines macros the report does not use: " + ", ".join(unused))
-    if not illustrative and not problems:
-        missing = _missing_values(values)
-        if missing:
-            problems.append(
-                "a non-illustrative file needs every value; missing: " + ", ".join(missing)
-            )
     if problems:
         raise ResultsError("; ".join(problems))
 
@@ -333,23 +329,25 @@ def build_macros(data: dict, raw: bytes, source_label: str, required_names: set[
             lines += _table_lines(name, spec)
         else:
             lines.append(_scalar_line(name, spec))
+    if not illustrative:
+        missing = _missing_values(values)
+        if missing:
+            raise ResultsError("a non-illustrative file needs every value; missing: " + ", ".join(missing))
     return "\n".join(lines) + "\n"
 
 
-def header_source(output: Path, root: Path = ROOT) -> tuple[Path, str] | None:
-    """The results file and sha256 that an existing macros.tex records, if any.
-
-    Raises ResultsError when the header names a file outside the repository.
-    """
+def header_source(output: Path, root: Path | None = None) -> tuple[Path, str] | None:
+    """Read the recorded source and digest. Only a new output may use the stub by default."""
     if not output.is_file():
         return None
-    head = output.read_text(encoding="utf-8").splitlines()[:2]
-    source = HEADER_SOURCE_RE.fullmatch(head[0]) if head else None
-    digest = HEADER_DIGEST_RE.fullmatch(head[1]) if len(head) > 1 else None
+    with output.open(encoding="utf-8") as stream:
+        source = HEADER_SOURCE_RE.fullmatch(stream.readline().rstrip("\n"))
+        digest = HEADER_DIGEST_RE.fullmatch(stream.readline().rstrip("\n"))
     if source is None or digest is None:
-        return None
+        raise ResultsError(f"{output} has an invalid source header. Supply the results JSON explicitly.")
+    root = (root or ROOT).resolve()
     path = (root / source["source"]).resolve()
-    if not path.is_relative_to(root.resolve()):
+    if not path.is_relative_to(root):
         raise ResultsError(
             f"{output} was generated from {source['source']!r}, which is not a file in the repository"
         )
@@ -364,12 +362,10 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     try:
-        recorded = header_source(args.output)
-        results = args.results
-        if results is None:
-            results = recorded[0] if recorded else DEFAULT_INPUT
+        recorded = header_source(args.output) if args.results is None else None
+        results = args.results or (recorded[0] if recorded else DEFAULT_INPUT)
         data, raw = load_results(results)
-        if args.check and recorded and recorded[0] == results.resolve():
+        if args.check and recorded:
             digest = hashlib.sha256(raw).hexdigest()
             if digest != recorded[1]:
                 raise ResultsError(
@@ -377,7 +373,7 @@ def main(argv: list[str] | None = None) -> int:
                     f"generated from it; run python report/make_macros.py {_source_label(results)}"
                 )
         text = build_macros(data, raw, _source_label(results), report_macro_names())
-    except (OSError, ResultsError) as exc:
+    except (OSError, UnicodeError, ResultsError) as exc:
         print(f"FAIL: {exc}", file=sys.stderr)
         return 1
 

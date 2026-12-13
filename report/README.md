@@ -38,12 +38,12 @@ and fiscal years such as 2026--27; the arguments of `\ref`, `\label`,
 and preamble syntax. A year is a figure when it sits next to a currency sign
 or before a unit, and the guard looks through LaTeX spacing, braces and font
 commands to see it, so `\pounds\,2026` and `2026~per~cent` both fail. It
-also fails on the words grant, funder or budget (bar three proper names:
-Office for Budget Responsibility, Autumn or Spring Budget, and Revenue
-Support Grant), and on any `\input` of a file it does not guard. Write
-small numbers in words, put series and table codes in `\seriesid{}`, and
-refer to sections with `\ref`. The bibliography sits outside the guard
-because its entries carry volume and page numbers.
+also rejects the words grant, funder and budget, including in proper names.
+Put source titles containing these words in the bibliography, which sits
+outside the guard because its entries carry volume and page numbers.
+Use literal paths to sections, the generated macros or the bibliography
+in `\input` and `\include`. Write small numbers in words, put series and
+table codes in `\seriesid{}`, and refer to sections with `\ref`.
 
 `\todo{...}` marks text still to write; `\todo{OPEN: ...}` marks a choice the
 project has not settled, with both options. Both print with a "TODO:" marker.
@@ -62,7 +62,9 @@ the header of `results/macros.tex` (today the synthetic stub), so rerunning
 it never swaps real results back to placeholders. `python
 report/make_macros.py --check` fails if `results/macros.tex` is out of date
 or if that results file has changed since, so commit the results file
-alongside `macros.tex`. The results file must define exactly the macros
+alongside `macros.tex` in the repository. If the header is missing or
+damaged, pass the results path explicitly to regenerate the file.
+The results file must define exactly the macros
 `main.tex` and `sections/` use.
 
 Before release, `bash scripts/check_report.sh --pdf report/build/main.pdf
@@ -73,11 +75,14 @@ tests and a tectonic build on every pull request, and uploads the PDF.
 
 ## The results JSON
 
+This illustrative excerpt shows one scalar and one table. The synthetic
+stub contains the complete set of macros and columns.
+
 ```json
 {
   "format": "uk-lvt-report-results",
   "format_version": 1,
-  "illustrative": false,
+  "illustrative": true,
   "stamp": {
     "microcosm_release": "…",
     "engine": {"policyengine": "…", "policyengine_uk": "…"},
