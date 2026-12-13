@@ -22,6 +22,7 @@ def _key(table: str, index: int) -> str:
         "region": f"R{index}",
         "local_authority": f"L{index}",
         "income_decile": f"D{index}",
+        "combined_authority": f"CA{index}",
     }[table]
 
 
@@ -30,12 +31,16 @@ def seat_code(nation: int, index: int) -> str:
     return f"{prefix}{index:06d}"
 
 
-def cells_from_records(records, n_nations, region_nation, seat_region, la_region, n_deciles):
+def cells_from_records(
+    records, n_nations, region_nation, seat_region, la_region, n_deciles, seat_combined=None, combined_region=()
+):
     """Build cells from records of (household, nation, region, seat, la, decile).
 
     A household with several records is a survey household with clones; it
-    counts once in each cell that holds any of its records.
+    counts once in each cell that holds any of its records. ``seat_combined``
+    maps a seat to the combined authority (a union of whole seats) it sits in.
     """
+    seat_combined = seat_combined or {}
     members: dict[tuple[str, str], set[str]] = {}
 
     def add(table, key, household):
@@ -49,6 +54,8 @@ def cells_from_records(records, n_nations, region_nation, seat_region, la_region
             add("region", _key("region", region), hh)
         if seat is not None:
             add("constituency", seat_code(region_nation[seat_region[seat]], seat), hh)
+            if seat_combined.get(seat) is not None:
+                add("combined_authority", _key("combined_authority", seat_combined[seat]), hh)
         if la is not None:
             add("local_authority", _key("local_authority", la), hh)
         if decile is not None:
@@ -78,6 +85,14 @@ def cells_from_records(records, n_nations, region_nation, seat_region, la_region
                 "parents": [["region", _key("region", r)]],
             }
         )
+    for k, r in enumerate(combined_region):
+        cells.append(
+            {
+                "table": "combined_authority",
+                "key": _key("combined_authority", k),
+                "parents": [["region", _key("region", r)]],
+            }
+        )
     for d in range(n_deciles):
         cells.append(
             {"table": "income_decile", "key": _key("income_decile", d), "parents": [["uk", UK_KEY]]}
@@ -104,6 +119,15 @@ def synthetic_cell_systems(draw, clones: bool = False, max_households: int = 24)
         seat_region += [r] * draw(st.integers(1, 3))
         la_region += [r] * draw(st.integers(0, 2))
     n_deciles = draw(st.integers(0, 3))
+    # Combined authorities: unions of whole seats within a region, disjoint.
+    seat_combined, combined_region = {}, []
+    for r in range(len(region_nation)):
+        first = len(combined_region)
+        n_combined = draw(st.integers(0, 2))
+        combined_region += [r] * n_combined
+        for s in (s for s, sr in enumerate(seat_region) if sr == r):
+            pick = draw(st.integers(-1, n_combined - 1)) if n_combined else -1
+            seat_combined[s] = None if pick < 0 else first + pick
 
     regions_of = {n: [r for r, rn in enumerate(region_nation) if rn == n] for n in range(n_nations)}
     seats_of = {r: [s for s, sr in enumerate(seat_region) if sr == r] for r in range(len(region_nation))}
@@ -123,7 +147,22 @@ def synthetic_cell_systems(draw, clones: bool = False, max_households: int = 24)
                     la = draw(st.sampled_from(las_of[region]))
             decile = draw(st.integers(0, n_deciles - 1)) if n_deciles else None
             records.append((household, nation, region, seat, la, decile))
-    return cells_from_records(records, n_nations, region_nation, seat_region, la_region, n_deciles)
+    return cells_from_records(
+        records, n_nations, region_nation, seat_region, la_region, n_deciles, seat_combined, combined_region
+    )
+
+
+@st.composite
+def synthetic_systems_with_seeds(draw, clones: bool = False):
+    """A synthetic cell system and a random set of cells already withheld.
+
+    Seeds stand in for cells withheld for reasons the random system would
+    rarely produce, so every rule gets exercised on cells above the floor.
+    """
+    cells = draw(synthetic_cell_systems(clones=clones))
+    keys = sorted((c["table"], c["key"]) for c in cells)
+    seeds = draw(st.sets(st.sampled_from(keys), max_size=3)) if draw(st.booleans()) else set()
+    return cells, {k: "partner" for k in sorted(seeds)}
 
 
 def synthetic_uk_cells(seed: int = 20261213):

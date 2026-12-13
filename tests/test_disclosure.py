@@ -16,6 +16,7 @@ from jsonschema import Draft202012Validator
 from synthetic_disclosure import (
     naive_partner_pairs,
     synthetic_cell_systems,
+    synthetic_systems_with_seeds,
     synthetic_uk_cells,
     violations,
 )
@@ -190,6 +191,83 @@ def test_cell_with_no_members_is_withheld_by_the_floor_and_protects_nothing():
     assert run_disclosure(cells).withheld == {("constituency", "E14000001"): "floor"}
 
 
+def test_withheld_cell_is_not_the_sum_of_published_cells_of_another_table():
+    cells = [
+        cell("region", "R", {f"h{i}" for i in range(21)}),
+        cell("constituency", "E14000001", {f"h{i}" for i in range(0, 5)}, [("region", "R")]),
+        cell("constituency", "E14000002", {f"h{i}" for i in range(5, 10)}, [("region", "R")]),
+        cell("constituency", "E14000003", {f"h{i}" for i in range(10, 18)}, [("region", "R")]),
+        cell("combined_authority", "CA1", {f"h{i}" for i in range(0, 10)}),
+    ]
+    # Three households sit in no seat, so R minus the seats is safe; but the
+    # first two seats add up to CA1.
+    result = run_disclosure(cells, already_withheld={("combined_authority", "CA1"): "partner"})
+    assert ("constituency", "E14000001") in result.withheld
+    assert violations(cells, result.withheld, 3, 3, True) == []
+
+
+def test_identical_cell_is_withheld_even_when_its_table_overlaps():
+    seat = {f"h{i}" for i in range(10)}
+    cells = [
+        cell("constituency", "S14000027", seat),
+        cell("travel_area", "T1", seat),
+        cell("travel_area", "T2", {f"h{i}" for i in range(5, 15)}),
+    ]
+    result = run_disclosure(cells, already_withheld={("constituency", "S14000027"): "partner"})
+    assert ("travel_area", "T1") in result.withheld
+
+
+def test_seat_checked_against_its_nation_is_protected_within_its_region():
+    def seats(region, spec):
+        out, start = [], spec[0]
+        for key, size in spec[1]:
+            out.append(
+                cell(
+                    "constituency",
+                    key,
+                    {f"{region}{i}" for i in range(start, start + size)},
+                    [("region", region), ("nation", "N")],
+                )
+            )
+            start += size
+        return out
+
+    a = seats("A", (0, [("E14000001", 2), ("E14000002", 10), ("E14000003", 12)]))
+    b = seats("B", (0, [("E14000004", 5), ("E14000005", 20)]))
+    region_a = frozenset().union(*(c["members"] for c in a))
+    region_b = frozenset().union(*(c["members"] for c in b))
+    cells = [
+        cell("nation", "N", region_a | region_b),
+        cell("region", "A", region_a, [("nation", "N")]),
+        cell("region", "B", region_b, [("nation", "N")]),
+        *a,
+        *b,
+    ]
+    result = run_disclosure(cells)
+    # Smallest first across the nation would take E14000004 from region B and
+    # then a second seat there; nearest first keeps it to region A.
+    assert result.withheld == {
+        ("constituency", "E14000001"): "floor",
+        ("constituency", "E14000002"): "differencing",
+    }
+
+
+def test_households_with_no_region_are_protected_within_their_nation():
+    english = {f"e{i}" for i in range(22)}
+    welsh = {f"w{i}" for i in range(8)}
+    cells = [
+        cell("uk", "UK", english | welsh),
+        cell("nation", "EN", english, [("uk", "UK")]),
+        cell("nation", "WA", welsh, [("uk", "UK")]),
+        cell("region", "E1", {f"e{i}" for i in range(0, 9)}, [("nation", "EN")]),
+        cell("region", "E2", {f"e{i}" for i in range(9, 20)}, [("nation", "EN")]),
+        cell("region", "W", welsh, [("nation", "WA")]),
+    ]
+    # e20 and e21 sit in no region. UK minus the regions shows them; the
+    # nearest region, E1, goes rather than the smaller Welsh one.
+    assert run_disclosure(cells).withheld == {("region", "E1"): "differencing"}
+
+
 @pytest.mark.parametrize(
     "cells, message",
     [
@@ -227,16 +305,19 @@ def test_unknown_seed_raises():
 
 
 @PROPERTY_SETTINGS
-@given(synthetic_cell_systems(), floors, partner_gaps)
-def test_no_reader_reaches_a_withheld_cell_one_record_per_household(cells, floor, gap):
-    result = run_disclosure(cells, floor=floor, partner_gap=gap)
+@given(synthetic_systems_with_seeds(), floors, partner_gaps)
+def test_no_reader_reaches_a_withheld_cell_one_record_per_household(system, floor, gap):
+    cells, seeds = system
+    result = run_disclosure(cells, floor=floor, partner_gap=gap, already_withheld=seeds)
+    assert set(seeds) <= set(result.withheld)
     assert violations(cells, result.withheld, floor, gap, one_record_per_household=True) == []
 
 
 @PROPERTY_SETTINGS
-@given(synthetic_cell_systems(clones=True), floors, partner_gaps)
-def test_no_reader_reaches_a_withheld_cell_with_clones(cells, floor, gap):
-    result = run_disclosure(cells, floor=floor, partner_gap=gap)
+@given(synthetic_systems_with_seeds(clones=True), floors, partner_gaps)
+def test_no_reader_reaches_a_withheld_cell_with_clones(system, floor, gap):
+    cells, seeds = system
+    result = run_disclosure(cells, floor=floor, partner_gap=gap, already_withheld=seeds)
     assert violations(cells, result.withheld, floor, gap, one_record_per_household=False) == []
 
 
@@ -251,18 +332,20 @@ def test_partner_index_finds_every_pair(cells, floor, gap):
 
 
 @PROPERTY_SETTINGS
-@given(synthetic_cell_systems(clones=True), floors, partner_gaps)
-def test_pass_is_idempotent(cells, floor, gap):
-    first = run_disclosure(cells, floor=floor, partner_gap=gap)
+@given(synthetic_systems_with_seeds(clones=True), floors, partner_gaps)
+def test_pass_is_idempotent(system, floor, gap):
+    cells, seeds = system
+    first = run_disclosure(cells, floor=floor, partner_gap=gap, already_withheld=seeds)
     again = run_disclosure(cells, floor=floor, partner_gap=gap, already_withheld=first.withheld)
     assert again.withheld == first.withheld
     assert again.receipt["withheld"] == first.receipt["withheld"]
 
 
 @PROPERTY_SETTINGS
-@given(synthetic_cell_systems(clones=True), floors, partner_gaps, st.randoms(use_true_random=False))
-def test_pass_is_deterministic_whatever_the_input_order(cells, floor, gap, rng):
-    first = run_disclosure(cells, floor=floor, partner_gap=gap)
+@given(synthetic_systems_with_seeds(clones=True), floors, partner_gaps, st.randoms(use_true_random=False))
+def test_pass_is_deterministic_whatever_the_input_order(system, floor, gap, rng):
+    cells, seeds = system
+    first = run_disclosure(cells, floor=floor, partner_gap=gap, already_withheld=seeds)
     shuffled = []
     for c in cells:
         members = sorted(c["members"])
@@ -271,21 +354,24 @@ def test_pass_is_deterministic_whatever_the_input_order(cells, floor, gap, rng):
         rng.shuffle(parents)
         shuffled.append({**c, "members": members, "parents": parents})
     rng.shuffle(shuffled)
-    second = run_disclosure(shuffled, floor=floor, partner_gap=gap)
+    second = run_disclosure(shuffled, floor=floor, partner_gap=gap, already_withheld=seeds)
     assert second.withheld == first.withheld
     assert list(second.withheld) == list(first.withheld)
     assert second.receipt == first.receipt
 
 
 @PROPERTY_SETTINGS
-@given(synthetic_cell_systems(), floors, partner_gaps, st.data())
-def test_adding_a_cell_never_releases_a_withheld_cell(cells, floor, gap, data):
+@given(synthetic_systems_with_seeds(), floors, partner_gaps, st.data())
+def test_adding_a_cell_never_releases_a_withheld_cell(system, floor, gap, data):
+    cells, seeds = system
     named_as_parent = {tuple(p) for c in cells for p in c["parents"]}
     leaves = [c for c in cells if (c["table"], c["key"]) not in named_as_parent]
     added = data.draw(st.sampled_from(leaves))
+    added_key = (added["table"], added["key"])
     without = [c for c in cells if c is not added]
-    before = run_disclosure(without, floor=floor, partner_gap=gap)
-    after = run_disclosure(cells, floor=floor, partner_gap=gap)
+    seeds_without = {k: r for k, r in seeds.items() if k != added_key}
+    before = run_disclosure(without, floor=floor, partner_gap=gap, already_withheld=seeds_without)
+    after = run_disclosure(cells, floor=floor, partner_gap=gap, already_withheld=seeds)
     assert keys_of(before) <= keys_of(after)
 
 

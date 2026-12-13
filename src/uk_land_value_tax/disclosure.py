@@ -25,13 +25,14 @@ Rules (version 1)
    published T cells. That remainder covers A's withheld T cells and A's
    members that sit in no T cell. The pass makes every non-empty remainder
    rest on at least ``floor`` members and never equal one withheld cell. When a
-   T cell is withheld, it withholds further T cells of A, smallest first (ties
-   broken by key), until the remainder passes; when no T cells are left to
-   withhold, it withholds A. A withheld A whose T cells cover it entirely would
-   come back by addition, so the smallest of those T cells is withheld too. The
-   same two checks run across tables: a withheld cell that equals a published
-   cell, or a union of published cells of one table, or A minus published
-   cells of one table, is protected the same way.
+   T cell is withheld, it withholds further T cells of A until the remainder
+   passes: nearest first (for a seat checked against its nation, seats of its
+   own region before others), then smallest first, ties broken by key. When no
+   T cells are left to withhold, it withholds A. A withheld A whose T cells
+   cover it entirely would come back by addition, so the smallest of those T
+   cells is withheld too. The same checks run across tables: a withheld cell
+   that equals a published cell, or a union of published cells of one table,
+   or A minus published cells of one table, is protected the same way.
 3. **Partners.** When two cells, in the same table or different ones, differ by
    between 1 and ``partner_gap - 1`` members (counting members in either but
    not both), subtracting one from the other would show those few households.
@@ -47,7 +48,8 @@ point that does not depend on the order of cells or members. Two consequences:
 the pass is deterministic and idempotent, and, when each survey household sits
 in at most one cell of each table, adding a cell never releases a cell that was
 withheld before. The cost is some extra withholding: a partner pair loses its
-smaller cell even when the larger one is withheld for another reason.
+smaller cell even when the larger one is withheld for another reason, and a
+remainder can gain a cell it already had enough without.
 
 Limits
 ------
@@ -129,6 +131,7 @@ class _Group:
     children: tuple[int, ...]
     nonempty: tuple[int, ...]  # children with members, smallest first
     loose: frozenset[str]  # parent's members in none of the children
+    between: frozenset[int]  # the children's other ancestors (regions between seats and a nation)
 
 
 class _Cells:
@@ -196,11 +199,16 @@ class _Cells:
             nonempty = tuple(
                 sorted((c for c in members_of if self.size[c]), key=self.order.__getitem__)
             )
+            between: set[int] = set()
+            for c in members_of:
+                between |= self.ancestors[c]
+            between.discard(parent)
             self.groups[group_key] = _Group(
                 parent=parent,
                 children=tuple(members_of),
                 nonempty=nonempty,
                 loose=self.members[parent] - covered,
+                between=frozenset(between),
             )
             self.parent_groups[parent].append(group_key)
             for c in members_of:
@@ -296,10 +304,42 @@ def _partner_losers(cells: _Cells, floor: int, partner_gap: int) -> set[int]:
     return losers
 
 
+def _candidate_orders(cells: _Cells, group: _Group, protected: Iterable[str]) -> list[tuple[int, ...]]:
+    """Orders in which to try the group's children when protecting these members.
+
+    Each protected member gets its own order: children that sit, through
+    their other parents, in more of the cells that hold the member come
+    first; then the smallest, then by table and key. So a seat in a nation is
+    protected by seats of its own region before seats of another. Members
+    held by the same cells share one order. Because each order depends only
+    on one member and the cells, the pass stays monotone.
+    """
+    orders: list[tuple[int, ...]] = []
+    seen_profiles: set[frozenset[int]] = set()
+    for member in protected:
+        profile = frozenset(z for z in cells.member_cells[member] if z in group.between)
+        if profile in seen_profiles:
+            continue
+        seen_profiles.add(profile)
+        if profile:
+            # Stable sort keeps "smallest first" among equally near children.
+            order = tuple(sorted(group.nonempty, key=lambda c: -len(cells.ancestors[c] & profile)))
+        else:
+            order = group.nonempty
+        if order not in orders:
+            orders.append(order)
+    return orders
+
+
 def _companions(
-    cells: _Cells, group: _Group, base: frozenset[str], exclude: Optional[int], floor: int, need_one: bool
+    cells: _Cells,
+    order: Sequence[int],
+    base: frozenset[str],
+    exclude: Optional[int],
+    floor: int,
+    need_one: bool,
 ) -> tuple[list[int], bool]:
-    """Smallest children to withhold until the remainder passes.
+    """Children to withhold, in ``order``, until the remainder passes.
 
     Returns the picks and whether the remainder passes with them. It passes
     when it covers at least ``floor`` members and, if ``need_one``, holds at
@@ -311,7 +351,7 @@ def _companions(
     def passes() -> bool:
         return len(covered) >= floor and (bool(picks) or not need_one)
 
-    for c in group.nonempty:
+    for c in order:
         if passes():
             break
         if c == exclude:
@@ -337,9 +377,10 @@ def _closure(cells: _Cells, floor: int, start: Iterable[int]) -> set[int]:
     # A remainder made only of members that sit in no child.
     for group in cells.groups.values():
         if 0 < len(group.loose) < floor:
-            picks, ok = _companions(cells, group, group.loose, None, floor, need_one=False)
-            for c in picks if ok else (group.parent,):
-                hold(c)
+            for order in _candidate_orders(cells, group, group.loose):
+                picks, ok = _companions(cells, order, group.loose, None, floor, need_one=False)
+                for c in picks if ok else (group.parent,):
+                    hold(c)
 
     while queue:
         x = queue.popleft()
@@ -350,11 +391,11 @@ def _closure(cells: _Cells, floor: int, start: Iterable[int]) -> set[int]:
         # Parent minus published siblings must not give x back.
         for group_key in cells.child_groups[x]:
             group = cells.groups[group_key]
-            picks, ok = _companions(
-                cells, group, group.loose | members_x, x, floor, need_one=not group.loose
-            )
-            for c in picks if ok else (group.parent,):
-                hold(c)
+            base = group.loose | members_x
+            for order in _candidate_orders(cells, group, members_x):
+                picks, ok = _companions(cells, order, base, x, floor, need_one=not group.loose)
+                for c in picks if ok else (group.parent,):
+                    hold(c)
 
         # A withheld parent must not come back as the sum of its children.
         for group_key in cells.parent_groups[x]:
