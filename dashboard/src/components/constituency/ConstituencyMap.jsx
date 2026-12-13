@@ -129,7 +129,6 @@ export default function ConstituencyMap({
   const tabbableCode = focusCode ?? selectedCode ?? order[0];
   const zoomed = isZoomed(viewBox, fullViewBox);
 
-
   function placeTooltip(code, x, y, fromFocus = false) {
     const width = containerRef.current?.clientWidth ?? 0;
     setHover({ code, x, y, fromFocus, flip: width > 0 && x > width - 220 });
