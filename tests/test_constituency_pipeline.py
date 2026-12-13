@@ -51,6 +51,13 @@ def write_synthetic_release(tmp_path):
 
 
 @pytest.fixture
+def internal_root(tmp_path):
+    """A synthetic project root whose .gitignore lists .internal/, like the repo's."""
+    (tmp_path / ".gitignore").write_text("# synthetic\n.internal/\n")
+    return tmp_path
+
+
+@pytest.fixture
 def mocked_engine(monkeypatch):
     engine = SyntheticEngine()
     monkeypatch.setattr(constituency_pipeline, "default_engine", lambda: engine)
@@ -73,7 +80,7 @@ def cli_args(manifest_path, data_dir, output_dir, *extra):
 
 
 def test_cli_writes_the_internal_table_and_cells(
-    tmp_path, mocked_engine, pinned_engine_versions, capsys
+    tmp_path, internal_root, mocked_engine, pinned_engine_versions, capsys
 ):
     manifest_path, data_dir = write_synthetic_release(tmp_path)
     output_dir = tmp_path / ".internal" / "constituency"
@@ -125,7 +132,7 @@ def test_cli_refuses_to_write_outside_an_internal_folder(
 
 
 def test_cli_refuses_an_unverified_release_before_simulating(
-    tmp_path, mocked_engine, capsys
+    tmp_path, internal_root, mocked_engine, capsys
 ):
     # No version pin is patched in: the installed engine (absent here, or at
     # another version) does not match the synthetic manifest.
@@ -151,6 +158,30 @@ def test_the_national_build_still_parses_without_a_subcommand():
 def test_internal_folder_is_gitignored():
     lines = (ROOT / ".gitignore").read_text().splitlines()
     assert ".internal/" in lines
+    # The repository root's .internal folder is an accepted location.
+    target = ROOT / ".internal" / "constituency"
+    assert constituency_pipeline.ensure_internal_dir(target) == target.resolve()
+
+
+@pytest.mark.parametrize(
+    "relative",
+    [
+        "dashboard/public/.internal",
+        "dashboard/public/.internal/constituency",
+        "report/.internal",
+    ],
+)
+def test_a_nested_internal_folder_is_refused(internal_root, relative):
+    with pytest.raises(constituency_pipeline.OutputLocationError, match="beside a .gitignore"):
+        constituency_pipeline.ensure_internal_dir(internal_root / relative)
+
+
+def test_an_internal_folder_without_a_gitignore_is_refused(tmp_path):
+    with pytest.raises(constituency_pipeline.OutputLocationError, match="beside a .gitignore"):
+        constituency_pipeline.ensure_internal_dir(tmp_path / ".internal" / "constituency")
+    (tmp_path / ".gitignore").write_text("node_modules/\n")
+    with pytest.raises(constituency_pipeline.OutputLocationError, match="beside a .gitignore"):
+        constituency_pipeline.ensure_internal_dir(tmp_path / ".internal" / "constituency")
 
 
 def test_default_output_dir_is_internal():

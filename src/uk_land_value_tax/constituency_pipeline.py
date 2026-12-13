@@ -1,9 +1,10 @@
 """verify -> simulate -> constituency tables -> internal files.
 
 The ``constituencies`` CLI subcommand runs this. It writes only internal
-files, inside a ``.internal/`` folder (gitignored): the internal table and the
-disclosure cells. Neither is a published file; the disclosure pass reads them
-later and writes what may be published.
+files, inside a ``.internal/`` folder that sits beside a ``.gitignore`` listing
+it, as the repository root's does: the internal table and the disclosure
+cells. Neither is a published file; the disclosure pass reads them later and
+writes what may be published.
 
 Not yet run on real data: the simulate step it calls has only run against a
 mocked engine.
@@ -26,6 +27,8 @@ from .simulate import Engine, PolicyEngineUKEngine, simulate
 from .swap import DEFAULT_LAND_VARIABLE, get_scenario
 
 INTERNAL_DIR_NAME = ".internal"
+# .gitignore lines that ignore a .internal folder beside the .gitignore.
+_GITIGNORE_ENTRIES = frozenset({".internal", ".internal/", "/.internal", "/.internal/"})
 DEFAULT_OUTPUT_DIR = Path(INTERNAL_DIR_NAME) / "constituency"
 INTERNAL_NOTE = (
     "Internal table: never commit or publish. The disclosure pass produces "
@@ -34,19 +37,40 @@ INTERNAL_NOTE = (
 
 
 class OutputLocationError(ValueError):
-    """The output directory is not inside a .internal folder."""
+    """The output directory is not inside a gitignored .internal folder."""
 
 
 def default_engine() -> Engine:
     return PolicyEngineUKEngine()
 
 
+def _lists_internal(gitignore: Path) -> bool:
+    if not gitignore.is_file():
+        return False
+    lines = gitignore.read_text(encoding="utf-8", errors="replace").splitlines()
+    return any(line.strip() in _GITIGNORE_ENTRIES for line in lines)
+
+
 def ensure_internal_dir(output_dir: Path) -> Path:
-    """Refuse any output directory that is not inside a ``.internal`` folder."""
+    """Refuse any output directory outside a gitignored ``.internal`` folder.
+
+    The path must run through a ``.internal`` folder whose parent directory
+    holds a ``.gitignore`` listing it, as the repository root's does. So a
+    ``.internal`` folder nested elsewhere, such as inside the dashboard's
+    statically served ``public`` folder, is refused even though the root
+    ``.gitignore`` pattern would also keep it out of git.
+    """
     resolved = Path(output_dir).expanduser().resolve()
     if INTERNAL_DIR_NAME not in resolved.parts:
         raise OutputLocationError(
             f"internal tables go only inside a '{INTERNAL_DIR_NAME}/' folder; "
+            f"refusing to write to {resolved}"
+        )
+    project_root = Path(*resolved.parts[: resolved.parts.index(INTERNAL_DIR_NAME)])
+    if not _lists_internal(project_root / ".gitignore"):
+        raise OutputLocationError(
+            f"internal tables go only inside a '{INTERNAL_DIR_NAME}/' folder that "
+            "sits beside a .gitignore listing it, as at the repository root; "
             f"refusing to write to {resolved}"
         )
     return resolved

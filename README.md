@@ -37,7 +37,7 @@ The comparison figures in this repo should come from two sources only: upstream 
 │   ├── release.py      # Pinned release manifest and its verification
 │   ├── swap.py         # Revenue-neutral rate and closed-form household change
 │   ├── simulate.py     # Baseline and reform runs (not yet run on real data)
-│   ├── constituency.py # Constituency, region and nation tables; disclosure cells
+│   ├── constituency.py # Constituency, region, nation and UK tables; disclosure cells
 │   ├── constituency_pipeline.py  # verify -> simulate -> tables -> .internal/
 │   └── cli.py          # CLI entrypoint
 ├── tests/
@@ -81,7 +81,7 @@ The Python pipeline writes `data/lvt_results.json`, and `--sync-dashboard` also 
 
 ### Constituency results (in development)
 
-The `constituencies` subcommand builds constituency, region and nation tables from Microcosm UK's local-area household data. It has run only against a mocked engine on synthetic households; it has not yet run on real data.
+The `constituencies` subcommand builds constituency, region, nation (England, Wales, Scotland, Northern Ireland) and UK tables from Microcosm UK's local-area household data. It has run only against a mocked engine on synthetic households; it has not yet run on real data.
 
 ```bash
 uv run uk-land-value-tax-build constituencies \
@@ -95,7 +95,7 @@ It runs four steps:
 1. `release.py` checks the pinned manifest: each data file's sha256 and the installed `policyengine` and `policyengine-uk` versions. It refuses to go on if anything differs.
 2. `simulate.py` runs the baseline, solves the revenue-neutral land value tax rate (`swap.py`; scenario A replaces council tax, scenario B replaces council tax and stamp duty land tax), runs the reform and compares each household's change with the closed form.
 3. `constituency.py` builds the tables, counting each survey household once however many local-area clones it has, and the disclosure cells.
-4. The command writes the internal table and cells to `.internal/constituency/`, which git ignores. It writes no published file; a separate disclosure pass produces those.
+4. The command writes the internal table and cells to `.internal/constituency/` at the repository root, which git ignores. It refuses any folder that is not a `.internal/` folder beside a `.gitignore` listing it. It writes no published file; a separate disclosure pass produces those.
 
 ## Deployment
 
