@@ -44,8 +44,7 @@ The guard also fails on:
   \\subfile), so no figure enters through an unguarded file;
 * the words grant, funder and budget and their common forms (grants,
   granted, grantmaking, funders, cofunder, budgetary, budget-neutral and so
-  on). Three proper names are allowed as written: Office for Budget
-  Responsibility, Autumn (or Spring) Budget and Revenue Support Grant;
+  on). Use the bibliography for source titles containing these words;
 * with --final, any \\todo note left outside comments.
 
 With --pdf-text it instead checks text extracted from the built PDF (by
@@ -100,22 +99,21 @@ KEY_COMMANDS = (
     "citeyear",
     "citeyearpar",
     "nocite",
-    "input",
-    "include",
     "url",
     "href",
     "includegraphics",
     "safefig",
 )
 URL_COMMANDS = ("url", "href")
-INPUT_COMMANDS = ("input", "include")
-# Report files a guarded file may \input: the sections (guarded), the
-# generated macros and the bibliography.
-ALLOWED_INPUT_RE = re.compile(r"(?:sections/[A-Za-z0-9_\-]+|results/macros|bibliography)(?:\.tex)?")
+# Match every input command, even when its argument has unexpected syntax.
+# Only a literal path to a report file qualifies for the allowlist.
+INPUT_RE = re.compile(
+    r"\\(?:input|include)(?![A-Za-z])"
+    r"(?:\s*(?P<arg>\{(?:sections/[A-Za-z0-9_-]+|results/macros|bibliography)(?:\.tex)?\}))?"
+)
 URL_SHAPE_RE = re.compile(r"(?:https?|ftp)://\S+|mailto:\S+|www\.\S+")
 OTHER_FILE_READERS_RE = re.compile(
     r"\\(?:import|subimport|InputIfFileExists|verbatiminput|lstinputlisting|subfile|includeonly)(?![A-Za-z])"
-    r"|\\(?:input|include)(?![A-Za-z])(?!\s*\{)"
 )
 
 _OPT = r"\[[^\[\]]*\]"
@@ -183,7 +181,7 @@ COLUMN_SPEC_OPENERS = (
     re.compile(r"\\begin\s*\{(?:tabular\*|tabularx|tabulary)\}\s*" + _ARG + r"(?:\s*" + _OPT + r")?\s*(?=\{)"),
     re.compile(r"\\multicolumn\s*\{[0-9]+\}\s*(?=\{)"),
 )
-SPEC_LENGTH_RE = re.compile(r"(?<![A-Za-z\\])[pmb]\s*(?P<len>" + _ARG + ")")
+SPEC_LENGTH_RE = re.compile(r"(?<![A-Za-z\\])[lcrX]*[pmb]\s*(?P<len>" + _ARG + ")")
 SPEC_REPEAT_RE = re.compile(r"\*\s*(?P<mask>\{[0-9]+\})\s*\{")
 
 # Spans masked whole: named groups starting with "mask".
@@ -251,27 +249,23 @@ CURRENCY_BEFORE = (
     "\u00b1",
     "\\pm",
 )
-_SP = r"(?:[ \t\n~\u00a0\u2009\u202f]|\\[,;: ]|\\(?:thinspace|nobreakspace)(?![A-Za-z])[ \t]*)*"
 # Units that make the number before them a figure.
 UNIT_AFTER_RE = re.compile(
     r"(?:\\%|\\textperthousand|\u2030|\uff05"
-    r"|per" + _SP + r"cent\b|percent(?:age)?s?\b|pp\b|pc\b|pts?\b|bps?\b"
-    r"|basis" + _SP + r"points?\b|points?\b"
+    r"|pp\b|pc\b|pts?\b|bps?\b|points?\b"
     r"|bn\b|billions?\b|millions?\b|trillions?\b|thousands?\b"
-    r"|pence\b|pounds?\b|sterling\b|gbp\b|euros?\b|dollars?\b|\\pounds|\u00a3)",
+    r"|pence\b|pounds?\b|sterling\b|gbp\b|eur\b|usd\b|euros?\b|dollars?\b"
+    r"|\\(?:pounds|textsterling|textdollar|euro|texteuro)\b|\\\$|£|€)",
     re.IGNORECASE,
 )
+COMPOUND_UNITS = {
+    "per": re.compile(r"cent(?:age)?s?\b", re.IGNORECASE),
+    "basis": re.compile(r"points?\b", re.IGNORECASE),
+}
 
 BANNED_RE = re.compile(
     r"\b(?:co-?)?(grant|funder|budget)(s|ed|ing|ary|ee|ees|or|ors|mak(?:er|ers|ing))?\b",
     re.IGNORECASE,
-)
-_NAME_SPACE = r"(?:[ \t\n~]|\\ )+"
-# Proper names a report on council tax may need, allowed only as written.
-ALLOWED_NAMES_RE = re.compile(
-    r"\bOffice" + _NAME_SPACE + "for" + _NAME_SPACE + "Budget" + _NAME_SPACE + r"Responsibility\b"
-    r"|\b(?:Autumn|Spring)" + _NAME_SPACE + r"Budget\b"
-    r"|\bRevenue" + _NAME_SPACE + "Support" + _NAME_SPACE + r"Grant\b"
 )
 # A \todo use; its definition in main.tex is not one.
 TODO_RE = re.compile(r"(?<!command\{)(?<!command)\\todo(?![A-Za-z])")
@@ -325,9 +319,10 @@ def allowed_spans(text: str) -> list[tuple[int, int]]:
         cmd, inner = match["cmd"], match["arg"][1:-1].strip()
         if cmd in URL_COMMANDS and not URL_SHAPE_RE.fullmatch(inner):
             continue
-        if cmd in INPUT_COMMANDS and not ALLOWED_INPUT_RE.fullmatch(inner):
-            continue
         spans.append(match.span("arg"))
+    for match in INPUT_RE.finditer(text):
+        if match["arg"]:
+            spans.append(match.span("arg"))
     for match in SERIES_ID_RE.finditer(text):
         if not NOT_A_CODE_RE.fullmatch(match["code"]):
             spans.append(match.span("arg"))
@@ -472,8 +467,13 @@ def _context_ok(text: str, start: int, end: int) -> bool:
     if tight[:1].isalnum() and not (tight[:1] == "s" and not tight[1:2].isalnum()):
         # Allow a decade such as "2020s", nothing else glued on.
         return False
-    if UNIT_AFTER_RE.match(_strip_head(after, LOOSE_HEAD_RE)):
+    unit = _strip_head(after, LOOSE_HEAD_RE)
+    if UNIT_AFTER_RE.match(unit):
         return False
+    # The same spacing and markup may separate the words of a unit.
+    for prefix, suffix in COMPOUND_UNITS.items():
+        if unit.lower().startswith(prefix) and suffix.match(_strip_head(unit[len(prefix):], LOOSE_HEAD_RE)):
+            return False
     return True
 
 
@@ -519,13 +519,12 @@ def find_violations(text: str, path: str = "<text>", *, final: bool = False) -> 
         if ch.isnumeric() and not re.match(r"\d", ch):
             add(i, DIGIT, around(i, i + 1))
 
-    names_blanked = ALLOWED_NAMES_RE.sub(lambda m: " " * len(m.group(0)), text)
-    for match in BANNED_RE.finditer(names_blanked):
+    for match in BANNED_RE.finditer(text):
         add(match.start(), BANNED, match.group(0))
 
-    for match in KEY_ARG_RE.finditer(text):
-        if match["cmd"] in INPUT_COMMANDS and not ALLOWED_INPUT_RE.fullmatch(match["arg"][1:-1].strip()):
-            add(match.start(), UNGUARDED_INPUT, match.group(0))
+    for match in INPUT_RE.finditer(text):
+        if not match["arg"]:
+            add(match.start(), UNGUARDED_INPUT, around(match.start(), match.end()))
     for match in OTHER_FILE_READERS_RE.finditer(text):
         add(match.start(), UNGUARDED_INPUT, around(match.start(), match.end()))
 

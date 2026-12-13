@@ -101,6 +101,7 @@ MUST_PASS = [
     r"\citet{mirrlees2011} and \citep{adam2020}; \citep[see][]{ons2025}",
     r"\eqref{eq:land1} and \Cref{fig:map2}",
     r"\input{sections/part2}",
+    r"\include{sections/part2.tex}",
     r"\input{results/macros}",
     r"\url{https://www.ons.gov.uk/x/2025/table1}",
     r"\href{https://example.org/1}{the source}",
@@ -115,6 +116,7 @@ MUST_PASS = [
     r"\begin{tabular*}{0.9\linewidth}{lr}",
     r"\setcounter{secnumdepth}{2}",
     r"\begin{tabular}{l*{3}{r}}",
+    r"\begin{tabular}{lp{2cm}crm{3cm}rb{4cm}}",
     r"\begin{tabular}{>{\raggedright\arraybackslash}p{0.32\linewidth}p{2cm}}",
     r"\multicolumn{3}{c}{Households} \\ \cmidrule(lr){2-4} \cline{1-2}",
     r"\multicolumn{2}{p{3cm}}{Note}",
@@ -127,9 +129,6 @@ MUST_PASS = [
     "Grantham and Bourne is a constituency.",
     "Migrants and vagrants.",
     "A floor of three distinct survey households.",
-    "The Office for Budget Responsibility's forecast.",
-    "The Autumn Budget 2025 and the Spring~Budget.",
-    "The Revenue Support Grant.",
 ]
 
 
@@ -196,6 +195,12 @@ MUST_FAIL_DIGITS = [
     "2026~per~cent",
     r"2026\ per cent",
     r"2026 per\,cent",
+    r"2026 per{}cent",
+    "2026 per%\ncent",
+    r"2026 basis\hspace{1pt}points",
+    r"2026~basis~\emph{points}",
+    r"2026\,\$",
+    r"2026~\textsterling",
     "2026\u00a0per cent",
     "2026%\nper cent",
     "2026 pounds a year",
@@ -258,6 +263,8 @@ BANNED = [
     "the Autumn Budgets",
     "the office for budget responsibility",
     "a support grant",
+    "The Office for Budget Responsibility's forecast.",
+    "The Spring~Budget.",
 ]
 
 
@@ -269,6 +276,8 @@ def test_banned_words_fail(text):
 
 UNGUARDED = [
     r"\input{../results/handwritten}",
+    r"\input{{../results/handwritten}}",
+    r"\include{\pathToSection{appendix}}",
     r"\input{figures/table}",
     r"\include{appendix2}",
     r"\input sections/part",
@@ -419,34 +428,23 @@ year_or_number = st.one_of(numberish, years)
 
 # Ways to join a currency sign or a unit to a number without changing what prints.
 joiners = st.sampled_from(
-    ["", " ", "~", "\\,", "\\ ", "\\;", "\\:", "{}", "\u00a0", "\u202f", "\\thinspace ", "\\nobreakspace ", "%\n"]
+    [
+        "", " ", "~", "\\,", "\\ ", "\\;", "\\:", "{}", "\u00a0", "\u202f",
+        "\\thinspace ", "\\nobreakspace ", "\\quad ", "\\hspace{1pt}", "%\n",
+    ]
 )
 currencies = st.sampled_from(
     ["\\pounds", "\u00a3", "\\textsterling", "\\$", "\u20ac", "\\euro", "GBP", "+", "\u2212", "$-$", "$+$"]
 )
-units = st.sampled_from(
-    [
-        "\\%",
-        "per cent",
-        "per~cent",
-        "per\\,cent",
-        "percent",
-        "percentage points",
-        "pp",
-        "pc",
-        "bn",
-        "billion",
-        "million",
-        "trillion",
-        "thousand",
-        "pence",
-        "pounds",
-        "bp",
-        "bps",
-        "basis points",
-        "basis~points",
-        "points",
-    ]
+units = st.one_of(
+    st.sampled_from(
+        [
+            "\\%", "percentage points", "pp", "pc", "bn", "billion", "million", "trillion",
+            "thousand", "pence", "pounds", "bp", "bps", "points", "\\$", "\\textsterling", "€",
+        ]
+    ),
+    joiners.map(lambda gap: f"per{gap}cent"),
+    joiners.map(lambda gap: f"basis{gap}points"),
 )
 # Wrappers around the number itself.
 wrappers = st.sampled_from(["{}", "{{{}}}", "\\textbf{{{}}}", "\\emph{{{}}}", "\\mbox{{{}}}"])
@@ -486,7 +484,10 @@ def test_inserting_any_figure_into_a_clean_section_fails(text, token, data):
     assert gaps
     at = data.draw(st.sampled_from(gaps), label="gap")
     planted = f"{text[:at]} {token} {text[at:]}"
-    assert digit_violations(planted), token
+    # A finding elsewhere in the section must not hide a missed figure.
+    starts = [0] + [match.end() for match in re.finditer("\n", planted)]
+    offsets = [starts[v.line - 1] + v.column - 1 for v in digit_violations(planted)]
+    assert any(at < offset <= at + len(token) for offset in offsets), token
 
 
 allowed_tokens = st.one_of(
