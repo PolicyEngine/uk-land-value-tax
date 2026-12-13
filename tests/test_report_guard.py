@@ -106,9 +106,9 @@ def test_allowlisted_text_passes(text):
 
 
 MUST_FAIL_DIGITS = [
-    "The rate is 0.79 per cent.",
-    r"\pounds 58.5 billion",
-    "650 constituencies",
+    "The rate is 0.42 per cent.",
+    r"\pounds 12.3 billion",
+    "123 constituencies",
     "In 1991 prices.",
     "In 2018.",
     "In 2029.",
@@ -121,7 +121,7 @@ MUST_FAIL_DIGITS = [
     "2026 per cent",
     r"2026\%",
     r"12\%",
-    "$-0.523$",
+    "$-0.111$",
     "$2026$",
     "$-$2026",
     "series E44N",
@@ -136,7 +136,7 @@ MUST_FAIL_DIGITS = [
     "FY2026",
     "2026a",
     r"\#1 priority",
-    r"\seriesid{58.5}",
+    r"\seriesid{12.3}",
     "x_2026",
     "x^2026",
     "the 3 cells",
@@ -281,7 +281,7 @@ def test_check_report_passes_a_clean_file(tmp_path):
     assert "OK: report source checks passed" in result.stdout
 
 
-@pytest.mark.parametrize("planted", [r"a rate of 0.79 per cent", r"\pounds 2026", "the budget"])
+@pytest.mark.parametrize("planted", [r"a rate of 0.42 per cent", r"\pounds 2026", "the budget"])
 def test_check_report_fails_a_planted_file(tmp_path, planted):
     bad = tmp_path / "planted.tex"
     bad.write_text(CLEAN + planted + "\n", encoding="utf-8")

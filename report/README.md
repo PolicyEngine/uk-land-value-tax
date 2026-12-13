@@ -83,4 +83,4 @@ and a tectonic build on every pull request, and uploads the PDF.
 Formats: `number`, `count`, `gbp` (£), `gbp_bn` (£ billion), `gbp_tn`
 (£ trillion), `percent` (per cent) and `points` (percentage points), each with
 optional `decimals` and `signed`. Numbers round half up and group thousands
-as in the paper (`1{,}234`, `$-$\pounds 87`).
+as in the paper (`1{,}234`, `$-$\pounds 56`).

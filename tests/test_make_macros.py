@@ -86,10 +86,10 @@ def defined(text: str) -> dict[str, str]:
         (999, 0, False, "999"),
         (1234, 0, False, "1{,}234"),
         (1234567.891, 1, False, "1{,}234{,}567.9"),
-        (-87, 0, True, "$-$87"),
-        (-1429, 0, False, "$-$1{,}429"),
-        (584, 0, True, "$+$584"),
-        (0.785, 2, False, "0.79"),
+        (-56, 0, True, "$-$56"),
+        (-4321, 0, False, "$-$4{,}321"),
+        (321, 0, True, "$+$321"),
+        (0.445, 2, False, "0.45"),
         (0.125, 2, False, "0.13"),
         (2.5, 0, False, "3"),
         (-2.5, 0, False, "$-$3"),
@@ -148,14 +148,14 @@ def test_format_number_round_trips(value, decimals, signed):
     ("value", "spec", "expected"),
     [
         (None, {"format": "gbp"}, r"\TBD"),
-        (-87, {"format": "gbp", "signed": True}, r"$-$\pounds 87"),
+        (-56, {"format": "gbp", "signed": True}, r"$-$\pounds 56"),
         (1234, {"format": "gbp"}, r"\pounds 1{,}234"),
-        (58.46, {"format": "gbp_bn"}, r"\pounds 58.5 billion"),
-        (7.084, {"format": "gbp_tn"}, r"\pounds 7.08 trillion"),
-        (0.7912, {"format": "percent", "decimals": 2}, "0.79 per cent"),
-        (-0.69, {"format": "points", "signed": True}, "$-$0.69 percentage points"),
+        (12.34, {"format": "gbp_bn"}, r"\pounds 12.3 billion"),
+        (1.234, {"format": "gbp_tn"}, r"\pounds 1.23 trillion"),
+        (0.4212, {"format": "percent", "decimals": 2}, "0.42 per cent"),
+        (-0.12, {"format": "points", "signed": True}, "$-$0.12 percentage points"),
         (12345, {"format": "count"}, "12{,}345"),
-        (0.8071, {"format": "number", "decimals": 3}, "0.807"),
+        (0.1234, {"format": "number", "decimals": 3}, "0.123"),
     ],
 )
 def test_render_value(value, spec, expected):
@@ -228,7 +228,7 @@ def test_committed_macros_match_the_stub():
 
 def test_check_fails_when_macros_are_edited(tmp_path):
     edited = tmp_path / "macros.tex"
-    edited.write_text(MACROS.read_text(encoding="utf-8").replace("\\TBD", "58.5", 1), encoding="utf-8")
+    edited.write_text(MACROS.read_text(encoding="utf-8").replace("\\TBD", "12.3", 1), encoding="utf-8")
     assert mm.main([str(STUB), "--output", str(edited), "--check"]) == 1
     assert mm.main([str(STUB), "--output", str(tmp_path / "absent.tex"), "--check"]) == 1
 
@@ -263,9 +263,9 @@ def test_header_records_source_and_digest():
 
 
 def test_illustrative_file_renders_synthetic_numbers_with_the_flag_set():
-    text = build(synthetic_illustrative_results(resA={"format": "gbp", "value": -87, "signed": True}))
+    text = build(synthetic_illustrative_results(resA={"format": "gbp", "value": -56, "signed": True}))
     assert "\\resultsillustrativetrue" in text
-    assert defined(text)["resA"] == "$-$\\pounds 87\\xspace}"
+    assert defined(text)["resA"] == "$-$\\pounds 56\\xspace}"
 
 
 def test_final_file_renders_values_and_stamp():
