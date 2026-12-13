@@ -13,7 +13,7 @@ from synthetic_engine import (
 
 from uk_land_value_tax.constituency import build_tables_and_cells
 from uk_land_value_tax.release import DataFile, ReleaseManifest, VerifiedRelease
-from uk_land_value_tax.simulate import PolicyEngineUKEngine, simulate
+from uk_land_value_tax.simulate import PolicyEngineUKEngine, simulate, source_household_ids
 from uk_land_value_tax.swap import SCENARIOS
 
 HOUSEHOLD_ARRAY_FIELDS = {
@@ -69,6 +69,12 @@ def test_simulate_returns_the_shared_household_arrays_and_reform_fields(tmp_path
     # The land base is land the household owns directly, not company land.
     np.testing.assert_array_equal(
         arrays["land_value"], engine.households["household_land_value"].to_numpy()
+    )
+    # Council tax is everything abolish_council_tax removes, surcharge included.
+    np.testing.assert_array_equal(
+        arrays["council_tax"],
+        engine.households["council_tax_less_benefit"].to_numpy()
+        + engine.households["high_value_council_tax_surcharge"].to_numpy(),
     )
 
 
@@ -223,4 +229,115 @@ def test_the_real_engine_explains_a_missing_policyengine_uk(tmp_path):
     with pytest.raises(RuntimeError, match="requires policyengine-uk"):
         PolicyEngineUKEngine().run(
             tmp_path / "absent.h5", year=2026, dataset_year=2023, reform=None
+        )
+
+
+def test_scenario_a_stays_revenue_neutral_with_the_high_value_surcharge(tmp_path):
+    engine = SyntheticEngine()
+    assert engine.households["high_value_council_tax_surcharge"].sum() > 0
+    result = simulate(synthetic_release(tmp_path), SCENARIOS["A"], year=2028, engine=engine)
+    assert result.swap.rate == pytest.approx(expected_rate(engine.households, replaces_sdlt=False))
+    weights = result.arrays["weight"]
+    change = result.arrays["reform_net_income"] - result.arrays["baseline_net_income"]
+    assert abs(float(np.dot(weights, change))) < 1e-6
+    assert result.closed_form_check["max_abs_gap_gbp"] < 1e-6
+
+
+class _Columns:
+    """A finished run that only answers dataset columns (illustrative)."""
+
+    def __init__(self, columns):
+        self.columns = columns
+
+    def household_column(self, column):
+        return self.columns.get(column)
+
+    def calculate(self, variable, map_to="household"):
+        return self.columns[variable]
+
+
+@pytest.mark.parametrize(
+    "values, message",
+    [
+        (np.array([1.0, np.nan, np.nan, 4.0]), "missing values"),
+        (np.array(["a", None, "c"], dtype=object), "missing values"),
+        (np.array(["a", " ", "c"], dtype=object), "blank values"),
+    ],
+)
+def test_explicit_source_ids_must_all_be_present(values, message):
+    with pytest.raises(ValueError, match=message):
+        source_household_ids(_Columns({"source_household_id": values}), None)
+
+
+def test_float_stored_source_ids_read_as_integers():
+    ids = source_household_ids(_Columns({"source_household_id": np.array([7.0, 8.0])}), None)
+    assert list(ids) == ["7", "8"]
+
+
+def test_pooled_survey_years_keep_their_households_apart():
+    # Microcosm's own key wins when present.
+    keyed = _Columns(
+        {
+            "source_household_id": np.array([7, 7]),
+            "source_year": np.array([2022, 2023]),
+            "source_household_key": np.array(["2022:7", "2023:7"], dtype=object),
+        }
+    )
+    assert list(source_household_ids(keyed, None)) == ["2022:7", "2023:7"]
+
+    # Without the key, the year prefixes the explicit id the same way.
+    unkeyed = _Columns(
+        {"source_household_id": np.array([7, 7]), "source_year": np.array([2022, 2023])}
+    )
+    assert list(source_household_ids(unkeyed, None)) == ["2022:7", "2023:7"]
+
+    # And it prefixes an id recovered from the clone numbering.
+    cloned = _Columns(
+        {
+            "household_id": np.array([7, 107]),
+            "clone_index": np.array([0, 1]),
+            "source_year": np.array([2022, 2022]),
+        }
+    )
+    assert list(source_household_ids(cloned, 100)) == ["2022:7", "2022:7"]
+
+
+def test_a_missing_source_year_is_refused():
+    run = _Columns(
+        {"source_household_id": np.array([7, 8]), "source_year": np.array([2022.0, np.nan])}
+    )
+    with pytest.raises(ValueError, match="'source_year' column has missing values"):
+        source_household_ids(run, None)
+
+
+def test_the_area_region_column_wins_over_the_model_region(tmp_path):
+    households, persons = synthetic_microcosm_households()
+    # Place every clone by its area's region, with Microcosm's pseudo code for
+    # Wales; the model's region column would say the same here, so change one
+    # English clone's survey region to show the area column wins.
+    households["region_code_oa"] = [
+        "E12000007" if code.startswith("E") else "W99999999"
+        for code in households["constituency_code_oa"]
+    ]
+    households.loc[households["constituency_code_oa"].str.startswith("E"), "region"] = "SOUTH_EAST"
+    result = simulate(
+        synthetic_release(tmp_path),
+        SCENARIOS["A"],
+        year=2026,
+        engine=SyntheticEngine(households, persons),
+    )
+    assert list(result.arrays["region"]) == [
+        "E12000007", "E12000007", "W92000004", "W92000004", "E12000007", "E12000007",
+    ]
+
+
+def test_an_unknown_area_region_code_is_refused(tmp_path):
+    households, persons = synthetic_microcosm_households()
+    households["region_code_oa"] = "X99999999"
+    with pytest.raises(ValueError, match="unknown 'region_code_oa' codes"):
+        simulate(
+            synthetic_release(tmp_path),
+            SCENARIOS["A"],
+            year=2026,
+            engine=SyntheticEngine(households, persons),
         )

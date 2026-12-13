@@ -14,17 +14,27 @@ import pandas as pd
 ILLUSTRATIVE = True
 SYNTHETIC_CLONE_ID_MULTIPLIER = 100
 
-# Columns the synthetic dataset carries outside the model's variables.
-DATASET_COLUMNS = ("household_id", "constituency_code_oa", "clone_index")
+# Columns the synthetic dataset can carry outside the model's variables; a
+# column absent from the frame reads as None, as in a real dataset.
+DATASET_COLUMNS = (
+    "household_id",
+    "constituency_code_oa",
+    "clone_index",
+    "region_code_oa",
+    "source_household_id",
+    "source_year",
+    "source_household_key",
+)
 
 
 def synthetic_microcosm_households() -> tuple[pd.DataFrame, pd.DataFrame]:
     """Three synthetic survey households, each cloned into two constituencies."""
     sources = [
-        # id, region, tenure, net income, council tax net, sdlt, land, gross
-        (1, "LONDON", "OWNED_OUTRIGHT", 40_000.0, 2_000.0, 500.0, 300_000.0, 50_000.0),
-        (2, "WALES", "RENT_PRIVATELY", 20_000.0, 1_200.0, 0.0, 0.0, 22_000.0),
-        (3, "LONDON", "RENT_FROM_HA", 15_000.0, 600.0, 0.0, 50_000.0, 16_000.0),
+        # id, region, tenure, net income, council tax net, surcharge, sdlt,
+        # land, gross
+        (1, "LONDON", "OWNED_OUTRIGHT", 40_000.0, 2_000.0, 250.0, 500.0, 300_000.0, 50_000.0),
+        (2, "WALES", "RENT_PRIVATELY", 20_000.0, 1_200.0, 0.0, 0.0, 0.0, 22_000.0),
+        (3, "LONDON", "RENT_FROM_HA", 15_000.0, 600.0, 0.0, 0.0, 50_000.0, 16_000.0),
     ]
     clone_constituencies = {
         1: ["E14000001", "E14000002"],
@@ -32,7 +42,7 @@ def synthetic_microcosm_households() -> tuple[pd.DataFrame, pd.DataFrame]:
         3: ["E14000002", "E14000001"],
     }
     rows = []
-    for source_id, region, tenure, net, council_tax, sdlt, land, gross in sources:
+    for source_id, region, tenure, net, council_tax, surcharge, sdlt, land, gross in sources:
         for clone_index, constituency in enumerate(clone_constituencies[source_id]):
             rows.append(
                 {
@@ -44,6 +54,7 @@ def synthetic_microcosm_households() -> tuple[pd.DataFrame, pd.DataFrame]:
                     "tenure_type": tenure,
                     "household_net_income": net,
                     "council_tax_less_benefit": council_tax,
+                    "high_value_council_tax_surcharge": surcharge,
                     "expected_sdlt": sdlt,
                     "household_land_value": land,
                     "corporate_land_value": 1_000.0,
@@ -90,6 +101,7 @@ class SyntheticRun:
             net = self.households["household_net_income"].to_numpy().copy()
             if self.reform.get("gov.contrib.abolish_council_tax"):
                 net += self.households["council_tax_less_benefit"].to_numpy()
+                net += self.households["high_value_council_tax_surcharge"].to_numpy()
             if self.reform.get("gov.hmrc.stamp_duty.abolish"):
                 net += self.households["expected_sdlt"].to_numpy()
             return net - self._lvt()
@@ -131,7 +143,10 @@ class SyntheticEngine:
 
 def expected_rate(households: pd.DataFrame, replaces_sdlt: bool) -> float:
     weights = households["household_weight"].to_numpy()
-    replaced = households["council_tax_less_benefit"].to_numpy()
+    replaced = (
+        households["council_tax_less_benefit"].to_numpy()
+        + households["high_value_council_tax_surcharge"].to_numpy()
+    )
     if replaces_sdlt:
         replaced = replaced + households["expected_sdlt"].to_numpy()
     land = households["household_land_value"].to_numpy()

@@ -11,21 +11,44 @@ What it does:
 
 1. Read the baseline household arrays of the shared contract (``weight``,
    ``constituency``, ``region``, ``source_household_id``,
-   ``baseline_net_income``, ``council_tax`` net of council tax reduction,
-   ``sdlt_annualised``, ``land_value``, ``household_income``, ``head_age``,
-   ``tenure``, ``is_pension_age``).
+   ``baseline_net_income``, ``council_tax``, ``sdlt_annualised``,
+   ``land_value``, ``household_income``, ``head_age``, ``tenure``,
+   ``is_pension_age``).
 2. Solve the revenue-neutral rate on those arrays (``swap``).
 3. Run the reform (the replaced taxes abolished, the land value tax at that
    rate) and add ``reform_net_income`` and ``land_value_tax``.
 4. Compare each household's modelled change with the closed form and report
    the largest gap, which should be float rounding only.
 
+Definitions of the fields that need one:
+
+* ``council_tax`` is what policyengine-uk's ``abolish_council_tax`` removes:
+  council tax net of council tax reduction (``council_tax_less_benefit``)
+  plus the high value council tax surcharge, which the model levies on
+  English homes worth £2 million or more from 2028 and sets to zero before.
+* ``sdlt_annualised`` is stamp duty land tax only. Scenario B abolishes it
+  through ``gov.hmrc.stamp_duty.abolish``, which leaves Wales's land
+  transaction tax and Scotland's land and buildings transaction tax in place.
+* ``is_pension_age`` is true when any member of the household is of state
+  pension age (policyengine-uk's ``is_SP_age`` summed over the household).
+  ``head_age`` gives the head's age for a head-based definition.
+
 Geography and lineage come from Microcosm UK's household table:
-``constituency_code_oa`` is carried through from the dataset (as in
-policyengine.py's UK geography outputs), and the source survey household is
-either an explicit ``source_household_id`` column or recovered from
-Microcosm's clone ids, ``household_id = source_id + clone_index * multiplier``,
-with the multiplier pinned in the release manifest.
+
+* ``constituency_code_oa`` is carried through from the dataset (as in
+  policyengine.py's UK geography outputs).
+* ``region`` is the dataset's ``region_code_oa``, the region of the area the
+  clone was placed in, when the dataset has it; Microcosm writes the pseudo
+  codes ``W99999999``, ``S99999999`` and ``N99999999`` outside England, which
+  map to the nation codes. Without that column it falls back to the model's
+  ``region`` variable.
+* The source survey household is Microcosm's ``source_household_key``
+  (``"{source_year}:{source_household_id}"``) when the dataset has it, so
+  households from pooled survey years stay distinct. Otherwise it is the
+  ``source_household_id`` column, or the id recovered from Microcosm's clone
+  ids, ``household_id = source_id + clone_index * multiplier``, with the
+  multiplier pinned in the release manifest; either is prefixed with
+  ``source_year`` when the dataset has that column.
 """
 
 from __future__ import annotations
@@ -37,7 +60,7 @@ from typing import Mapping, Protocol
 import numpy as np
 import pandas as pd
 
-from .constituency import MODEL_REGION_CODES
+from .constituency import MODEL_REGION_CODES, REGION_NAMES
 from .release import VerifiedRelease
 from .swap import (
     DEFAULT_LAND_VARIABLE,
@@ -48,16 +71,29 @@ from .swap import (
 )
 
 CONSTITUENCY_COLUMN = "constituency_code_oa"
+REGION_COLUMN = "region_code_oa"
+SOURCE_KEY_COLUMN = "source_household_key"
 SOURCE_ID_COLUMN = "source_household_id"
+SOURCE_YEAR_COLUMN = "source_year"
 CLONE_INDEX_COLUMN = "clone_index"
 
-# Shared household array -> policyengine-uk household variable.
+# Microcosm's region codes outside England are ONS pseudo codes; each of
+# those nations is one region, named by its nation code.
+AREA_REGION_CODES = {
+    **{code: code for code in REGION_NAMES},
+    "W99999999": "W92000004",
+    "S99999999": "S92000003",
+    "N99999999": "N92000002",
+}
+
+# Shared household array -> the policyengine-uk household variables it sums.
 BASELINE_VARIABLES = {
-    "weight": "household_weight",
-    "baseline_net_income": "household_net_income",
-    "council_tax": "council_tax_less_benefit",
-    "sdlt_annualised": "expected_sdlt",
-    "household_income": "household_gross_income",
+    "weight": ("household_weight",),
+    "baseline_net_income": ("household_net_income",),
+    # Everything abolish_council_tax removes from household_tax.
+    "council_tax": ("council_tax_less_benefit", "high_value_council_tax_surcharge"),
+    "sdlt_annualised": ("expected_sdlt",),
+    "household_income": ("household_gross_income",),
 }
 
 TENURE_CATEGORIES = {
@@ -159,11 +195,53 @@ class SimulationResult:
     closed_form_check: dict
 
 
+def _labels(values, column: str) -> np.ndarray:
+    """A dataset id column as strings, refusing missing or blank values.
+
+    Integral floats print as integers, so an id column that pandas stored as
+    float reads the same as one stored as int.
+    """
+    labels = []
+    for value in values:
+        if isinstance(value, bytes):
+            value = value.decode()
+        if value is None or (not isinstance(value, str) and pd.isna(value)):
+            raise ValueError(f"the dataset's '{column}' column has missing values")
+        if isinstance(value, (float, np.floating)) and float(value).is_integer():
+            value = int(value)
+        label = str(value).strip()
+        if not label:
+            raise ValueError(f"the dataset's '{column}' column has blank values")
+        labels.append(label)
+    return np.array(labels, dtype=object)
+
+
 def source_household_ids(run: EngineRun, clone_id_multiplier: int | None) -> np.ndarray:
-    """Source survey household id per household, as strings."""
+    """Source survey household id per household, as strings.
+
+    Prefers Microcosm's ``source_household_key`` (``"{year}:{id}"``). Without
+    it, takes the ``source_household_id`` column or recovers the id from the
+    clone numbering, and prefixes ``source_year`` when the dataset has it, so
+    survey households from pooled years never share an id.
+    """
+    key = run.household_column(SOURCE_KEY_COLUMN)
+    if key is not None:
+        return _labels(key, SOURCE_KEY_COLUMN)
     explicit = run.household_column(SOURCE_ID_COLUMN)
     if explicit is not None:
-        return np.array([str(value) for value in explicit], dtype=object)
+        ids = _labels(explicit, SOURCE_ID_COLUMN)
+    else:
+        ids = _ids_from_clone_numbering(run, clone_id_multiplier)
+    years = run.household_column(SOURCE_YEAR_COLUMN)
+    if years is None:
+        return ids
+    years = _labels(years, SOURCE_YEAR_COLUMN)
+    if len(years) != len(ids):
+        raise ValueError(f"the dataset's '{SOURCE_YEAR_COLUMN}' column has the wrong length")
+    return np.array([f"{year}:{id_}" for year, id_ in zip(years, ids)], dtype=object)
+
+
+def _ids_from_clone_numbering(run: EngineRun, clone_id_multiplier: int | None) -> np.ndarray:
     clone_index = run.household_column(CLONE_INDEX_COLUMN)
     if clone_index is None:
         raise ValueError(
@@ -205,6 +283,26 @@ def head_ages(run: EngineRun) -> np.ndarray:
     return by_household.to_numpy().astype(np.int64)
 
 
+def regions(run: EngineRun) -> np.ndarray:
+    """ONS region code per household.
+
+    The dataset's ``region_code_oa`` (the region of the area each clone was
+    placed in) when present, else the model's ``region`` variable.
+    """
+    area_regions = run.household_column(REGION_COLUMN)
+    if area_regions is not None:
+        labels = _labels(area_regions, REGION_COLUMN)
+        unknown = sorted(set(labels) - set(AREA_REGION_CODES))
+        if unknown:
+            raise ValueError(f"unknown '{REGION_COLUMN}' codes: {unknown[:5]}")
+        return np.array([AREA_REGION_CODES[code] for code in labels], dtype=object)
+    model_regions = [str(value) for value in run.calculate("region")]
+    unknown = sorted(set(model_regions) - set(MODEL_REGION_CODES))
+    if unknown:
+        raise ValueError(f"unknown policyengine-uk regions: {unknown}")
+    return np.array([MODEL_REGION_CODES[r] for r in model_regions], dtype=object)
+
+
 def baseline_arrays(run: EngineRun, clone_id_multiplier: int | None, land_variable: str) -> dict:
     """The shared household arrays from a finished baseline run."""
     constituency = run.household_column(CONSTITUENCY_COLUMN)
@@ -220,21 +318,20 @@ def baseline_arrays(run: EngineRun, clone_id_multiplier: int | None, land_variab
         np.asarray(dataset_ids), np.asarray(run.calculate("household_id"))
     ):
         raise ValueError("the engine's household order differs from the dataset's")
-    model_regions = [str(value) for value in run.calculate("region")]
-    unknown = sorted(set(model_regions) - set(MODEL_REGION_CODES))
-    if unknown:
-        raise ValueError(f"unknown policyengine-uk regions: {unknown}")
     tenure = [
         TENURE_CATEGORIES.get(str(value), "other") for value in run.calculate("tenure_type")
     ]
     arrays = {
-        name: np.asarray(run.calculate(variable), dtype=np.float64)
-        for name, variable in BASELINE_VARIABLES.items()
+        name: np.sum(
+            [np.asarray(run.calculate(variable), dtype=np.float64) for variable in variables],
+            axis=0,
+        )
+        for name, variables in BASELINE_VARIABLES.items()
     }
     arrays.update(
         {
-            "constituency": np.array([str(code) for code in constituency], dtype=object),
-            "region": np.array([MODEL_REGION_CODES[r] for r in model_regions], dtype=object),
+            "constituency": _labels(constituency, CONSTITUENCY_COLUMN),
+            "region": regions(run),
             "source_household_id": source_household_ids(run, clone_id_multiplier),
             "land_value": np.asarray(run.calculate(land_variable), dtype=np.float64),
             "head_age": head_ages(run),
