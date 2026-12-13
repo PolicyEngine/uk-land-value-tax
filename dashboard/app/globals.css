@@ -357,6 +357,7 @@
   }
 
   .map-tooltip {
+    width: max-content;
     max-width: 220px;
     border: 1px solid var(--pe-color-border-light);
     border-radius: 10px;
@@ -403,6 +404,9 @@
   }
 
   .constituency-table-wrap {
+    /* Positioned so the table's screen-reader-only spans stay inside the
+       scroll area instead of widening the page. */
+    position: relative;
     max-height: 70vh;
     overflow: auto;
     border: 1px solid var(--pe-color-border-light);
@@ -414,12 +418,19 @@
     top: 0;
     z-index: 1;
     background: var(--pe-color-bg-primary);
+    vertical-align: bottom;
+    padding: 10px 12px;
+  }
+
+  .constituency-table td {
+    padding: 10px 12px;
     white-space: nowrap;
   }
 
   .constituency-table tbody th {
     text-align: left;
-    padding: 12px 14px;
+    padding: 10px 12px;
+    min-width: 180px;
     border-bottom: 1px solid color-mix(in srgb, var(--pe-color-border-light) 70%, transparent);
   }
 

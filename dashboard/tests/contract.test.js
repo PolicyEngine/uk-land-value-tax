@@ -66,6 +66,16 @@ describe("shipped illustrative fixture", () => {
     }
   });
 
+  test("spreads each synthetic measure over many values", () => {
+    const live = fixture.rows.filter((row) => !row.withheld);
+    const distinct = (field) => new Set(live.map((row) => row[field])).size;
+    expect(distinct("mean_net_change_gbp")).toBe(21);
+    expect(distinct("share_better_off")).toBeGreaterThanOrEqual(10);
+    expect(distinct("share_worse_off")).toBeGreaterThanOrEqual(10);
+    expect(distinct("mean_lvt_gbp")).toBeGreaterThanOrEqual(10);
+    expect(distinct("mean_land_value_gbp")).toBeGreaterThanOrEqual(10);
+  });
+
   test("uses round, obviously synthetic figures", () => {
     for (const row of fixture.rows.filter((r) => !r.withheld)) {
       expect(Math.abs(row.mean_net_change_gbp % 50)).toBe(0);

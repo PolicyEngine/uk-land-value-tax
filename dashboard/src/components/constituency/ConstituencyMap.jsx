@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useCallback, useMemo, useRef, useState } from "react";
+import { memo, useMemo, useRef, useState } from "react";
 import {
   classifyRow,
   fillForRow,
@@ -8,8 +8,11 @@ import {
   WITHHELD_PATTERN_ID,
 } from "../../lib/constituency/colorScale";
 import {
+  centreViewBoxOn,
   clampViewBox,
   isZoomed,
+  svgPointToPixels,
+  viewBoxContains,
   viewBoxForFeature,
   zoomViewBox,
 } from "../../lib/constituency/geometry";
@@ -126,15 +129,6 @@ export default function ConstituencyMap({
   const tabbableCode = focusCode ?? selectedCode ?? order[0];
   const zoomed = isZoomed(viewBox, fullViewBox);
 
-  const toContainerPoint = useCallback((x, y) => {
-    const svg = svgRef.current;
-    const container = containerRef.current;
-    const matrix = svg?.getScreenCTM?.();
-    if (!svg || !container || !matrix) return null;
-    const point = new DOMPoint(x, y).matrixTransform(matrix);
-    const rect = container.getBoundingClientRect();
-    return { x: point.x - rect.left, y: point.y - rect.top };
-  }, []);
 
   function placeTooltip(code, x, y, fromFocus = false) {
     const width = containerRef.current?.clientWidth ?? 0;
@@ -196,14 +190,25 @@ export default function ConstituencyMap({
     if (code) onSelect(code);
   }
 
+  // Keyboard focus: pan a zoomed map so the focused constituency is in view,
+  // then anchor the tooltip to it.
   function showFocusTooltip(code) {
     const feature = featuresByCode.get(code);
-    const point = feature ? toContainerPoint(feature.anchor[0], feature.anchor[1]) : null;
-    if (point) {
-      placeTooltip(code, point.x, point.y, true);
-    } else {
+    const svg = svgRef.current;
+    const container = containerRef.current;
+    if (!feature || !svg || !container) {
       setHover(null);
+      return;
     }
+    let nextViewBox = viewBox;
+    if (!viewBoxContains(viewBox, feature.anchor)) {
+      nextViewBox = centreViewBoxOn(viewBox, feature.anchor, fullViewBox);
+      setViewBox(nextViewBox);
+    }
+    const svgRect = svg.getBoundingClientRect();
+    const containerRect = container.getBoundingClientRect();
+    const [x, y] = svgPointToPixels(feature.anchor, nextViewBox, svgRect.width, svgRect.height);
+    placeTooltip(code, x + svgRect.left - containerRect.left, y + svgRect.top - containerRect.top, true);
   }
 
   function handleFocus(event) {

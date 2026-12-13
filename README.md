@@ -7,6 +7,7 @@ An interactive dashboard modelling the impact of replacing council tax with a la
 The dashboard estimates UK land values for 2026-27 and simulates what would happen if council tax were abolished and replaced with a flat-rate land value tax. It covers:
 
 - **Council tax to LVT** — a tool-first view of how replacing council tax shifts the tax burden, with scenarios near the budget-neutral rate
+- **Constituencies** — a map and sortable table of results for the 650 Westminster constituencies in force from July 2024 (illustrative synthetic data until published results exist)
 - **Land baseline** — enough context to interpret the reform, including upstream ONS target comparisons and average land values across groups
 - **Methodology** — a short explanation of what the static microsimulation does and does not capture
 
@@ -53,6 +54,33 @@ cd dashboard
 npm install
 npm run dev
 ```
+
+Dashboard tests use `bun test`:
+
+```bash
+cd dashboard
+bun run test
+```
+
+### Constituency map
+
+The **Constituencies** tab reads `dashboard/public/data/constituency_results.json`, which follows `schemas/constituency_results.v1.json`, and draws the July 2024 boundaries in `dashboard/public/data/geo/` (see the README there for their source and attribution). The committed results file is a synthetic fixture with `"illustrative": true`, so the tab shows an "Illustrative data" banner. Regenerate it with:
+
+```bash
+cd dashboard
+bun scripts/make_illustrative_constituency_fixture.js
+```
+
+To preview land values from Microcosm locally, without publishing anything:
+
+```bash
+cd dashboard
+bun scripts/local_land_preview.js \
+  /path/to/microcosm/packages/microcosm-build/src/microcosm/build/uk/constituency_land_totals.json \
+  --households households.json
+```
+
+Microcosm's file holds total land value under homes per constituency (England and Wales), so the script needs household counts to turn totals into means: `households.json` is `{"households": {"<constituency code>": <households>, ...}}` from a source you choose. The script fills only `mean_land_value_gbp`, names the Microcosm commit in its provenance and writes `dashboard/.local-preview/constituency_results.json`, which git ignores. Never commit that file or copy it into `public/`; open it with the development-only file picker on the Constituencies tab under `bun run dev`.
 
 ### Simulation
 

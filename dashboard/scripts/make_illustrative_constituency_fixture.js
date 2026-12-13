@@ -41,7 +41,7 @@ export function syntheticRow(index, { code, name }) {
     code,
     name,
     households: 40000 + (index % 10) * 1000,
-    mean_net_change_gbp: (((index * 7) % 21) - 10) * 50,
+    mean_net_change_gbp: (((index * 8) % 21) - 10) * 50,
     share_better_off: ((index * 3) % 10) / 20,
     share_worse_off: ((index * 7 + 4) % 10) / 20,
     mean_lvt_gbp: 1000 + (index % 20) * 100,

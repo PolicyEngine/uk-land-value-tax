@@ -126,3 +126,25 @@ export function clampViewBox(viewBox, fullViewBox) {
 export function isZoomed(viewBox, fullViewBox) {
   return viewBox[2] < fullViewBox[2] - 1e-6 || viewBox[3] < fullViewBox[3] - 1e-6;
 }
+
+// Where an SVG point lands, in pixels from the SVG element's top-left corner,
+// for an element of the given size drawn with preserveAspectRatio
+// "xMidYMid meet".
+export function svgPointToPixels([x, y], viewBox, width, height) {
+  const [vx, vy, vw, vh] = viewBox;
+  const scale = Math.min(width / vw, height / vh);
+  const offsetX = (width - vw * scale) / 2;
+  const offsetY = (height - vh * scale) / 2;
+  return [offsetX + (x - vx) * scale, offsetY + (y - vy) * scale];
+}
+
+export function viewBoxContains(viewBox, [x, y]) {
+  const [vx, vy, vw, vh] = viewBox;
+  return x >= vx && x <= vx + vw && y >= vy && y <= vy + vh;
+}
+
+// Move (not zoom) a viewBox so a point sits at its centre.
+export function centreViewBoxOn(viewBox, [x, y], fullViewBox) {
+  const [, , width, height] = viewBox;
+  return clampViewBox([x - width / 2, y - height / 2, width, height], fullViewBox);
+}

@@ -8,10 +8,13 @@ import {
   signedArea2,
 } from "../scripts/build_constituency_geometry.js";
 import {
+  centreViewBoxOn,
   clampViewBox,
   geometryToPath,
   isZoomed,
   prepareMapFeatures,
+  svgPointToPixels,
+  viewBoxContains,
   viewBoxForFeature,
   zoomViewBox,
 } from "../src/lib/constituency/geometry.js";
@@ -112,6 +115,22 @@ describe("SVG paths", () => {
     expect(clampViewBox([10, 10, 50, 100], full)).toEqual([10, 10, 50, 100]);
     expect(isZoomed([10, 10, 50, 100], full)).toBe(true);
     expect(isZoomed(full, full)).toBe(false);
+  });
+
+  test("maps SVG points to pixels with letterboxing", () => {
+    // A 100 x 200 viewBox in a 400 x 400 element scales by 2 and sits 100 px in.
+    expect(svgPointToPixels([0, 0], [0, 0, 100, 200], 400, 400)).toEqual([100, 0]);
+    expect(svgPointToPixels([100, 200], [0, 0, 100, 200], 400, 400)).toEqual([300, 400]);
+    expect(svgPointToPixels([50, 50], [25, 50, 50, 100], 100, 200)).toEqual([50, 0]);
+  });
+
+  test("keyboard focus can bring an off-screen constituency into view", () => {
+    const full = [0, 0, 100, 200];
+    const zoomedIn = [0, 0, 50, 100];
+    expect(viewBoxContains(zoomedIn, [80, 150])).toBe(false);
+    const moved = centreViewBoxOn(zoomedIn, [80, 150], full);
+    expect(moved).toEqual([55, 100, 50, 100]);
+    expect(viewBoxContains(moved, [80, 150])).toBe(true);
   });
 });
 
