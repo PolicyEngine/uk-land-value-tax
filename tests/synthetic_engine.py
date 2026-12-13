@@ -1,0 +1,138 @@
+"""An illustrative synthetic stand-in for policyengine-uk, for tests only.
+
+It holds a handful of made-up households cloned the way Microcosm UK clones
+survey households (``household_id = source_id + clone_index * 100``) and
+answers ``calculate`` with simple closed-form arithmetic. Nothing here runs
+the real engine or reads real data.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+
+ILLUSTRATIVE = True
+SYNTHETIC_CLONE_ID_MULTIPLIER = 100
+
+# Columns the synthetic dataset carries outside the model's variables.
+DATASET_COLUMNS = ("household_id", "constituency_code_oa", "clone_index")
+
+
+def synthetic_microcosm_households() -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Three synthetic survey households, each cloned into two constituencies."""
+    sources = [
+        # id, region, tenure, net income, council tax net, sdlt, land, gross
+        (1, "LONDON", "OWNED_OUTRIGHT", 40_000.0, 2_000.0, 500.0, 300_000.0, 50_000.0),
+        (2, "WALES", "RENT_PRIVATELY", 20_000.0, 1_200.0, 0.0, 0.0, 22_000.0),
+        (3, "LONDON", "RENT_FROM_HA", 15_000.0, 600.0, 0.0, 50_000.0, 16_000.0),
+    ]
+    clone_constituencies = {
+        1: ["E14000001", "E14000002"],
+        2: ["W07000001", "W07000001"],
+        3: ["E14000002", "E14000001"],
+    }
+    rows = []
+    for source_id, region, tenure, net, council_tax, sdlt, land, gross in sources:
+        for clone_index, constituency in enumerate(clone_constituencies[source_id]):
+            rows.append(
+                {
+                    "household_id": source_id + clone_index * SYNTHETIC_CLONE_ID_MULTIPLIER,
+                    "clone_index": clone_index,
+                    "constituency_code_oa": constituency,
+                    "household_weight": 10.0 * source_id,
+                    "region": region,
+                    "tenure_type": tenure,
+                    "household_net_income": net,
+                    "council_tax_less_benefit": council_tax,
+                    "expected_sdlt": sdlt,
+                    "household_land_value": land,
+                    "corporate_land_value": 1_000.0,
+                    "household_gross_income": gross,
+                }
+            )
+    households = pd.DataFrame(rows)
+    households["land_value"] = (
+        households["household_land_value"] + households["corporate_land_value"]
+    )
+
+    people = []
+    for household_id, source in zip(households["household_id"], households["household_id"] % 100):
+        head_age = {1: 70, 2: 30, 3: 45}[int(source)]
+        people.append({"household_id": household_id, "age": head_age, "is_household_head": True})
+        people.append({"household_id": household_id, "age": 8, "is_household_head": False})
+    persons = pd.DataFrame(people)
+    persons["is_SP_age"] = persons["age"] >= 66
+    return households, persons
+
+
+class SyntheticRun:
+    def __init__(self, households, persons, reform):
+        self.households = households
+        self.persons = persons
+        self.reform = dict(reform or {})
+
+    def _lvt(self):
+        household_rate = self.reform.get(
+            "gov.contrib.ubi_center.land_value_tax.household_rate", 0.0
+        )
+        rate = self.reform.get("gov.contrib.ubi_center.land_value_tax.rate", 0.0)
+        return (
+            household_rate * self.households["household_land_value"].to_numpy()
+            + rate * self.households["land_value"].to_numpy()
+        )
+
+    def calculate(self, variable, map_to="household"):
+        if map_to == "person":
+            return self.persons[variable].to_numpy()
+        if variable == "LVT":
+            return self._lvt()
+        if variable == "household_net_income":
+            net = self.households["household_net_income"].to_numpy().copy()
+            if self.reform.get("gov.contrib.abolish_council_tax"):
+                net += self.households["council_tax_less_benefit"].to_numpy()
+            if self.reform.get("gov.hmrc.stamp_duty.abolish"):
+                net += self.households["expected_sdlt"].to_numpy()
+            return net - self._lvt()
+        if variable == "is_SP_age":
+            counts = self.persons.groupby("household_id")["is_SP_age"].sum()
+            return counts.reindex(self.households["household_id"]).to_numpy()
+        return self.households[variable].to_numpy()
+
+    def household_column(self, column):
+        if column not in DATASET_COLUMNS or column not in self.households.columns:
+            return None
+        return self.households[column].to_numpy()
+
+
+class SyntheticEngine:
+    """Records every run request and answers from the synthetic households."""
+
+    def __init__(self, households=None, persons=None, reform_households=None):
+        default_households, default_persons = synthetic_microcosm_households()
+        self.households = default_households if households is None else households
+        self.persons = default_persons if persons is None else persons
+        self.reform_households = reform_households
+        self.calls = []
+
+    def run(self, dataset_path, *, year, dataset_year, reform):
+        self.calls.append(
+            {
+                "dataset_path": dataset_path,
+                "year": year,
+                "dataset_year": dataset_year,
+                "reform": None if reform is None else dict(reform),
+            }
+        )
+        households = self.households
+        if reform is not None and self.reform_households is not None:
+            households = self.reform_households
+        return SyntheticRun(households, self.persons, reform)
+
+
+def expected_rate(households: pd.DataFrame, replaces_sdlt: bool) -> float:
+    weights = households["household_weight"].to_numpy()
+    replaced = households["council_tax_less_benefit"].to_numpy()
+    if replaces_sdlt:
+        replaced = replaced + households["expected_sdlt"].to_numpy()
+    land = households["household_land_value"].to_numpy()
+    return float(np.dot(weights, replaced) / np.dot(weights, land))

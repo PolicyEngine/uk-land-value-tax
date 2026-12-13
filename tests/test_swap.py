@@ -160,15 +160,21 @@ def test_revenue_neutral_rate_refuses_degenerate_inputs(replaced, land, weights,
 def test_reform_parameters_switch_off_each_replaced_tax():
     assert reform_parameters(SCENARIOS["A"], 0.01) == {
         "gov.contrib.abolish_council_tax": True,
-        "gov.contrib.ubi_center.land_value_tax.rate": 0.01,
+        "gov.contrib.ubi_center.land_value_tax.household_rate": 0.01,
     }
     assert reform_parameters(SCENARIOS["B"], 0.02) == {
         "gov.contrib.abolish_council_tax": True,
         "gov.hmrc.stamp_duty.abolish": True,
-        "gov.contrib.ubi_center.land_value_tax.rate": 0.02,
+        "gov.contrib.ubi_center.land_value_tax.household_rate": 0.02,
+    }
+    assert reform_parameters(SCENARIOS["A"], 0.01, land_variable="land_value") == {
+        "gov.contrib.abolish_council_tax": True,
+        "gov.contrib.ubi_center.land_value_tax.rate": 0.01,
     }
     with pytest.raises(ValueError):
         reform_parameters(SCENARIOS["A"], -0.01)
+    with pytest.raises(ValueError, match="no land value tax rate parameter"):
+        reform_parameters(SCENARIOS["A"], 0.01, land_variable="corporate_land_value")
 
 
 def test_get_scenario_accepts_key_or_id():

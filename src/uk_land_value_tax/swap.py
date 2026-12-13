@@ -43,7 +43,17 @@ ABOLITION_PARAMETERS = {
     COUNCIL_TAX: "gov.contrib.abolish_council_tax",
     STAMP_DUTY_LAND_TAX: "gov.hmrc.stamp_duty.abolish",
 }
-LVT_RATE_PARAMETER = "gov.contrib.ubi_center.land_value_tax.rate"
+# The land value tax rate parameter that taxes each land base. The shared
+# household arrays define ``land_value`` as land the household owns directly,
+# which policyengine-uk calls ``household_land_value`` and taxes at
+# ``household_rate``; ``land_value`` there adds land held through companies
+# and is taxed at ``rate``. The reform must tax exactly the land in the
+# arrays, or the closed form and the full run diverge.
+LVT_RATE_PARAMETERS = {
+    "household_land_value": "gov.contrib.ubi_center.land_value_tax.household_rate",
+    "land_value": "gov.contrib.ubi_center.land_value_tax.rate",
+}
+DEFAULT_LAND_VARIABLE = "household_land_value"
 
 
 @dataclass(frozen=True)
@@ -181,12 +191,26 @@ def revenue_neutral_swap(
     )
 
 
-def reform_parameters(scenario: SwapScenario, rate: float) -> dict[str, object]:
-    """policyengine-uk parameter values that enact the swap at ``rate``."""
+def reform_parameters(
+    scenario: SwapScenario,
+    rate: float,
+    land_variable: str = DEFAULT_LAND_VARIABLE,
+) -> dict[str, object]:
+    """policyengine-uk parameter values that enact the swap at ``rate``.
+
+    ``land_variable`` names the policyengine-uk variable behind the
+    ``land_value`` array, so the reform taxes the same land base the rate was
+    solved on.
+    """
     if not (np.isfinite(rate) and rate >= 0):
         raise ValueError(f"rate must be finite and non-negative, got {rate}")
+    if land_variable not in LVT_RATE_PARAMETERS:
+        raise ValueError(
+            f"no land value tax rate parameter for {land_variable!r}; "
+            f"choose from {sorted(LVT_RATE_PARAMETERS)}"
+        )
     parameters: dict[str, object] = {
         ABOLITION_PARAMETERS[tax]: True for tax in scenario.replaces
     }
-    parameters[LVT_RATE_PARAMETER] = float(rate)
+    parameters[LVT_RATE_PARAMETERS[land_variable]] = float(rate)
     return parameters
