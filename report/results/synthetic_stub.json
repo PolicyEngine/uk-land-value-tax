@@ -1,0 +1,870 @@
+{
+  "format": "uk-lvt-report-results",
+  "format_version": 1,
+  "illustrative": true,
+  "description": "Synthetic stub: every value is null, so the report prints TBD. It holds no results. The results pipeline replaces it with a stamped results file.",
+  "stamp": {
+    "microcosm_release": "synthetic stub",
+    "engine": {
+      "policyengine": "synthetic stub",
+      "policyengine_uk": "synthetic stub"
+    },
+    "land_dataset_commit": "synthetic stub",
+    "built_at": "synthetic stub"
+  },
+  "values": {
+    "resCtRevenue": {
+      "format": "gbp_bn",
+      "description": "Council tax revenue the land value tax replaces, 2026-27",
+      "value": null
+    },
+    "resLandBase": {
+      "format": "gbp_tn",
+      "description": "Land value the revenue-neutral rate is solved on",
+      "value": null
+    },
+    "resCtRate": {
+      "format": "percent",
+      "description": "Revenue-neutral land value tax rate replacing council tax, per cent of land value a year",
+      "value": null,
+      "decimals": 2
+    },
+    "resCtShareBetter": {
+      "format": "percent",
+      "description": "Households better off by more than one pound a year, council tax replaced",
+      "value": null
+    },
+    "resCtShareWorse": {
+      "format": "percent",
+      "description": "Households worse off by more than one pound a year, council tax replaced",
+      "value": null
+    },
+    "resCtMeanGain": {
+      "format": "gbp",
+      "description": "Mean change in net income among households better off, council tax replaced",
+      "value": null,
+      "signed": true
+    },
+    "resCtMeanLoss": {
+      "format": "gbp",
+      "description": "Mean change in net income among households worse off, council tax replaced",
+      "value": null,
+      "signed": true
+    },
+    "resSdltRevenue": {
+      "format": "gbp_bn",
+      "description": "Stamp duty land tax revenue the land value tax also replaces, 2026-27",
+      "value": null
+    },
+    "resCtSdltRate": {
+      "format": "percent",
+      "description": "Revenue-neutral rate replacing council tax and stamp duty land tax",
+      "value": null,
+      "decimals": 2
+    },
+    "resCtSdltShareBetter": {
+      "format": "percent",
+      "description": "Households better off, council tax and stamp duty replaced",
+      "value": null
+    },
+    "resCtSdltShareWorse": {
+      "format": "percent",
+      "description": "Households worse off, council tax and stamp duty replaced",
+      "value": null
+    },
+    "resSeatsPublished": {
+      "format": "count",
+      "description": "Constituencies with published results after the disclosure pass",
+      "value": null
+    },
+    "resSeatsMostBetter": {
+      "format": "count",
+      "description": "Constituencies where more than half of households are better off, council tax replaced",
+      "value": null
+    },
+    "resSeatsMostBetterSdlt": {
+      "format": "count",
+      "description": "Constituencies where more than half of households are better off, council tax and stamp duty replaced",
+      "value": null
+    },
+    "resSeatMeanChangeLow": {
+      "format": "gbp",
+      "description": "Lowest constituency mean change in net income, council tax replaced",
+      "value": null,
+      "signed": true
+    },
+    "resSeatMeanChangeHigh": {
+      "format": "gbp",
+      "description": "Highest constituency mean change in net income, council tax replaced",
+      "value": null,
+      "signed": true
+    },
+    "resLandHomesEW": {
+      "format": "gbp_tn",
+      "description": "Land under every home in England and Wales, calendar-2024 prices, central case",
+      "value": null
+    },
+    "resValueHomesEW": {
+      "format": "gbp_tn",
+      "description": "Value of every home in England and Wales, calendar-2024 prices",
+      "value": null
+    },
+    "resLandValueRatio": {
+      "format": "number",
+      "description": "Land as a share of home value, England and Wales, central case",
+      "value": null,
+      "decimals": 3
+    },
+    "resCostLevel": {
+      "format": "number",
+      "description": "National rebuilding-cost level (kappa), central case",
+      "value": null,
+      "decimals": 3
+    },
+    "resHomesPrivate": {
+      "format": "count",
+      "description": "Private homes in the stock table",
+      "value": null
+    },
+    "resHomesSocial": {
+      "format": "count",
+      "description": "Social rented homes in the stock table",
+      "value": null
+    },
+    "resLandOwnerPctHouseholdSector": {
+      "format": "percent",
+      "description": "Land under owner-occupied homes as a share of the households sector's land (ONS E44N)",
+      "value": null
+    },
+    "resLandHomesPctAllLand": {
+      "format": "percent",
+      "description": "Land under every home as a share of the UK's land of every kind (ONS E44R)",
+      "value": null
+    },
+    "resLandHomesGapOnsDwellings": {
+      "format": "percent",
+      "description": "Land under every home relative to ONS's land under UK dwellings carried to 2024, per cent above (+) or below (-)",
+      "value": null,
+      "signed": true
+    },
+    "resLandMhclgRankCorr": {
+      "format": "number",
+      "description": "Rank correlation of authority land shares, residual against MHCLG's pattern, existing stock",
+      "value": null,
+      "decimals": 3
+    },
+    "resLandNewBuildRankCorr": {
+      "format": "number",
+      "description": "Rank correlation, residual per new home against MHCLG's land per new home",
+      "value": null,
+      "decimals": 3
+    },
+    "resLandNewBuildRatio": {
+      "format": "number",
+      "description": "Median ratio of the residual per new home to MHCLG's land per new home",
+      "value": null,
+      "decimals": 2
+    },
+    "resDeferralEligible": {
+      "format": "count",
+      "description": "Households eligible for deferral under the central test",
+      "value": null
+    },
+    "resDeferralFirstYear": {
+      "format": "gbp_bn",
+      "description": "Land value tax deferred in the first year under the central test",
+      "value": null
+    },
+    "resPhaseFirstYearRate": {
+      "format": "percent",
+      "description": "Land value tax rate in the first year of the central phasing schedule",
+      "value": null,
+      "decimals": 2
+    },
+    "resSensCapRate": {
+      "format": "percent",
+      "description": "Revenue-neutral rate when the tax is capitalised into land prices",
+      "value": null,
+      "decimals": 2
+    },
+    "resSensCapShareBetter": {
+      "format": "percent",
+      "description": "Households better off when the tax is capitalised into land prices",
+      "value": null
+    },
+    "resSensMhclgRate": {
+      "format": "percent",
+      "description": "Revenue-neutral rate with land spread by MHCLG's pattern",
+      "value": null,
+      "decimals": 2
+    },
+    "resSensMhclgSeatRankCorr": {
+      "format": "number",
+      "description": "Rank correlation of constituency mean changes, central case against MHCLG's pattern",
+      "value": null,
+      "decimals": 3
+    },
+    "resSensCostLowRate": {
+      "format": "percent",
+      "description": "Revenue-neutral rate at the low national rebuilding-cost level",
+      "value": null,
+      "decimals": 2
+    },
+    "resSensCostHighRate": {
+      "format": "percent",
+      "description": "Revenue-neutral rate at the high national rebuilding-cost level",
+      "value": null,
+      "decimals": 2
+    },
+    "resSensLevelRate": {
+      "format": "percent",
+      "description": "Revenue-neutral rate under the other national level target",
+      "value": null,
+      "decimals": 2
+    },
+    "resWithheldFloor": {
+      "format": "count",
+      "description": "Published cells withheld under the floor, across every table",
+      "value": null
+    },
+    "resWithheldDifferencing": {
+      "format": "count",
+      "description": "Published cells withheld because they would reveal another by difference",
+      "value": null
+    },
+    "resTabIncomeDecile": {
+      "kind": "table",
+      "description": "Results by equivalised household income decile, council tax replaced",
+      "columns": [
+        {
+          "name": "Mean change in net income, pounds a year",
+          "format": "number",
+          "decimals": 0,
+          "signed": true
+        },
+        {
+          "name": "Households better off, per cent",
+          "format": "number",
+          "decimals": 1
+        },
+        {
+          "name": "Households worse off, per cent",
+          "format": "number",
+          "decimals": 1
+        }
+      ],
+      "rows": [
+        {
+          "label": "1",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "2",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "3",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "4",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "5",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "6",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "7",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "8",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "9",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "10",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        }
+      ]
+    },
+    "resTabWealthDecile": {
+      "kind": "table",
+      "description": "Results by household net wealth decile, council tax replaced",
+      "columns": [
+        {
+          "name": "Mean change in net income, pounds a year",
+          "format": "number",
+          "decimals": 0,
+          "signed": true
+        },
+        {
+          "name": "Households better off, per cent",
+          "format": "number",
+          "decimals": 1
+        },
+        {
+          "name": "Households worse off, per cent",
+          "format": "number",
+          "decimals": 1
+        }
+      ],
+      "rows": [
+        {
+          "label": "1",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "2",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "3",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "4",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "5",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "6",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "7",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "8",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "9",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "10",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        }
+      ]
+    },
+    "resTabRegion": {
+      "kind": "table",
+      "description": "Results by region and nation, council tax replaced",
+      "columns": [
+        {
+          "name": "Mean change in net income, pounds a year",
+          "format": "number",
+          "decimals": 0,
+          "signed": true
+        },
+        {
+          "name": "Households better off, per cent",
+          "format": "number",
+          "decimals": 1
+        },
+        {
+          "name": "Households worse off, per cent",
+          "format": "number",
+          "decimals": 1
+        }
+      ],
+      "rows": [
+        {
+          "label": "North East",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "North West",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "Yorkshire and the Humber",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "East Midlands",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "West Midlands",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "East of England",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "London",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "South East",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "South West",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "Wales",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "Scotland",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "Northern Ireland",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        }
+      ]
+    },
+    "resTabTenure": {
+      "kind": "table",
+      "description": "Results by tenure, council tax replaced",
+      "columns": [
+        {
+          "name": "Mean change in net income, pounds a year",
+          "format": "number",
+          "decimals": 0,
+          "signed": true
+        },
+        {
+          "name": "Households better off, per cent",
+          "format": "number",
+          "decimals": 1
+        },
+        {
+          "name": "Households worse off, per cent",
+          "format": "number",
+          "decimals": 1
+        }
+      ],
+      "rows": [
+        {
+          "label": "Owned outright",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "Owned with a mortgage",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "Rented privately",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "Rented from a council",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "Rented from a housing association",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "Other",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        }
+      ]
+    },
+    "resTabAge": {
+      "kind": "table",
+      "description": "Results by age of the household reference person, council tax replaced (bands to confirm with the pipeline)",
+      "columns": [
+        {
+          "name": "Mean change in net income, pounds a year",
+          "format": "number",
+          "decimals": 0,
+          "signed": true
+        },
+        {
+          "name": "Households better off, per cent",
+          "format": "number",
+          "decimals": 1
+        },
+        {
+          "name": "Households worse off, per cent",
+          "format": "number",
+          "decimals": 1
+        }
+      ],
+      "rows": [
+        {
+          "label": "Under 35",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "35 to 49",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "50 to 64",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "65 to 74",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "75 and over",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        }
+      ]
+    },
+    "resTabNation": {
+      "kind": "table",
+      "description": "Constituencies by nation, council tax replaced",
+      "columns": [
+        {
+          "name": "Constituencies",
+          "format": "count"
+        },
+        {
+          "name": "Constituencies where most households are better off",
+          "format": "count"
+        },
+        {
+          "name": "Constituencies withheld",
+          "format": "count"
+        },
+        {
+          "name": "Mean change in net income, pounds a year",
+          "format": "number",
+          "decimals": 0,
+          "signed": true
+        }
+      ],
+      "rows": [
+        {
+          "label": "England",
+          "values": [
+            null,
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "Scotland",
+          "values": [
+            null,
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "Wales",
+          "values": [
+            null,
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "Northern Ireland",
+          "values": [
+            null,
+            null,
+            null,
+            null
+          ]
+        }
+      ]
+    },
+    "resTabSeatsGain": {
+      "kind": "table",
+      "description": "Constituencies with the largest mean gains, council tax replaced",
+      "columns": [
+        {
+          "name": "Mean change in net income, pounds a year",
+          "format": "number",
+          "decimals": 0,
+          "signed": true
+        },
+        {
+          "name": "Households better off, per cent",
+          "format": "number",
+          "decimals": 1
+        }
+      ],
+      "rows": [
+        {
+          "label": null,
+          "values": [
+            null,
+            null
+          ]
+        },
+        {
+          "label": null,
+          "values": [
+            null,
+            null
+          ]
+        },
+        {
+          "label": null,
+          "values": [
+            null,
+            null
+          ]
+        },
+        {
+          "label": null,
+          "values": [
+            null,
+            null
+          ]
+        },
+        {
+          "label": null,
+          "values": [
+            null,
+            null
+          ]
+        }
+      ]
+    },
+    "resTabSeatsLoss": {
+      "kind": "table",
+      "description": "Constituencies with the largest mean losses, council tax replaced",
+      "columns": [
+        {
+          "name": "Mean change in net income, pounds a year",
+          "format": "number",
+          "decimals": 0,
+          "signed": true
+        },
+        {
+          "name": "Households worse off, per cent",
+          "format": "number",
+          "decimals": 1
+        }
+      ],
+      "rows": [
+        {
+          "label": null,
+          "values": [
+            null,
+            null
+          ]
+        },
+        {
+          "label": null,
+          "values": [
+            null,
+            null
+          ]
+        },
+        {
+          "label": null,
+          "values": [
+            null,
+            null
+          ]
+        },
+        {
+          "label": null,
+          "values": [
+            null,
+            null
+          ]
+        },
+        {
+          "label": null,
+          "values": [
+            null,
+            null
+          ]
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,412 @@
+"""Tests for report/make_macros.py, which writes report/results/macros.tex."""
+
+from __future__ import annotations
+
+import copy
+import importlib.util
+import json
+import re
+import sys
+from decimal import ROUND_HALF_UP, Decimal
+from pathlib import Path
+
+import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
+
+ROOT = Path(__file__).resolve().parents[1]
+REPORT = ROOT / "report"
+STUB = REPORT / "results" / "synthetic_stub.json"
+MACROS = REPORT / "results" / "macros.tex"
+
+
+def _load(name: str, path: Path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+mm = _load("make_macros", REPORT / "make_macros.py")
+
+NEWCOMMAND_RE = re.compile(r"^\\newcommand\{\\(res[A-Z][A-Za-z]*)\}\{(.*)$", re.MULTILINE)
+
+
+def synthetic_illustrative_results(**values) -> dict:
+    """A synthetic results file: illustrative, with made-up values."""
+    return {
+        "format": mm.FORMAT_ID,
+        "format_version": mm.FORMAT_VERSION,
+        "illustrative": True,
+        "stamp": {
+            "microcosm_release": "synthetic",
+            "engine": {"policyengine": "synthetic", "policyengine_uk": "synthetic"},
+            "land_dataset_commit": "synthetic",
+            "built_at": "synthetic",
+        },
+        "values": values,
+    }
+
+
+def synthetic_final_results(**values) -> dict:
+    """A synthetic results file shaped like a final build.
+
+    The non-illustrative path is what refuses incomplete files, so this
+    fixture sets "illustrative": false; its values are made up.
+    """
+    data = synthetic_illustrative_results(**values)
+    data["illustrative"] = False
+    data["stamp"] = {
+        "microcosm_release": "test-release-a",
+        "engine": {"policyengine": "test-engine-a", "policyengine_uk": "test-engine-b"},
+        "land_dataset_commit": "abcdef",
+        "built_at": "test-build-time",
+    }
+    return data
+
+
+def build(data: dict) -> str:
+    return mm.build_macros(data, json.dumps(data).encode(), "synthetic.json")
+
+
+def defined(text: str) -> dict[str, str]:
+    return {name: body for name, body in NEWCOMMAND_RE.findall(text)}
+
+
+# --- Number formatting --------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("value", "decimals", "signed", "expected"),
+    [
+        (0, 0, False, "0"),
+        (0, 0, True, "0"),
+        (7, 0, False, "7"),
+        (999, 0, False, "999"),
+        (1234, 0, False, "1{,}234"),
+        (1234567.891, 1, False, "1{,}234{,}567.9"),
+        (-87, 0, True, "$-$87"),
+        (-1429, 0, False, "$-$1{,}429"),
+        (584, 0, True, "$+$584"),
+        (0.785, 2, False, "0.79"),
+        (0.125, 2, False, "0.13"),
+        (2.5, 0, False, "3"),
+        (-2.5, 0, False, "$-$3"),
+        (999.5, 0, False, "1{,}000"),
+        (-0.0001, 2, True, "0.00"),
+        (12.0, 3, False, "12.000"),
+    ],
+)
+def test_format_number(value, decimals, signed, expected):
+    assert mm.format_number(value, decimals, signed=signed) == expected
+
+
+@pytest.mark.parametrize("value", [True, False, "1", None, float("nan"), float("inf"), float("-inf")])
+def test_format_number_rejects_non_numbers(value):
+    with pytest.raises(mm.ResultsError):
+        mm.format_number(value, 0)
+
+
+@pytest.mark.parametrize("decimals", [-1, 7, 1.5, True])
+def test_format_number_rejects_bad_decimals(decimals):
+    with pytest.raises(mm.ResultsError):
+        mm.format_number(1.0, decimals)
+
+
+@settings(max_examples=500, deadline=None)
+@given(
+    value=st.one_of(
+        st.integers(-(10**12), 10**12),
+        st.floats(min_value=-1e12, max_value=1e12, allow_nan=False, allow_infinity=False),
+    ),
+    decimals=st.integers(0, 4),
+    signed=st.booleans(),
+)
+def test_format_number_round_trips(value, decimals, signed):
+    text = mm.format_number(value, decimals, signed=signed)
+    expected = Decimal(str(value)).quantize(Decimal(1).scaleb(-decimals), rounding=ROUND_HALF_UP)
+    sign = 1
+    body = text
+    if text.startswith("$-$"):
+        sign, body = -1, text[3:]
+    elif text.startswith("$+$"):
+        body = text[3:]
+        assert signed and expected > 0
+    else:
+        assert expected >= 0 and not (signed and expected > 0)
+    assert re.fullmatch(r"\d{1,3}(\{,\}\d{3})*(\.\d+)?", body), text
+    assert sign * Decimal(body.replace("{,}", "")) == expected
+    integer = body.split(".")[0].replace("{,}", "")
+    assert integer == "0" or not integer.startswith("0")
+
+
+# --- Rendering by format ----------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("value", "spec", "expected"),
+    [
+        (None, {"format": "gbp"}, r"\TBD"),
+        (-87, {"format": "gbp", "signed": True}, r"$-$\pounds 87"),
+        (1234, {"format": "gbp"}, r"\pounds 1{,}234"),
+        (58.46, {"format": "gbp_bn"}, r"\pounds 58.5 billion"),
+        (7.084, {"format": "gbp_tn"}, r"\pounds 7.08 trillion"),
+        (0.7912, {"format": "percent", "decimals": 2}, "0.79 per cent"),
+        (-0.69, {"format": "points", "signed": True}, "$-$0.69 percentage points"),
+        (12345, {"format": "count"}, "12{,}345"),
+        (0.8071, {"format": "number", "decimals": 3}, "0.807"),
+    ],
+)
+def test_render_value(value, spec, expected):
+    assert mm.render_value(value, spec, "x") == expected
+
+
+def test_render_value_rejects_unknown_format_even_for_null():
+    with pytest.raises(mm.ResultsError, match="unknown format"):
+        mm.render_value(None, {"format": "pounds"}, "resX")
+
+
+def test_render_value_rejects_non_boolean_signed():
+    with pytest.raises(mm.ResultsError, match="signed"):
+        mm.render_value(1, {"format": "gbp", "signed": "yes"}, "resX")
+
+
+def test_latex_escape():
+    assert mm.latex_escape(r"R&D 50% #1 a_b {c} ~ ^ \ $") == (
+        r"R\&D 50\% \#1 a\_b \{c\} \textasciitilde{} \textasciicircum{} \textbackslash{} \$"
+    )
+
+
+# --- The committed stub and macros.tex ---------------------------------------------
+
+
+def test_stub_is_illustrative_and_holds_no_values():
+    data = json.loads(STUB.read_text(encoding="utf-8"))
+    assert data["illustrative"] is True
+    assert "synthetic" in STUB.name
+    for name, spec in data["values"].items():
+        if spec.get("kind") == "table":
+            for row in spec["rows"]:
+                assert all(v is None for v in row["values"]), name
+        else:
+            assert spec.get("value") is None, name
+
+
+def test_stub_generates_only_placeholders():
+    data, raw = mm.load_results(STUB)
+    text = mm.build_macros(data, raw, "report/results/synthetic_stub.json")
+    assert "\\resultsillustrativetrue" in text
+    bodies = defined(text)
+    assert set(bodies) == set(data["values"])
+    for name, body in bodies.items():
+        if data["values"][name].get("kind") != "table":
+            assert body == "\\TBD\\xspace}", name
+    # Outside comments and the stamp, no digit reaches the PDF.
+    printed = [
+        line
+        for line in text.splitlines()
+        if not line.startswith("%") and not line.startswith("\\newcommand{\\resultsStamp}")
+    ]
+    table_labels = {
+        row["label"]
+        for spec in data["values"].values()
+        if spec.get("kind") == "table"
+        for row in spec["rows"]
+        if row["label"]
+    }
+    for line in printed:
+        cells = [c.strip() for c in line.rstrip("\\ ").split("&")]
+        if cells and cells[0] in table_labels:
+            line = " & ".join(cells[1:])
+        assert not re.search(r"\d", line), line
+
+
+def test_committed_macros_match_the_stub():
+    assert mm.main(["--check"]) == 0
+
+
+def test_check_fails_when_macros_are_edited(tmp_path):
+    edited = tmp_path / "macros.tex"
+    edited.write_text(MACROS.read_text(encoding="utf-8").replace("\\TBD", "58.5", 1), encoding="utf-8")
+    assert mm.main([str(STUB), "--output", str(edited), "--check"]) == 1
+    assert mm.main([str(STUB), "--output", str(tmp_path / "absent.tex"), "--check"]) == 1
+
+
+def test_main_writes_output(tmp_path):
+    out = tmp_path / "out" / "macros.tex"
+    assert mm.main([str(STUB), "--output", str(out)]) == 0
+    assert out.read_text(encoding="utf-8") == MACROS.read_text(encoding="utf-8")
+
+
+def test_output_is_deterministic_and_sorted():
+    data = synthetic_illustrative_results(
+        resB={"format": "gbp", "value": 1}, resA={"format": "gbp", "value": 2}
+    )
+    first, second = build(data), build(copy.deepcopy(data))
+    assert first == second
+    names = list(defined(first))
+    assert names == sorted(names)
+
+
+def test_header_records_source_and_digest():
+    data = synthetic_illustrative_results(resA={"format": "gbp"})
+    raw = json.dumps(data).encode()
+    text = mm.build_macros(data, raw, "somewhere/results.json")
+    assert text.startswith("% Generated by report/make_macros.py from somewhere/results.json.")
+    import hashlib
+
+    assert hashlib.sha256(raw).hexdigest() in text
+
+
+# --- Illustrative and final files ----------------------------------------------------
+
+
+def test_illustrative_file_renders_synthetic_numbers_with_the_flag_set():
+    text = build(synthetic_illustrative_results(resA={"format": "gbp", "value": -87, "signed": True}))
+    assert "\\resultsillustrativetrue" in text
+    assert defined(text)["resA"] == "$-$\\pounds 87\\xspace}"
+
+
+def test_final_file_renders_values_and_stamp():
+    text = build(
+        synthetic_final_results(
+            resA={"format": "percent", "decimals": 2, "value": 1.234},
+            resTabX={
+                "kind": "table",
+                "columns": [{"format": "count"}, {"format": "number", "decimals": 1}],
+                "rows": [{"label": "R&D", "values": [1234, 5.55]}],
+            },
+        )
+    )
+    assert "\\resultsillustrativefalse" in text
+    assert defined(text)["resA"] == "1.23 per cent\\xspace}"
+    assert "R\\&D & 1{,}234 & 5.6 \\\\" in text
+    assert "Microcosm release test-release-a; policyengine test-engine-a" in text
+
+
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        lambda d: d["stamp"].pop("built_at"),
+        lambda d: d["stamp"].__setitem__("microcosm_release", ""),
+        lambda d: d["stamp"]["engine"].pop("policyengine_uk"),
+        lambda d: d["stamp"].__setitem__("engine", "x"),
+        lambda d: d["stamp"].__setitem__("land_dataset_commit", "synthetic stub"),
+        lambda d: d["stamp"].__setitem__("built_at", "TBD"),
+        lambda d: d.__setitem__("stamp", None),
+    ],
+)
+def test_final_file_needs_a_complete_stamp(mutate):
+    data = synthetic_final_results(resA={"format": "gbp", "value": 1})
+    mutate(data)
+    with pytest.raises(mm.ResultsError, match="stamp"):
+        build(data)
+
+
+def test_final_file_refuses_missing_values():
+    data = synthetic_final_results(
+        resA={"format": "gbp", "value": 1},
+        resB={"format": "gbp"},
+        resTabX={
+            "kind": "table",
+            "columns": [{"format": "count"}],
+            "rows": [{"label": "a", "values": [None]}, {"label": None, "values": [1]}],
+        },
+    )
+    with pytest.raises(mm.ResultsError) as excinfo:
+        build(data)
+    message = str(excinfo.value)
+    assert "resB" in message and "resTabX row 0 column 0" in message and "resTabX row 1 label" in message
+    assert "resA" not in message
+
+
+@pytest.mark.parametrize("name", ["resa", "res1", "foo", "resA_B", "resA1", "Res", "res", "resÄb"])
+def test_bad_macro_names_are_refused(name):
+    with pytest.raises(mm.ResultsError, match="macro name"):
+        build(synthetic_illustrative_results(**{name: {"format": "gbp"}}))
+
+
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        lambda d: d.__setitem__("format", "other"),
+        lambda d: d.__setitem__("format_version", 2),
+        lambda d: d.__setitem__("illustrative", "yes"),
+        lambda d: d.__setitem__("values", {}),
+        lambda d: d["values"].__setitem__("resA", 5),
+        lambda d: d["values"].__setitem__("resA", {"kind": "chart"}),
+    ],
+)
+def test_malformed_files_are_refused(mutate):
+    data = synthetic_illustrative_results(resA={"format": "gbp"})
+    mutate(data)
+    with pytest.raises(mm.ResultsError):
+        build(data)
+
+
+@pytest.mark.parametrize(
+    "table",
+    [
+        {"kind": "table", "columns": [], "rows": [{"label": "a", "values": []}]},
+        {"kind": "table", "columns": [{"format": "gbp"}], "rows": []},
+        {"kind": "table", "columns": [{"format": "gbp"}], "rows": [{"label": "a", "values": [1, 2]}]},
+        {"kind": "table", "columns": [{"format": "gbp"}], "rows": [{"label": 3, "values": [1]}]},
+        {"kind": "table", "columns": [{"format": "gbp"}], "rows": ["a"]},
+        {"kind": "table", "columns": ["gbp"], "rows": [{"label": "a", "values": [1]}]},
+    ],
+)
+def test_malformed_tables_are_refused(table):
+    with pytest.raises(mm.ResultsError):
+        build(synthetic_illustrative_results(resTabX=table))
+
+
+def test_table_rows_render_with_placeholders():
+    text = build(
+        synthetic_illustrative_results(
+            resTabX={
+                "kind": "table",
+                "columns": [{"format": "gbp", "signed": True}, {"format": "percent"}],
+                "rows": [{"label": None, "values": [None, 12.34]}, {"label": "North East", "values": [-5, None]}],
+            }
+        )
+    )
+    assert "\\newcommand{\\resTabX}{%\n\\TBD & \\TBD & 12.3 per cent \\\\\nNorth East & $-$\\pounds 5 & \\TBD \\\\\n}" in text
+
+
+def test_non_finite_json_is_refused(tmp_path):
+    bad = tmp_path / "synthetic_nan.json"
+    bad.write_text(
+        json.dumps(synthetic_illustrative_results(resA={"format": "gbp", "value": 1})).replace(
+            '"value": 1', '"value": NaN'
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(mm.ResultsError, match="non-finite"):
+        mm.load_results(bad)
+    assert mm.main([str(bad), "--output", str(tmp_path / "m.tex")]) == 1
+
+
+def test_invalid_json_is_refused(tmp_path):
+    bad = tmp_path / "synthetic_bad.json"
+    bad.write_text("{", encoding="utf-8")
+    with pytest.raises(mm.ResultsError, match="not valid JSON"):
+        mm.load_results(bad)
+
+
+names = st.from_regex(r"res[A-Z][A-Za-z]{0,12}", fullmatch=True)
+scalar_values = st.one_of(
+    st.none(),
+    st.integers(-(10**9), 10**9),
+    st.floats(min_value=-1e9, max_value=1e9, allow_nan=False, allow_infinity=False),
+)
+
+
+@settings(max_examples=200, deadline=None)
+@given(values=st.dictionaries(names, scalar_values, min_size=1, max_size=20), fmt=st.sampled_from(sorted(mm.FORMATS)))
+def test_every_value_becomes_exactly_one_macro(values, fmt):
+    data = synthetic_illustrative_results(**{n: {"format": fmt, "value": v} for n, v in values.items()})
+    bodies = defined(build(data))
+    assert set(bodies) == set(values)
+    for name, value in values.items():
+        assert (bodies[name] == "\\TBD\\xspace}") == (value is None)
