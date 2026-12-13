@@ -78,7 +78,7 @@ def phase_in_params(draw) -> PhaseInParams:
 def factor_lists_with_one(draw) -> tuple[float, ...]:
     others = draw(st.lists(FACTORS, max_size=5))
     position = draw(st.integers(0, len(others)))
-    return tuple(others[:position] + [1.0] + others[position:])
+    return (*others[:position], 1.0, *others[position:])
 
 
 def _with_eligibility(params: DeferralParams, **changes) -> DeferralParams:
@@ -113,8 +113,7 @@ def test_deferral_never_raises_a_first_year_payment(households, params):
 def test_first_year_revenue_effect_is_minus_the_sum_of_deferrals(households, params):
     result = run_deferral(households, params)
     brute_force = math.fsum(
-        w * d
-        for w, d in zip(households["weight"], result.amount_deferred, strict=True)
+        w * d for w, d in zip(households["weight"], result.amount_deferred, strict=True)
     )
     effect = result.totals["first_year_revenue_effect"]
     assert effect == -result.totals["total_deferred"]
@@ -125,6 +124,15 @@ def test_first_year_revenue_effect_is_minus_the_sum_of_deferrals(households, par
         - result.totals["land_value_tax_before_deferral"]
     )
     assert math.isclose(effect, collected_minus_due, rel_tol=1e-9, abs_tol=1e-6)
+    weighted_eligible = math.fsum(
+        w for w, e in zip(households["weight"], result.eligible, strict=True) if e
+    )
+    assert math.isclose(
+        result.totals["weighted_eligible_households"],
+        weighted_eligible,
+        rel_tol=1e-9,
+        abs_tol=1e-9,
+    )
 
 
 @PROPERTY_SETTINGS
@@ -196,6 +204,8 @@ def test_eligibility_never_rises_as_the_land_value_floor_rises(
 )
 def test_switching_a_test_on_never_adds_a_household(households, params, share):
     eligibility = params.eligibility
+    # Turning pension age on uses join "and": under "or", a second part of the
+    # age-or-income test widens it (see the next property).
     switched_on = {
         "owner_occupier": dataclasses.replace(eligibility, owner_occupier=True),
         "pension_age": dataclasses.replace(
@@ -219,6 +229,59 @@ def test_switching_a_test_on_never_adds_a_household(households, params, share):
         assert _subset(after, before)
 
 
+@PROPERTY_SETTINGS
+@given(
+    households=synthetic_households(),
+    params=deferral_params(),
+    threshold=st.floats(-10000.0, 200000.0, **_FLOATS),
+)
+def test_a_second_age_or_income_part_widens_under_or_and_narrows_under_and(
+    households, params, threshold
+):
+    def eligible(pension_age, join):
+        test = AgeOrIncomeTest(
+            pension_age=pension_age, income_below=threshold, join=join
+        )
+        return run_deferral(
+            households, _with_eligibility(params, age_or_income=test)
+        ).eligible
+
+    income_only = eligible(False, "or")
+    np.testing.assert_array_equal(income_only, eligible(False, "and"))
+    assert _subset(income_only, eligible(True, "or"))
+    assert _subset(eligible(True, "and"), income_only)
+
+
+@PROPERTY_SETTINGS
+@given(households=synthetic_households(), data=st.data())
+def test_a_household_on_a_threshold_falls_on_the_documented_side(households, data):
+    i = data.draw(st.integers(0, len(households["weight"]) - 1))
+    tax = build_swap(households).land_value_tax
+    income = households["household_income"]
+
+    def eligible(eligibility, arrays=households):
+        return run_deferral(arrays, DeferralParams(eligibility=eligibility)).eligible
+
+    # Income equal to the threshold fails: the income test is strict.
+    test = AgeOrIncomeTest(income_below=float(income[i]))
+    at_income = eligible(DeferralEligibility(age_or_income=test))
+    assert not at_income[i]
+    assert np.all(income[at_income] < income[i])
+
+    # Land value equal to the floor passes: the floor is inclusive.
+    floor = float(households["land_value"][i])
+    at_floor = eligible(DeferralEligibility(land_value_floor=floor))
+    assert at_floor[i] == (tax[i] > 0)
+
+    # Tax equal to the share of income fails: the share test is strict. An
+    # income of four times the tax makes a quarter of it equal the tax exactly.
+    changed = dict(households)
+    changed["household_income"] = income.copy()
+    changed["household_income"][i] = 4.0 * tax[i]
+    at_share = eligible(DeferralEligibility(tax_above_share_of_income=0.25), changed)
+    assert not at_share[i]
+
+
 # --- Phase-in ---------------------------------------------------------------
 
 
@@ -230,6 +293,9 @@ def test_phase_in_runs_from_baseline_to_the_full_swap_monotonically(households, 
     # Year 0 is the baseline: no change, and everyone pays the tax replaced.
     assert np.all(result.net_change[0] == 0)
     np.testing.assert_array_equal(result.payment[0], full.replaced)
+    # A linear schedule moves the same share every year.
+    if isinstance(params.schedule, str):
+        np.testing.assert_allclose(np.diff(result.shares), 1 / params.years)
     # Year N is the full swap.
     np.testing.assert_array_equal(result.net_change[-1], full.net_change)
     np.testing.assert_allclose(
