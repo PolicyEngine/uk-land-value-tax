@@ -30,6 +30,8 @@ Assumptions, stated plainly:
 
 * The analysis is static. Nobody moves, sells, rebuilds or changes behaviour,
   and land prices do not respond to the tax.
+* The rate is set once from the full swap. Deferral lowers first-year revenue
+  rather than raising the rate, and a phase-in keeps the same rate every year.
 * Deferral is modelled for year one only. Deferred sums are a cash shortfall in
   year one; interest accrues to the deferred balance and is not cash received.
 * Negative household incomes count as zero in every share-of-income test and

@@ -39,7 +39,7 @@ A household is eligible when it has land value tax to pay and passes every enabl
 | `interest.annual_rate` | Interest charged on deferred sums |
 | `interest.year_one_accrual_fraction` | Part of a year over which year-one deferred sums accrue interest: 1 if all are deferred from the first day, 0.5 if they fall due evenly through the year |
 
-Negative incomes count as zero in both share-of-income rules. Interest is recorded for year one only and adds to the deferred balance; it is not revenue received. Every eligible household is treated as deferring.
+Negative incomes count as zero in both share-of-income rules. Interest is recorded for year one only and adds to the deferred balance; it is not revenue received. Every eligible household is treated as taking up deferral; no take-up rate is modelled. The rate stays at the full swap's rate, so deferral lowers first-year revenue rather than raising the rate.
 
 The result holds, per household, `eligible`, `tax_due_before_deferral`, `tax_due_now`, `amount_deferred`, `interest_year_one` and `net_change_first_year`; weighted `totals`, including `weighted_eligible_households` and `first_year_revenue_effect` (minus the total deferred); and an `internal` dict of distinct survey household counts for the disclosure pass, which is never published.
 
