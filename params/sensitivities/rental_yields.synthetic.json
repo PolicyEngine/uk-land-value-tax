@@ -1,0 +1,20 @@
+{
+  "illustrative": true,
+  "synthetic": true,
+  "description": "Synthetic regional land rental yields for tests and examples only. The values step evenly by region code order and are not estimates of any real yield.",
+  "units": "annual land rental value as a fraction of land capital value",
+  "yields": {
+    "NORTH_EAST": 0.03,
+    "NORTH_WEST": 0.0325,
+    "YORKSHIRE": 0.035,
+    "EAST_MIDLANDS": 0.0375,
+    "WEST_MIDLANDS": 0.04,
+    "EAST_OF_ENGLAND": 0.0425,
+    "LONDON": 0.045,
+    "SOUTH_EAST": 0.0475,
+    "SOUTH_WEST": 0.05,
+    "WALES": 0.0525,
+    "SCOTLAND": 0.055,
+    "NORTHERN_IRELAND": 0.0575
+  }
+}

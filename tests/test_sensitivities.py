@@ -1,0 +1,673 @@
+"""Tests for the valuation-basis and capitalisation sensitivities.
+
+Every household here is synthetic: drawn by Hypothesis or written by hand
+with round numbers. Nothing reads survey data or produces a real figure.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+
+import numpy as np
+import pandas as pd
+import pytest
+from hypothesis import assume, given, settings
+from hypothesis import strategies as st
+
+from uk_land_value_tax.analysis import REGION_ORDER
+from uk_land_value_tax.sensitivities import (
+    ILLUSTRATIVE_CAPITALISATION_PATH,
+    MAX_CONTRACTION,
+    PARAMS_DIR,
+    SYNTHETIC_RENTAL_YIELDS_PATH,
+    CapitalisationDomainError,
+    SensitivityInputError,
+    capital_basis_swap,
+    capitalisation_contraction,
+    capitalisation_scenarios,
+    capitalisation_swap,
+    compare_net_changes,
+    compare_valuation_bases,
+    load_capitalisation_params,
+    load_rental_yields,
+    rental_basis_swap,
+    solve_capitalised_rate,
+    validate_household_arrays,
+    weighted_rank,
+    weighted_rank_correlation,
+)
+
+PROPERTY = settings(deadline=None, max_examples=80)
+
+REVENUE_RTOL = 1e-9
+POUNDS_ATOL = 1e-6
+
+
+# ---------------------------------------------------------------------------
+# Synthetic households
+# ---------------------------------------------------------------------------
+
+
+@st.composite
+def synthetic_households(draw, min_size=1, max_size=25, max_static_rate=None):
+    """Synthetic household arrays in the shared contract's shape.
+
+    Land values are zero or between £100,000 and £2m; council tax and
+    annualised stamp duty are below £4,000 and £3,000. With
+    ``max_static_rate`` set, both are rescaled by one factor so the
+    scenario B static rate equals a drawn value no higher than it, which
+    keeps the capitalisation solver's bound (q <= 0.9) for any discount rate
+    of 5 per cent or more when the cap is 4 per cent.
+    """
+    n = draw(st.integers(min_size, max_size))
+    weight = draw(
+        st.lists(
+            st.one_of(st.just(0.0), st.floats(0.01, 1000.0, allow_nan=False)),
+            min_size=n,
+            max_size=n,
+        )
+    )
+    land = draw(
+        st.lists(
+            st.one_of(st.just(0.0), st.floats(1e5, 2e6, allow_nan=False)),
+            min_size=n,
+            max_size=n,
+        )
+    )
+    weight[0] = max(weight[0], 0.1)
+    land[0] = max(land[0], 1e5)
+    council_tax = draw(
+        st.lists(st.floats(0.0, 4000.0, allow_nan=False), min_size=n, max_size=n)
+    )
+    sdlt = draw(
+        st.lists(st.floats(0.0, 3000.0, allow_nan=False), min_size=n, max_size=n)
+    )
+    region = draw(st.lists(st.sampled_from(REGION_ORDER), min_size=n, max_size=n))
+    weight, land = np.array(weight), np.array(land)
+    council_tax, sdlt = np.array(council_tax), np.array(sdlt)
+    if max_static_rate is not None:
+        target = draw(st.floats(0.0, max_static_rate, allow_nan=False))
+        replaced = float(np.dot(weight, council_tax + sdlt))
+        if replaced > 1.0:
+            factor = target * float(np.dot(weight, land)) / replaced
+            council_tax, sdlt = council_tax * factor, sdlt * factor
+    return {
+        "weight": weight,
+        "land_value": land,
+        "council_tax": council_tax,
+        "sdlt_annualised": sdlt,
+        "region": np.array(region),
+        "constituency": np.array([f"SYNTH{i:03d}" for i in range(n)]),
+        "source_household_id": np.array([f"synthetic-{i}" for i in range(n)]),
+    }
+
+
+synthetic_yields = st.fixed_dictionaries(
+    {region: st.floats(0.005, 0.2, allow_nan=False) for region in REGION_ORDER}
+)
+capitalisable_households = synthetic_households(max_static_rate=0.04)
+scenarios = st.sampled_from(["A", "B"])
+discount_rates = st.floats(0.05, 1.0, allow_nan=False)
+thetas = st.floats(0.0, 1.0, allow_nan=False)
+
+
+def scaled(households, factor):
+    out = dict(households)
+    out["weight"] = households["weight"] * factor
+    return out
+
+
+def weighted_total(weights, values):
+    return float(np.dot(weights, values))
+
+
+def two_region_synthetic_households():
+    """Four synthetic households, two per region, with round numbers."""
+    return {
+        "weight": np.array([1.0, 1.0, 1.0, 1.0]),
+        "land_value": np.array([100_000.0, 300_000.0, 100_000.0, 300_000.0]),
+        "council_tax": np.array([1_500.0, 1_500.0, 1_500.0, 1_500.0]),
+        "sdlt_annualised": np.array([0.0, 0.0, 0.0, 0.0]),
+        "region": np.array(["NORTH_EAST", "NORTH_EAST", "LONDON", "LONDON"]),
+    }
+
+
+# ---------------------------------------------------------------------------
+# Validation
+# ---------------------------------------------------------------------------
+
+
+def test_validator_ignores_fields_it_does_not_need():
+    data = two_region_synthetic_households()
+    data["tenure"] = np.array(["owner_outright"] * 4)
+    checked = validate_household_arrays(data, ("weight", "land_value", "region"))
+    assert set(checked) == {"weight", "land_value", "region"}
+    assert checked["weight"].dtype == np.float64
+
+
+@pytest.mark.parametrize(
+    "change, message",
+    [
+        (lambda d: d.pop("council_tax"), "lack fields"),
+        (lambda d: d.update(weight=np.array([1.0, 1.0])), "entries"),
+        (lambda d: d.update(land_value=np.array([1.0, -1.0, 1.0, 1.0])), "non-negative"),
+        (lambda d: d.update(council_tax=np.array([1.0, np.nan, 1.0, 1.0])), "finite"),
+        (lambda d: d.update(weight=np.zeros(4)), "all be zero"),
+        (lambda d: d.update(region=np.array([1, 2, 3, 4])), "strings"),
+        (lambda d: d.update(weight=np.array(["a", "b", "c", "d"])), "numeric"),
+        (lambda d: d.update(weight=np.ones((2, 2))), "one-dimensional"),
+    ],
+)
+def test_validator_refuses_bad_arrays(change, message):
+    data = two_region_synthetic_households()
+    change(data)
+    with pytest.raises(SensitivityInputError, match=message):
+        validate_household_arrays(
+            data, ("weight", "land_value", "council_tax", "region")
+        )
+
+
+def test_validator_refuses_empty_arrays():
+    empty = {field: np.array([]) for field in ("weight", "land_value", "council_tax")}
+    with pytest.raises(SensitivityInputError, match="at least one household"):
+        validate_household_arrays(empty, tuple(empty))
+
+
+def test_swaps_refuse_unknown_scenario_and_zero_land():
+    data = two_region_synthetic_households()
+    with pytest.raises(SensitivityInputError, match="unknown scenario"):
+        capital_basis_swap(data, "C")
+    data["land_value"] = np.zeros(4)
+    with pytest.raises(SensitivityInputError, match="tax base must be positive"):
+        capital_basis_swap(data)
+
+
+# ---------------------------------------------------------------------------
+# Valuation basis
+# ---------------------------------------------------------------------------
+
+
+@PROPERTY
+@given(synthetic_households(), synthetic_yields, scenarios)
+def test_both_bases_are_revenue_neutral(households, yields, scenario):
+    capital = capital_basis_swap(households, scenario)
+    rental = rental_basis_swap(households, yields, scenario)
+    w = households["weight"]
+    replaced = households["council_tax"] + (
+        households["sdlt_annualised"] if scenario == "B" else 0.0
+    )
+    expected = weighted_total(w, replaced)
+    for result in (capital, rental):
+        assert result.revenue == pytest.approx(expected, rel=REVENUE_RTOL, abs=1e-6)
+        assert weighted_total(w, result.tax) == pytest.approx(
+            expected, rel=REVENUE_RTOL, abs=1e-6
+        )
+        assert result.rate >= 0
+        np.testing.assert_allclose(
+            result.net_change, result.replaced - result.tax, rtol=0, atol=POUNDS_ATOL
+        )
+
+
+@PROPERTY
+@given(synthetic_households(), st.floats(0.001, 1.0, allow_nan=False), scenarios)
+def test_uniform_yields_give_the_capital_basis_net_changes(households, yield_, scenario):
+    uniform = {region: yield_ for region in REGION_ORDER}
+    capital = capital_basis_swap(households, scenario)
+    rental = rental_basis_swap(households, uniform, scenario)
+    np.testing.assert_allclose(rental.tax, capital.tax, rtol=1e-9, atol=POUNDS_ATOL)
+    np.testing.assert_allclose(
+        rental.net_change, capital.net_change, rtol=1e-9, atol=POUNDS_ATOL
+    )
+    assert rental.rate * yield_ == pytest.approx(capital.rate, rel=1e-9)
+
+
+@PROPERTY
+@given(
+    synthetic_households(),
+    synthetic_yields,
+    scenarios,
+    st.floats(1e-3, 1e3, allow_nan=False),
+)
+def test_valuation_bases_are_invariant_to_scaling_weights(
+    households, yields, scenario, factor
+):
+    base = compare_valuation_bases(households, yields, scenario)
+    other = compare_valuation_bases(scaled(households, factor), yields, scenario)
+    for a, b in ((base.capital, other.capital), (base.rental, other.rental)):
+        assert b.rate == pytest.approx(a.rate, rel=1e-9)
+        np.testing.assert_allclose(b.net_change, a.net_change, rtol=1e-9, atol=POUNDS_ATOL)
+
+
+def test_rental_basis_moves_tax_toward_high_yield_regions():
+    data = two_region_synthetic_households()
+    yields = {"NORTH_EAST": 0.02, "LONDON": 0.06}
+    capital = capital_basis_swap(data)
+    rental = rental_basis_swap(data, yields)
+
+    # Revenue 6,000 on land 800,000: 0.75 per cent of capital value.
+    assert capital.rate == pytest.approx(0.0075)
+    np.testing.assert_allclose(capital.tax, [750.0, 2_250.0, 750.0, 2_250.0])
+    # Rental base 2,000 + 6,000 + 6,000 + 18,000 = 32,000: 18.75 per cent of rent.
+    assert rental.rate == pytest.approx(0.1875)
+    np.testing.assert_allclose(rental.tax, [375.0, 1_125.0, 1_125.0, 3_375.0])
+    np.testing.assert_allclose(rental.net_change, [1_125.0, 375.0, 375.0, -1_875.0])
+
+    comparison = compare_valuation_bases(data, yields).comparison
+    np.testing.assert_allclose(comparison.shift, [375.0, 1_125.0, -375.0, -1_125.0])
+    # Household 2 goes from losing 750 to gaining 375; nobody else changes sign.
+    assert comparison.share_loss_to_gain == pytest.approx(0.25)
+    assert comparison.share_gain_to_loss == 0.0
+    assert comparison.share_sign_flipped == pytest.approx(0.25)
+    assert comparison.mean_absolute_shift == pytest.approx(750.0)
+
+
+def test_rental_basis_refuses_missing_or_bad_yields():
+    data = two_region_synthetic_households()
+    with pytest.raises(SensitivityInputError, match="no yield for regions: \\['LONDON'\\]"):
+        rental_basis_swap(data, {"NORTH_EAST": 0.03})
+    for bad in (0.0, -0.01, 1.5, math.nan, True):
+        with pytest.raises(SensitivityInputError, match="yield"):
+            rental_basis_swap(data, {"NORTH_EAST": 0.03, "LONDON": bad})
+
+
+def test_scenario_b_adds_stamp_duty_to_the_revenue_replaced():
+    data = two_region_synthetic_households()
+    data["sdlt_annualised"] = np.array([0.0, 400.0, 0.0, 400.0])
+    a = capital_basis_swap(data, "A")
+    b = capital_basis_swap(data, "B")
+    assert b.revenue == pytest.approx(a.revenue + 800.0)
+    assert b.rate == pytest.approx(6_800.0 / 800_000.0)
+    np.testing.assert_allclose(b.replaced, a.replaced + data["sdlt_annualised"])
+
+
+# ---------------------------------------------------------------------------
+# Comparison helper
+# ---------------------------------------------------------------------------
+
+integer_changes = st.integers(-30, 30).map(float)
+
+
+@st.composite
+def paired_changes(draw, integer_weights=False):
+    n = draw(st.integers(1, 20))
+    a = draw(st.lists(integer_changes, min_size=n, max_size=n))
+    b = draw(st.lists(integer_changes, min_size=n, max_size=n))
+    if integer_weights:
+        w = draw(st.lists(st.integers(1, 5), min_size=n, max_size=n))
+    else:
+        w = draw(st.lists(st.floats(0.01, 100.0, allow_nan=False), min_size=n, max_size=n))
+    return np.array(a), np.array(b), np.array(w, dtype=float)
+
+
+def same_or_both_nan(x, y, tol=1e-9):
+    if math.isnan(x) or math.isnan(y):
+        return math.isnan(x) and math.isnan(y)
+    return abs(x - y) <= tol
+
+
+@PROPERTY
+@given(paired_changes(integer_weights=True))
+def test_weighted_rank_correlation_matches_spearman_on_repeated_rows(pair):
+    a, b, w = pair
+    repeats = w.astype(int)
+    expanded_a = pd.Series(np.repeat(a, repeats)).rank(method="average")
+    expanded_b = pd.Series(np.repeat(b, repeats)).rank(method="average")
+    if expanded_a.nunique() < 2 or expanded_b.nunique() < 2:
+        brute = math.nan
+    else:
+        brute = float(np.corrcoef(expanded_a, expanded_b)[0, 1])
+    assert same_or_both_nan(weighted_rank_correlation(a, b, w), brute)
+    np.testing.assert_allclose(
+        weighted_rank(a, w),
+        pd.Series(np.repeat(a, repeats)).rank(method="average").groupby(
+            np.repeat(np.arange(a.shape[0]), repeats)
+        ).first().to_numpy()
+        - 0.5,
+    )
+
+
+@PROPERTY
+@given(paired_changes(), st.floats(0.0, 10.0, allow_nan=False))
+def test_comparison_summaries_are_consistent(pair, zero_band):
+    a, b, w = pair
+    forward = compare_net_changes(a, b, w, zero_band)
+    backward = compare_net_changes(b, a, w, zero_band)
+    assert 0.0 <= forward.share_sign_flipped <= 1.0 + 1e-12
+    assert forward.share_sign_flipped == pytest.approx(
+        forward.share_gain_to_loss + forward.share_loss_to_gain
+    )
+    assert forward.share_gain_to_loss == pytest.approx(backward.share_loss_to_gain)
+    assert forward.share_sign_flipped == pytest.approx(backward.share_sign_flipped)
+    assert same_or_both_nan(forward.rank_correlation, backward.rank_correlation)
+    np.testing.assert_array_equal(forward.shift, b - a)
+    assert forward.mean_absolute_shift == pytest.approx(backward.mean_absolute_shift)
+
+    same = compare_net_changes(a, a, w, zero_band)
+    assert same.share_sign_flipped == 0.0
+    assert same.mean_absolute_shift == 0.0
+    assert same_or_both_nan(same.rank_correlation, 1.0 if len(set(a)) > 1 else math.nan)
+
+
+@PROPERTY
+@given(paired_changes(), st.floats(1e-3, 1e3, allow_nan=False))
+def test_comparison_is_invariant_to_scaling_weights(pair, factor):
+    a, b, w = pair
+    base = compare_net_changes(a, b, w)
+    other = compare_net_changes(a, b, w * factor)
+    assert same_or_both_nan(other.rank_correlation, base.rank_correlation)
+    assert other.share_sign_flipped == pytest.approx(base.share_sign_flipped, abs=1e-12)
+    assert other.share_gain_to_loss == pytest.approx(base.share_gain_to_loss, abs=1e-12)
+    assert other.mean_absolute_shift == pytest.approx(base.mean_absolute_shift, rel=1e-12)
+
+
+@PROPERTY
+@given(paired_changes())
+def test_rank_correlation_ignores_increasing_transforms(pair):
+    a, b, w = pair
+    assert same_or_both_nan(
+        weighted_rank_correlation(3.0 * a + 7.0, b, w), weighted_rank_correlation(a, b, w)
+    )
+
+
+def test_rank_correlation_is_undefined_for_constant_net_changes():
+    # One household with an awkward weight: rounding in the weighted mean
+    # must not turn a constant into a perfect correlation.
+    assert math.isnan(weighted_rank_correlation([0.0], [0.0], [12.1041609]))
+    assert math.isnan(weighted_rank_correlation([5.0, 5.0], [1.0, 2.0], [0.3, 0.7]))
+    # A zero-weight household does not count towards variation.
+    assert math.isnan(weighted_rank_correlation([1.0, 2.0], [1.0, 2.0], [1.0, 0.0]))
+
+
+def test_comparison_refuses_bad_inputs():
+    with pytest.raises(SensitivityInputError):
+        compare_net_changes([1.0, 2.0], [1.0], [1.0, 1.0])
+    with pytest.raises(SensitivityInputError):
+        compare_net_changes([1.0], [1.0], [0.0])
+    with pytest.raises(SensitivityInputError):
+        compare_net_changes([1.0], [1.0], [1.0], zero_band=-1.0)
+    with pytest.raises(SensitivityInputError):
+        compare_net_changes([math.inf], [1.0], [1.0])
+
+
+# ---------------------------------------------------------------------------
+# Capitalisation: the solver
+# ---------------------------------------------------------------------------
+
+
+def closed_form_rate(tau0, theta_bar, r):
+    """Independent oracle: the non-negative root of
+    (1 - theta) tau^2 + (r - tau0) tau - tau0 r = 0, written to avoid
+    cancellation."""
+    if tau0 == 0:
+        return 0.0
+    b = r - tau0
+    return 2.0 * tau0 * r / (b + math.sqrt(b * b + 4.0 * (1.0 - theta_bar) * tau0 * r))
+
+
+@st.composite
+def solver_domain(draw):
+    r = draw(st.floats(1e-3, 1.0, allow_nan=False))
+    theta_bar = draw(thetas)
+    share_of_bound = draw(st.floats(0.0, 0.999, allow_nan=False))
+    limit = MAX_CONTRACTION * r / theta_bar if theta_bar > 0 else 10.0
+    tau0 = min(10.0, share_of_bound * limit)
+    return tau0, theta_bar, r
+
+
+@PROPERTY
+@given(solver_domain())
+def test_solver_finds_the_unique_root(domain):
+    tau0, theta_bar, r = domain
+    assume(capitalisation_contraction(tau0, theta_bar, r) <= MAX_CONTRACTION)
+    tau, iterations = solve_capitalised_rate(tau0, theta_bar, r)
+    assert tau >= tau0
+    assert tau == pytest.approx(closed_form_rate(tau0, theta_bar, r), rel=1e-9, abs=1e-15)
+    assert tau * (1.0 - theta_bar * tau / (r + tau)) == pytest.approx(tau0, rel=1e-10, abs=1e-15)
+    assert 1 <= iterations <= 2000
+
+
+@PROPERTY
+@given(solver_domain(), st.floats(0.0, 1.0, allow_nan=False))
+def test_solved_rate_rises_with_theta(domain, other_theta):
+    tau0, theta_hi, r = domain
+    theta_lo = min(theta_hi, other_theta)
+    tau_lo, _ = solve_capitalised_rate(tau0, theta_lo, r)
+    tau_hi, _ = solve_capitalised_rate(tau0, theta_hi, r)
+    assert tau_hi >= tau_lo * (1.0 - 1e-12)
+    if theta_hi - theta_lo >= 0.01 and tau0 >= 1e-4:
+        assert tau_hi > tau_lo
+
+
+def test_solver_returns_the_static_rate_exactly_at_theta_zero():
+    assert solve_capitalised_rate(0.0123, 0.0, 0.05) == (0.0123, 1)
+    assert solve_capitalised_rate(0.0, 1.0, 0.05) == (0.0, 1)
+
+
+def test_full_capitalisation_matches_the_textbook_price_fall():
+    # theta = 1: the price falls by the present value of the tax on the new price.
+    tau0, r = 0.01, 0.05
+    tau, _ = solve_capitalised_rate(tau0, 1.0, r)
+    assert tau == pytest.approx(tau0 * r / (r - tau0))  # 0.0125
+    land_before = 400_000.0
+    land_after = land_before * r / (r + tau)
+    assert land_before - land_after == pytest.approx(tau * land_after / r)
+    assert tau * land_after == pytest.approx(tau0 * land_before)
+
+
+@pytest.mark.parametrize(
+    "tau0, theta_bar, r",
+    [
+        (0.01, -0.1, 0.05),
+        (0.01, 1.1, 0.05),
+        (0.01, math.nan, 0.05),
+        (0.01, 0.5, 0.0),
+        (0.01, 0.5, -0.05),
+        (0.01, 0.5, 5.0),
+        (0.01, 0.5, math.inf),
+        (-0.01, 0.5, 0.05),
+        (math.nan, 0.5, 0.05),
+        (0.05, 1.0, 0.05),
+        (0.046, 1.0, 0.05),
+        (True, 0.5, 0.05),
+    ],
+)
+def test_solver_refuses_outside_its_domain(tau0, theta_bar, r):
+    with pytest.raises(CapitalisationDomainError):
+        solve_capitalised_rate(tau0, theta_bar, r)
+
+
+def test_solver_accepts_the_contraction_bound_itself():
+    tau, _ = solve_capitalised_rate(0.045, 1.0, 0.05)
+    assert tau == pytest.approx(0.045 * 0.05 / 0.005)
+
+
+# ---------------------------------------------------------------------------
+# Capitalisation: households
+# ---------------------------------------------------------------------------
+
+
+@PROPERTY
+@given(synthetic_households(), discount_rates, scenarios)
+def test_theta_zero_reproduces_the_static_swap_exactly(households, r, scenario):
+    static = capital_basis_swap(households, scenario)
+    result = capitalisation_swap(households, 0.0, r, scenario)
+    assert result.rate == static.rate
+    assert result.static_rate == static.rate
+    np.testing.assert_array_equal(result.land_after, households["land_value"])
+    np.testing.assert_array_equal(result.land_wealth_change, np.zeros_like(result.land_after))
+    np.testing.assert_array_equal(result.tax, static.tax)
+    np.testing.assert_array_equal(result.net_change, static.net_change)
+
+
+@PROPERTY
+@given(capitalisable_households, thetas, thetas, discount_rates, scenarios)
+def test_household_rate_rises_with_theta(households, t1, t2, r, scenario):
+    lo, hi = sorted((t1, t2))
+    rate_lo = capitalisation_swap(households, lo, r, scenario).rate
+    rate_hi = capitalisation_swap(households, hi, r, scenario).rate
+    assert rate_hi >= rate_lo * (1.0 - 1e-12)
+
+
+region_thetas = st.fixed_dictionaries({region: thetas for region in REGION_ORDER})
+
+
+@PROPERTY
+@given(
+    capitalisable_households,
+    st.one_of(thetas, region_thetas),
+    discount_rates,
+    scenarios,
+)
+def test_capitalisation_is_revenue_neutral_and_never_raises_land(
+    households, theta, r, scenario
+):
+    result = capitalisation_swap(households, theta, r, scenario)
+    w = households["weight"]
+    assert weighted_total(w, result.tax) == pytest.approx(
+        result.revenue, rel=REVENUE_RTOL, abs=1e-6
+    )
+    assert np.all(result.land_after >= 0.0)
+    assert np.all(result.land_after <= result.land_before)
+    assert np.all(result.land_wealth_change <= 0.0)
+    assert result.rate >= result.static_rate
+    expected_after = result.land_before * (
+        1.0 - result.theta * result.rate / (r + result.rate)
+    )
+    np.testing.assert_allclose(result.land_after, expected_after, rtol=1e-10)
+
+
+@PROPERTY
+@given(capitalisable_households, thetas, discount_rates, scenarios)
+def test_uniform_theta_leaves_annual_payments_unchanged(households, theta, r, scenario):
+    static = capital_basis_swap(households, scenario)
+    result = capitalisation_swap(households, theta, r, scenario)
+    np.testing.assert_allclose(result.tax, static.tax, rtol=1e-9, atol=POUNDS_ATOL)
+    np.testing.assert_allclose(
+        result.net_change, static.net_change, rtol=1e-9, atol=POUNDS_ATOL
+    )
+    np.testing.assert_allclose(
+        result.land_wealth_change,
+        -theta * result.rate / (r + result.rate) * households["land_value"],
+        rtol=1e-9,
+        atol=POUNDS_ATOL,
+    )
+
+
+@PROPERTY
+@given(
+    capitalisable_households,
+    st.one_of(thetas, region_thetas),
+    discount_rates,
+    scenarios,
+    st.floats(1e-3, 1e3, allow_nan=False),
+)
+def test_capitalisation_is_invariant_to_scaling_weights(
+    households, theta, r, scenario, factor
+):
+    base = capitalisation_swap(households, theta, r, scenario)
+    other = capitalisation_swap(scaled(households, factor), theta, r, scenario)
+    assert other.rate == pytest.approx(base.rate, rel=1e-9)
+    assert other.theta_bar == pytest.approx(base.theta_bar, rel=1e-9, abs=1e-12)
+    np.testing.assert_allclose(other.net_change, base.net_change, rtol=1e-9, atol=POUNDS_ATOL)
+    np.testing.assert_allclose(
+        other.land_wealth_change, base.land_wealth_change, rtol=1e-9, atol=POUNDS_ATOL
+    )
+
+
+@PROPERTY
+@given(capitalisable_households, region_thetas, discount_rates, st.sampled_from(REGION_ORDER))
+def test_raising_one_regions_theta_never_lowers_the_rate(households, theta, r, region):
+    raised = dict(theta)
+    raised[region] = 1.0
+    assert (
+        capitalisation_swap(households, raised, r).rate
+        >= capitalisation_swap(households, theta, r).rate * (1.0 - 1e-12)
+    )
+
+
+def test_regional_theta_moves_the_annual_distribution():
+    data = two_region_synthetic_households()
+    r = 0.05
+    static = capital_basis_swap(data)
+    result = capitalisation_swap(data, {"NORTH_EAST": 0.0, "LONDON": 1.0}, r)
+    w = data["weight"]
+    assert result.theta_bar == pytest.approx(0.5)
+    assert weighted_total(w, result.tax) == pytest.approx(6_000.0)
+    # London land falls, so London owners pay less each year and northern owners more.
+    assert np.all(result.tax[:2] > static.tax[:2])
+    assert np.all(result.tax[2:] < static.tax[2:])
+    np.testing.assert_array_equal(result.land_wealth_change[:2], [0.0, 0.0])
+    assert np.all(result.land_wealth_change[2:] < 0)
+
+
+def test_capitalisation_refuses_bad_parameters():
+    data = two_region_synthetic_households()
+    with pytest.raises(CapitalisationDomainError):
+        capitalisation_swap(data, 1.5, 0.05)
+    with pytest.raises(CapitalisationDomainError):
+        capitalisation_swap(data, 0.5, 0.0)
+    with pytest.raises(SensitivityInputError, match="no theta for regions"):
+        capitalisation_swap(data, {"LONDON": 0.5}, 0.05)
+    # Static rate 0.75 per cent; theta 1 and r 0.8 per cent gives q above 0.9.
+    with pytest.raises(CapitalisationDomainError, match="exceeds"):
+        capitalisation_swap(data, 1.0, 0.008)
+    regionless = {k: v for k, v in data.items() if k != "region"}
+    with pytest.raises(SensitivityInputError, match="lack fields"):
+        capitalisation_swap(regionless, {"LONDON": 0.5}, 0.05)
+
+
+# ---------------------------------------------------------------------------
+# Parameter files
+# ---------------------------------------------------------------------------
+
+
+def test_committed_parameter_files_are_marked_illustrative_and_refused_by_default():
+    with pytest.raises(SensitivityInputError, match="illustrative"):
+        load_rental_yields()
+    with pytest.raises(SensitivityInputError, match="illustrative"):
+        load_capitalisation_params()
+    raw = json.loads(SYNTHETIC_RENTAL_YIELDS_PATH.read_text())
+    assert raw["illustrative"] is True and raw["synthetic"] is True
+    assert json.loads(ILLUSTRATIVE_CAPITALISATION_PATH.read_text())["illustrative"] is True
+    readme = (PARAMS_DIR / "README.md").read_text()
+    assert "not estimates" in readme
+
+
+def test_synthetic_parameter_files_run_every_sensitivity():
+    yields = load_rental_yields(allow_illustrative=True)
+    assert set(yields) == set(REGION_ORDER)
+    params = load_capitalisation_params(allow_illustrative=True)
+    data = two_region_synthetic_households()
+
+    bases = compare_valuation_bases(data, yields)
+    assert weighted_total(data["weight"], bases.rental.tax) == pytest.approx(6_000.0)
+
+    runs = capitalisation_scenarios(data, params["theta_grid"], params["discount_rate"])
+    assert [run.result.theta_bar for run in runs] == pytest.approx(params["theta_grid"])
+    rates = [run.result.rate for run in runs]
+    assert rates == sorted(rates)
+    for run in runs:
+        assert run.comparison_to_static.share_sign_flipped == 0.0
+        assert run.comparison_to_static.mean_absolute_shift == pytest.approx(0.0, abs=POUNDS_ATOL)
+
+
+def test_loaders_read_a_non_illustrative_file_and_check_it(tmp_path):
+    path = tmp_path / "yields.json"
+    path.write_text(json.dumps({"illustrative": False, "yields": {"LONDON": 0.04}}))
+    assert load_rental_yields(path) == {"LONDON": 0.04}
+
+    path.write_text(json.dumps({"yields": {"LONDON": 0.04}}))
+    with pytest.raises(SensitivityInputError, match="whether it is illustrative"):
+        load_rental_yields(path)
+
+    path.write_text(json.dumps({"illustrative": False, "yields": {"LONDON": 4.0}}))
+    with pytest.raises(SensitivityInputError, match="yield for LONDON"):
+        load_rental_yields(path)
+
+    cap = tmp_path / "cap.json"
+    cap.write_text(
+        json.dumps({"illustrative": False, "discount_rate": 0.04, "theta_grid": [0, 2]})
+    )
+    with pytest.raises(CapitalisationDomainError):
+        load_capitalisation_params(cap)

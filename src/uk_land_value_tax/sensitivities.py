@@ -1,0 +1,807 @@
+"""Valuation-basis and capitalisation sensitivities for the land value tax swap.
+
+The main analysis is static: it shows who pays more and who pays less at
+current ownership and current prices when a flat land value tax replaces
+council tax (scenario ``"A"``) or council tax plus stamp duty land tax
+(scenario ``"B"``). This module tests how much the distribution of gains and
+losses depends on two of that analysis's choices:
+
+1. **Valuation basis.** Tax the annual rental value of land instead of its
+   capital value. Rental value is land value times a yield that varies by
+   region and is the same for every household within a region.
+2. **Capitalisation.** A share ``theta`` of the tax's present value falls
+   into land prices, so the tax base shrinks and the revenue-neutral rate
+   has to rise.
+
+Neither sensitivity models behaviour. Nobody moves, sells, builds or changes
+what they consume; council tax and stamp duty are the amounts already
+recorded for each household; rents and prices do not change except through
+the capitalisation formula below. Each sensitivity re-solves the
+revenue-neutral rate and returns per-household arrays (tax due, net change
+and, for capitalisation, the one-off change in land wealth) that the
+constituency aggregator can tabulate like any other.
+
+Inputs follow the shared household-array contract: a dict of equal-length
+numpy arrays, one entry per household (clones included), with at least
+``weight``, ``region``, ``land_value`` and ``council_tax``, and
+``sdlt_annualised`` for scenario ``"B"``. :func:`validate_household_arrays`
+checks only the fields this module uses.
+
+Nothing here reads data or writes files. Parameter files under
+``params/sensitivities/`` hold synthetic or illustrative values only, and the
+loaders refuse files marked illustrative unless the caller asks for them.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+
+from .analysis import REGION_ORDER
+
+SCENARIOS: dict[str, tuple[str, ...]] = {
+    "A": ("council_tax",),
+    "B": ("council_tax", "sdlt_annualised"),
+}
+"""Revenue each scenario replaces: the household fields summed per household."""
+
+NUMERIC_FIELDS = frozenset(
+    {"weight", "land_value", "council_tax", "sdlt_annualised"}
+)
+TEXT_FIELDS = frozenset({"region"})
+
+DEFAULT_ZERO_BAND = 1.0
+"""Net changes within plus or minus this many pounds a year count as no change."""
+
+MAX_CONTRACTION = 0.9
+"""Largest contraction modulus the capitalisation solver accepts (see
+:func:`solve_capitalised_rate`)."""
+
+MAX_ANNUAL_RATE = 1.0
+"""Yields and discount rates are annual fractions. Values above 1 are refused
+as a likely percentage typed in place of a fraction."""
+
+PARAMS_DIR = Path(__file__).resolve().parents[2] / "params" / "sensitivities"
+SYNTHETIC_RENTAL_YIELDS_PATH = PARAMS_DIR / "rental_yields.synthetic.json"
+ILLUSTRATIVE_CAPITALISATION_PATH = PARAMS_DIR / "capitalisation.illustrative.json"
+
+
+class SensitivityInputError(ValueError):
+    """Household arrays or parameters this module cannot use."""
+
+
+class CapitalisationDomainError(ValueError):
+    """Capitalisation parameters outside the range where the solver is proven."""
+
+
+# ---------------------------------------------------------------------------
+# Inputs
+# ---------------------------------------------------------------------------
+
+
+def required_fields(scenario: str, *, needs_region: bool = False) -> tuple[str, ...]:
+    """Household fields a sensitivity needs for ``scenario``."""
+    if scenario not in SCENARIOS:
+        raise SensitivityInputError(
+            f"unknown scenario {scenario!r}; expected one of {sorted(SCENARIOS)}"
+        )
+    fields = ("weight", "land_value", *SCENARIOS[scenario])
+    if needs_region:
+        fields = (*fields, "region")
+    return fields
+
+
+def validate_household_arrays(
+    arrays: Mapping[str, object], fields: Sequence[str]
+) -> dict[str, np.ndarray]:
+    """Check and convert the household fields this module uses.
+
+    Each field must be present and one-dimensional, all fields must have the
+    same non-zero length, numeric fields must be finite and non-negative,
+    and ``region`` must hold strings. Weights must not sum to zero. Returns
+    float64 arrays for numeric fields and an object array of ``str`` for
+    ``region``; fields not named are ignored.
+    """
+    if not isinstance(arrays, Mapping):
+        raise SensitivityInputError("household arrays must be a mapping of field to array")
+    missing = [field for field in fields if field not in arrays]
+    if missing:
+        raise SensitivityInputError(f"household arrays lack fields: {missing}")
+
+    out: dict[str, np.ndarray] = {}
+    length: int | None = None
+    for field in fields:
+        raw = np.asarray(arrays[field])
+        if raw.ndim != 1:
+            raise SensitivityInputError(f"{field} must be one-dimensional")
+        if length is None:
+            length = raw.shape[0]
+        elif raw.shape[0] != length:
+            raise SensitivityInputError(
+                f"{field} has {raw.shape[0]} entries; expected {length}"
+            )
+        if field in TEXT_FIELDS:
+            values = raw.astype(object)
+            if not all(isinstance(value, str) for value in values):
+                raise SensitivityInputError(f"{field} must hold strings")
+            out[field] = values
+            continue
+        if field not in NUMERIC_FIELDS:
+            raise SensitivityInputError(f"field {field!r} is not used by this module")
+        if raw.dtype == bool or not np.issubdtype(raw.dtype, np.number):
+            raise SensitivityInputError(f"{field} must be numeric")
+        values = raw.astype(np.float64)
+        if not np.all(np.isfinite(values)):
+            raise SensitivityInputError(f"{field} must be finite")
+        if np.any(values < 0):
+            raise SensitivityInputError(f"{field} must be non-negative")
+        out[field] = values
+
+    if not length:
+        raise SensitivityInputError("household arrays must have at least one household")
+    if "weight" in out and not out["weight"].sum() > 0:
+        raise SensitivityInputError("weights must not all be zero")
+    return out
+
+
+def replaced_revenue(validated: Mapping[str, np.ndarray], scenario: str) -> np.ndarray:
+    """Per-household revenue the land value tax replaces under ``scenario``."""
+    total = np.zeros_like(validated["weight"])
+    for field in SCENARIOS[scenario]:
+        total = total + validated[field]
+    return total
+
+
+def _region_lookup(
+    regions: np.ndarray, values: Mapping[str, float], label: str
+) -> np.ndarray:
+    missing = sorted({region for region in regions if region not in values})
+    if missing:
+        raise SensitivityInputError(f"no {label} for regions: {missing}")
+    return np.array([float(values[region]) for region in regions], dtype=np.float64)
+
+
+# ---------------------------------------------------------------------------
+# Revenue-neutral swap on any base
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class SwapResult:
+    """A revenue-neutral swap on one tax base.
+
+    ``rate`` applies to ``base`` (land capital value, or annual land rental
+    value). Per-household arrays: ``base``, ``tax`` (rate times base),
+    ``replaced`` (the council tax, and stamp duty in scenario B, no longer
+    paid) and ``net_change`` (replaced minus tax; positive means better off).
+    ``revenue`` is the weighted total replaced, which the tax raises exactly.
+    """
+
+    basis: str
+    scenario: str
+    rate: float
+    revenue: float
+    base: np.ndarray
+    tax: np.ndarray
+    replaced: np.ndarray
+    net_change: np.ndarray
+
+
+def revenue_neutral_rate(
+    weights: np.ndarray, base: np.ndarray, replaced: np.ndarray
+) -> tuple[float, float]:
+    """Return ``(rate, revenue)`` with ``rate = sum(w * replaced) / sum(w * base)``.
+
+    The rate raises the replaced revenue exactly from the given base. It
+    refuses a base that sums to zero, since no flat rate on it raises
+    anything.
+    """
+    revenue = float(np.dot(weights, replaced))
+    base_total = float(np.dot(weights, base))
+    if not base_total > 0:
+        raise SensitivityInputError("the weighted tax base must be positive")
+    return revenue / base_total, revenue
+
+
+def _swap(
+    basis: str,
+    scenario: str,
+    weights: np.ndarray,
+    base: np.ndarray,
+    replaced: np.ndarray,
+) -> SwapResult:
+    rate, revenue = revenue_neutral_rate(weights, base, replaced)
+    tax = rate * base
+    return SwapResult(
+        basis=basis,
+        scenario=scenario,
+        rate=rate,
+        revenue=revenue,
+        base=base,
+        tax=tax,
+        replaced=replaced,
+        net_change=replaced - tax,
+    )
+
+
+def capital_basis_swap(arrays: Mapping[str, object], scenario: str = "A") -> SwapResult:
+    """The static swap: a flat annual rate on land capital value.
+
+    This is the main analysis's own calculation, repeated here so the
+    sensitivities compare against it without importing the pipeline.
+    """
+    data = validate_household_arrays(arrays, required_fields(scenario))
+    return _swap(
+        "capital",
+        scenario,
+        data["weight"],
+        data["land_value"],
+        replaced_revenue(data, scenario),
+    )
+
+
+# ---------------------------------------------------------------------------
+# Valuation basis: annual rental value
+# ---------------------------------------------------------------------------
+
+
+def validate_yields(yields: Mapping[str, float]) -> dict[str, float]:
+    """Check regional yields: finite, above zero and at most 1 (annual fractions)."""
+    if not isinstance(yields, Mapping) or not yields:
+        raise SensitivityInputError("yields must be a non-empty mapping of region to yield")
+    checked: dict[str, float] = {}
+    for region, value in yields.items():
+        if not isinstance(region, str):
+            raise SensitivityInputError("yield keys must be region codes")
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise SensitivityInputError(f"yield for {region} must be a number")
+        number = float(value)
+        if not math.isfinite(number) or not 0 < number <= MAX_ANNUAL_RATE:
+            raise SensitivityInputError(
+                f"yield for {region} must be in (0, {MAX_ANNUAL_RATE}]; got {value}"
+            )
+        checked[region] = number
+    return checked
+
+
+def rental_basis_swap(
+    arrays: Mapping[str, object],
+    yields: Mapping[str, float],
+    scenario: str = "A",
+) -> SwapResult:
+    """A flat annual rate on land rental value instead of capital value.
+
+    Assumptions: each household's land rental value is its land value times
+    its region's yield, so every household in a region has the same ratio
+    of rent to capital value; the rate is re-solved so the rental base raises
+    the same revenue as the static swap. The rate is a share of annual rental
+    value and is not comparable in size to the capital-value rate.
+
+    With the same yield in every region the rental tax is the capital tax
+    rescaled, so each household's tax and net change equal the static swap's.
+    Differences come only from yields that vary between regions: a region
+    with a high yield carries more of the tax than under the capital basis.
+    """
+    data = validate_household_arrays(arrays, required_fields(scenario, needs_region=True))
+    household_yield = _region_lookup(data["region"], validate_yields(yields), "yield")
+    return _swap(
+        "rental",
+        scenario,
+        data["weight"],
+        data["land_value"] * household_yield,
+        replaced_revenue(data, scenario),
+    )
+
+
+def _read_parameter_file(path: Path | str, allow_illustrative: bool) -> dict:
+    payload = json.loads(Path(path).read_text(encoding="utf-8"))
+    if not isinstance(payload, dict):
+        raise SensitivityInputError(f"{path} must hold a JSON object")
+    flagged = payload.get("illustrative")
+    if not isinstance(flagged, bool):
+        raise SensitivityInputError(f"{path} must say whether it is illustrative")
+    if flagged and not allow_illustrative:
+        raise SensitivityInputError(
+            f"{path} holds illustrative values; pass allow_illustrative=True "
+            "only for tests and examples"
+        )
+    return payload
+
+
+def load_rental_yields(
+    path: Path | str = SYNTHETIC_RENTAL_YIELDS_PATH, *, allow_illustrative: bool = False
+) -> dict[str, float]:
+    """Read regional yields from a parameter file.
+
+    The file is a JSON object with ``illustrative`` (bool) and ``yields``
+    (region code to annual yield). Files marked illustrative load only with
+    ``allow_illustrative=True``, so synthetic test values cannot reach a real
+    run by default.
+    """
+    payload = _read_parameter_file(path, allow_illustrative)
+    return validate_yields(payload.get("yields", {}))
+
+
+def load_capitalisation_params(
+    path: Path | str = ILLUSTRATIVE_CAPITALISATION_PATH,
+    *,
+    allow_illustrative: bool = False,
+) -> dict[str, object]:
+    """Read a capitalisation parameter file: ``discount_rate`` and ``theta_grid``.
+
+    Values are checked against the solver's domain except the contraction
+    bound, which depends on the data.
+    """
+    payload = _read_parameter_file(path, allow_illustrative)
+    discount_rate = _check_discount_rate(payload.get("discount_rate"))
+    grid = payload.get("theta_grid")
+    if not isinstance(grid, list) or not grid:
+        raise SensitivityInputError(f"{path} needs a non-empty theta_grid list")
+    thetas = [_check_theta(value) for value in grid]
+    return {
+        "illustrative": payload["illustrative"],
+        "discount_rate": discount_rate,
+        "theta_grid": thetas,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Comparing two sets of net changes
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class NetChangeComparison:
+    """How each household's net change moves from one result to another.
+
+    ``shift`` is ``net_b - net_a`` per household. Summary measures, all
+    weighted by household weight:
+
+    - ``rank_correlation``: Spearman correlation of the two net changes
+      (NaN when either is constant, since ranks then carry no order);
+    - ``share_sign_flipped``: share of households that gain under one and
+      lose under the other, where gaining and losing mean a net change beyond
+      plus or minus ``zero_band`` pounds a year;
+    - ``share_gain_to_loss`` and ``share_loss_to_gain``: the two directions;
+    - ``mean_absolute_shift``: weighted mean of ``abs(shift)``.
+
+    These are computed for whatever arrays a caller passes. Results on real
+    data are outputs of a run, not committed files.
+    """
+
+    shift: np.ndarray
+    rank_correlation: float
+    share_sign_flipped: float
+    share_gain_to_loss: float
+    share_loss_to_gain: float
+    mean_absolute_shift: float
+    zero_band: float
+
+
+def _as_checked_vector(values: object, name: str, length: int | None = None) -> np.ndarray:
+    array = np.asarray(values, dtype=np.float64)
+    if array.ndim != 1 or array.shape[0] == 0:
+        raise SensitivityInputError(f"{name} must be a non-empty one-dimensional array")
+    if length is not None and array.shape[0] != length:
+        raise SensitivityInputError(f"{name} has {array.shape[0]} entries; expected {length}")
+    if not np.all(np.isfinite(array)):
+        raise SensitivityInputError(f"{name} must be finite")
+    return array
+
+
+def _checked_weights(weights: object, length: int) -> np.ndarray:
+    w = _as_checked_vector(weights, "weights", length)
+    if np.any(w < 0) or not w.sum() > 0:
+        raise SensitivityInputError("weights must be non-negative and not all zero")
+    return w
+
+
+def weighted_rank(values: object, weights: object) -> np.ndarray:
+    """Weighted mid-ranks: weight of lower values plus half the weight of ties.
+
+    With whole-number weights this is the ordinary average rank of the data
+    with each row repeated ``weight`` times, less one half, so correlations
+    of these ranks match Spearman's on the repeated data.
+    """
+    v = _as_checked_vector(values, "values")
+    w = _checked_weights(weights, v.shape[0])
+    unique, inverse = np.unique(v, return_inverse=True)
+    group_weight = np.bincount(inverse, weights=w, minlength=unique.shape[0])
+    below = np.cumsum(group_weight) - group_weight
+    return (below + group_weight / 2.0)[inverse]
+
+
+def weighted_correlation(x: object, y: object, weights: object) -> float:
+    """Weighted Pearson correlation; NaN when either variable has no variance."""
+    a = _as_checked_vector(x, "x")
+    b = _as_checked_vector(y, "y", a.shape[0])
+    w = _checked_weights(weights, a.shape[0])
+    counted = w > 0
+    # Test constancy directly: rounding in the weighted mean can leave a
+    # constant variable with a tiny positive variance.
+    if np.ptp(a[counted]) == 0 or np.ptp(b[counted]) == 0:
+        return math.nan
+    total = w.sum()
+    da = a - np.dot(w, a) / total
+    db = b - np.dot(w, b) / total
+    var_a = float(np.dot(w, da * da))
+    var_b = float(np.dot(w, db * db))
+    if var_a <= 0 or var_b <= 0:
+        return math.nan
+    corr = float(np.dot(w, da * db)) / math.sqrt(var_a * var_b)
+    return min(1.0, max(-1.0, corr))
+
+
+def weighted_rank_correlation(x: object, y: object, weights: object) -> float:
+    """Weighted Spearman correlation: the weighted correlation of weighted ranks."""
+    return weighted_correlation(
+        weighted_rank(x, weights), weighted_rank(y, weights), weights
+    )
+
+
+def compare_net_changes(
+    net_a: object,
+    net_b: object,
+    weights: object,
+    zero_band: float = DEFAULT_ZERO_BAND,
+) -> NetChangeComparison:
+    """Compare two per-household net changes for the same households."""
+    a = _as_checked_vector(net_a, "net_a")
+    b = _as_checked_vector(net_b, "net_b", a.shape[0])
+    w = _checked_weights(weights, a.shape[0])
+    if not math.isfinite(zero_band) or zero_band < 0:
+        raise SensitivityInputError("zero_band must be finite and non-negative")
+    total = w.sum()
+    gain_a, loss_a = a > zero_band, a < -zero_band
+    gain_b, loss_b = b > zero_band, b < -zero_band
+    gain_to_loss = float(np.dot(w, gain_a & loss_b)) / total
+    loss_to_gain = float(np.dot(w, loss_a & gain_b)) / total
+    shift = b - a
+    return NetChangeComparison(
+        shift=shift,
+        rank_correlation=weighted_rank_correlation(a, b, w),
+        share_sign_flipped=gain_to_loss + loss_to_gain,
+        share_gain_to_loss=gain_to_loss,
+        share_loss_to_gain=loss_to_gain,
+        mean_absolute_shift=float(np.dot(w, np.abs(shift))) / total,
+        zero_band=float(zero_band),
+    )
+
+
+@dataclass(frozen=True)
+class BasisComparison:
+    """The capital and rental swaps for the same households, and how they differ."""
+
+    capital: SwapResult
+    rental: SwapResult
+    comparison: NetChangeComparison
+
+
+def compare_valuation_bases(
+    arrays: Mapping[str, object],
+    yields: Mapping[str, float],
+    scenario: str = "A",
+    zero_band: float = DEFAULT_ZERO_BAND,
+) -> BasisComparison:
+    """Run both bases and compare net changes (capital first, rental second)."""
+    capital = capital_basis_swap(arrays, scenario)
+    rental = rental_basis_swap(arrays, yields, scenario)
+    weights = np.asarray(arrays["weight"], dtype=np.float64)
+    return BasisComparison(
+        capital=capital,
+        rental=rental,
+        comparison=compare_net_changes(
+            capital.net_change, rental.net_change, weights, zero_band
+        ),
+    )
+
+
+# ---------------------------------------------------------------------------
+# Capitalisation
+# ---------------------------------------------------------------------------
+
+
+def _check_theta(value: object) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise CapitalisationDomainError(f"theta must be a number; got {value!r}")
+    theta = float(value)
+    if not math.isfinite(theta) or not 0.0 <= theta <= 1.0:
+        raise CapitalisationDomainError(f"theta must be in [0, 1]; got {value}")
+    return theta
+
+
+def _check_discount_rate(value: object) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise CapitalisationDomainError(f"discount rate must be a number; got {value!r}")
+    rate = float(value)
+    if not math.isfinite(rate) or not 0.0 < rate <= MAX_ANNUAL_RATE:
+        raise CapitalisationDomainError(
+            f"discount rate must be in (0, {MAX_ANNUAL_RATE}]; got {value}"
+        )
+    return rate
+
+
+def capitalisation_contraction(
+    static_rate: float, theta_bar: float, discount_rate: float
+) -> float:
+    """The contraction modulus ``q = theta_bar * static_rate / discount_rate``."""
+    return theta_bar * static_rate / discount_rate
+
+
+def solve_capitalised_rate(
+    static_rate: float,
+    theta_bar: float,
+    discount_rate: float,
+    *,
+    tol: float = 1e-12,
+    max_iter: int = 2000,
+) -> tuple[float, int]:
+    """Solve the revenue-neutral annual rate after capitalisation.
+
+    Returns ``(rate, iterations)``.
+
+    Set-up. Household ``i`` has weight ``w_i`` and land value ``V_i``; let
+    ``L = sum(w_i V_i) > 0`` and let ``R`` be the revenue replaced, so the
+    static rate is ``tau0 = R / L``. An annual rate ``tau`` on capital value,
+    with discount rate ``r``, lowers each household's land value to
+    ``V_i * (1 - theta_i * tau / (r + tau))``: ``V tau / (r + tau)`` is the
+    full fall in price when a perpetual tax at ``tau`` on the lower value is
+    discounted at ``r``, and ``theta_i`` is the share of that fall that
+    happens. ``theta_bar = sum(w_i theta_i V_i) / L`` is the land-weighted
+    mean share (just ``theta`` when it is the same for everyone).
+
+    Revenue neutrality on the reduced base, ``tau * sum(w_i V_i (1 - theta_i
+    tau / (r + tau))) = R``, divides by ``L`` to give the fixed point
+
+        tau = T(tau) = tau0 / (1 - theta_bar * tau / (r + tau)).
+
+    Existence and uniqueness. Allowed: ``0 <= theta_bar <= 1``,
+    ``0 < r <= 1``, ``tau0 >= 0`` and ``q = theta_bar * tau0 / r <=
+    MAX_CONTRACTION < 1``.
+
+    - ``T`` is defined on ``[tau0, inf)``: ``tau / (r + tau) < 1`` and
+      ``theta_bar <= 1`` keep the denominator at least ``r / (r + tau) > 0``.
+    - ``T(tau) >= tau0`` because the denominator is at most 1, so ``T`` maps
+      ``[tau0, inf)`` into itself, and every fixed point on ``[0, inf)`` lies
+      in that interval.
+    - ``T'(tau) = tau0 * theta_bar * r / (r + (1 - theta_bar) tau) ** 2``
+      falls as ``tau`` rises, so on ``[tau0, inf)`` it is at most
+      ``T'(tau0) <= theta_bar * tau0 / r = q < 1``.
+
+    So ``T`` is a contraction with modulus ``q`` on a closed interval, and
+    Banach's theorem gives exactly one fixed point, reached by iterating from
+    ``tau0`` with error at most ``q / (1 - q)`` times the last step. The
+    solver stops when that bound is below ``tol`` relative to the rate. It
+    refuses parameters outside the allowed ranges rather than iterate where
+    the argument does not hold. (For ``theta_bar < 1`` a solution exists
+    beyond ``q < 1`` too, and for ``theta_bar = 1`` none exists once
+    ``tau0 >= r``; the bound ``MAX_CONTRACTION`` also keeps convergence fast
+    and accurate in floating point.)
+
+    Monotonicity. ``T`` rises with ``theta_bar`` at every ``tau``, so the
+    iterates, and hence the solution, rise with ``theta_bar``; strictly when
+    ``tau0 > 0``. With ``theta_bar = 0``, ``T`` is the constant ``tau0`` and
+    the solver returns the static rate exactly.
+    """
+    for name, value in (("static rate", static_rate), ("theta_bar", theta_bar)):
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise CapitalisationDomainError(f"{name} must be a number; got {value!r}")
+    tau0 = float(static_rate)
+    if not math.isfinite(tau0) or tau0 < 0:
+        raise CapitalisationDomainError(f"static rate must be finite and >= 0; got {static_rate}")
+    theta_bar = _check_theta(theta_bar)
+    r = _check_discount_rate(discount_rate)
+    q = capitalisation_contraction(tau0, theta_bar, r)
+    if not q <= MAX_CONTRACTION:
+        raise CapitalisationDomainError(
+            f"theta * static rate / discount rate = {q:.4g} exceeds {MAX_CONTRACTION}; "
+            "the fixed point is not proven unique or quickly reached there"
+        )
+    if not (tol > 0 and max_iter >= 1):
+        raise CapitalisationDomainError("tol must be positive and max_iter at least 1")
+
+    bound_factor = q / (1.0 - q)
+    tau = tau0
+    for iteration in range(1, max_iter + 1):
+        following = tau0 / (1.0 - theta_bar * tau / (r + tau))
+        step = abs(following - tau)
+        tau = following
+        if step == 0.0 or bound_factor * step <= tol * tau:
+            return tau, iteration
+    raise RuntimeError(
+        f"capitalised rate did not converge in {max_iter} iterations (q = {q:.4g})"
+    )
+
+
+def capitalisation_factor(
+    rate: float, theta: object, discount_rate: float
+) -> np.ndarray:
+    """Land value after capitalisation as a share of land value before.
+
+    ``1 - theta * rate / (r + rate)``, which lies in ``[1 - theta, 1]`` and
+    so in ``[0, 1]`` for ``theta`` in ``[0, 1]`` and ``r > 0``.
+    """
+    theta_array = np.asarray(theta, dtype=np.float64)
+    return 1.0 - theta_array * (rate / (discount_rate + rate))
+
+
+@dataclass(frozen=True)
+class CapitalisationResult:
+    """One capitalisation scenario.
+
+    Scalars: ``static_rate`` (the rate with no capitalisation), ``rate`` (the
+    revenue-neutral annual rate on land value after capitalisation),
+    ``theta_bar`` (land-weighted mean share capitalised), ``discount_rate``,
+    ``revenue`` and ``iterations``.
+
+    Per-household arrays: ``theta``; ``land_before`` and ``land_after``;
+    ``land_wealth_change`` (``land_after - land_before``, a one-off change,
+    never positive); ``tax`` (``rate * land_after``, paid every year);
+    ``replaced``; and ``net_change`` (``replaced - tax``, the annual cash
+    change for the household that owns the land now).
+    """
+
+    scenario: str
+    discount_rate: float
+    theta_bar: float
+    static_rate: float
+    rate: float
+    revenue: float
+    iterations: int
+    theta: np.ndarray
+    land_before: np.ndarray
+    land_after: np.ndarray
+    land_wealth_change: np.ndarray
+    tax: np.ndarray
+    replaced: np.ndarray
+    net_change: np.ndarray
+
+
+def _household_theta(
+    theta: float | Mapping[str, float], data: Mapping[str, np.ndarray]
+) -> np.ndarray:
+    if isinstance(theta, Mapping):
+        if not theta:
+            raise CapitalisationDomainError("a theta per region needs at least one region")
+        checked = {region: _check_theta(value) for region, value in theta.items()}
+        return _region_lookup(data["region"], checked, "theta")
+    return np.full(data["weight"].shape[0], _check_theta(theta), dtype=np.float64)
+
+
+def capitalisation_swap(
+    arrays: Mapping[str, object],
+    theta: float | Mapping[str, float],
+    discount_rate: float,
+    scenario: str = "A",
+) -> CapitalisationResult:
+    """The revenue-neutral swap when part of the tax capitalises into land prices.
+
+    Assumptions, stated plainly:
+
+    - The tax is a constant annual rate on land capital value, expected to
+      last forever, and land values are otherwise unchanged (no growth in
+      land rents, no other price changes).
+    - A share ``theta`` of the full price fall ``V * rate / (r + rate)``
+      happens at once, so ``land_after = V * (1 - theta * rate / (r +
+      rate))``. ``theta`` is a number in ``[0, 1]`` for everyone, or a
+      mapping from region to such a number.
+    - The rate is re-solved so tax on ``land_after`` raises the replaced
+      revenue (see :func:`solve_capitalised_rate` for why the solution
+      exists and is unique in the allowed range).
+    - Households own the same land as now. ``land_wealth_change`` is the
+      one-off loss of land wealth for today's owner; ``net_change`` is the
+      annual cash change (replaced council tax, and stamp duty in scenario
+      B, minus the tax on the lower value). The two are reported separately
+      and not added together.
+
+    A consequence worth knowing: with one ``theta`` for everyone, every
+    household's land falls by the same proportion, so the higher rate on the
+    lower base collects exactly the static payment from each household
+    (``rate * land_after == static_rate * land_before`` up to rounding). The
+    annual distribution of gains and losses does not move; the whole effect
+    is a one-off loss of land wealth proportional to land value. A theta that
+    varies by region does move the annual distribution.
+    """
+    data = validate_household_arrays(
+        arrays, required_fields(scenario, needs_region=isinstance(theta, Mapping))
+    )
+    weights, land = data["weight"], data["land_value"]
+    replaced = replaced_revenue(data, scenario)
+    household_theta = _household_theta(theta, data)
+    r = _check_discount_rate(discount_rate)
+
+    static_rate, revenue = revenue_neutral_rate(weights, land, replaced)
+    weighted_land = weights * land
+    theta_bar = float(np.dot(weighted_land, household_theta)) / float(weighted_land.sum())
+    theta_bar = min(1.0, max(0.0, theta_bar))
+    rate, iterations = solve_capitalised_rate(static_rate, theta_bar, r)
+
+    land_after = land * capitalisation_factor(rate, household_theta, r)
+    tax = rate * land_after
+    return CapitalisationResult(
+        scenario=scenario,
+        discount_rate=r,
+        theta_bar=theta_bar,
+        static_rate=static_rate,
+        rate=rate,
+        revenue=revenue,
+        iterations=iterations,
+        theta=household_theta,
+        land_before=land,
+        land_after=land_after,
+        land_wealth_change=land_after - land,
+        tax=tax,
+        replaced=replaced,
+        net_change=replaced - tax,
+    )
+
+
+@dataclass(frozen=True)
+class CapitalisationScenario:
+    """A capitalisation result and how its annual net changes differ from the static swap."""
+
+    result: CapitalisationResult
+    comparison_to_static: NetChangeComparison
+
+
+def capitalisation_scenarios(
+    arrays: Mapping[str, object],
+    thetas: Sequence[float | Mapping[str, float]],
+    discount_rate: float,
+    scenario: str = "A",
+    zero_band: float = DEFAULT_ZERO_BAND,
+) -> list[CapitalisationScenario]:
+    """Run :func:`capitalisation_swap` for each theta and compare with the static swap."""
+    static = capital_basis_swap(arrays, scenario)
+    weights = np.asarray(arrays["weight"], dtype=np.float64)
+    scenarios = []
+    for theta in thetas:
+        result = capitalisation_swap(arrays, theta, discount_rate, scenario)
+        scenarios.append(
+            CapitalisationScenario(
+                result=result,
+                comparison_to_static=compare_net_changes(
+                    static.net_change, result.net_change, weights, zero_band
+                ),
+            )
+        )
+    return scenarios
+
+
+__all__ = [
+    "BasisComparison",
+    "CapitalisationDomainError",
+    "CapitalisationResult",
+    "CapitalisationScenario",
+    "ILLUSTRATIVE_CAPITALISATION_PATH",
+    "MAX_CONTRACTION",
+    "NetChangeComparison",
+    "REGION_ORDER",
+    "SCENARIOS",
+    "SYNTHETIC_RENTAL_YIELDS_PATH",
+    "SensitivityInputError",
+    "SwapResult",
+    "capital_basis_swap",
+    "capitalisation_contraction",
+    "capitalisation_factor",
+    "capitalisation_scenarios",
+    "capitalisation_swap",
+    "compare_net_changes",
+    "compare_valuation_bases",
+    "load_capitalisation_params",
+    "load_rental_yields",
+    "rental_basis_swap",
+    "replaced_revenue",
+    "revenue_neutral_rate",
+    "solve_capitalised_rate",
+    "validate_household_arrays",
+    "validate_yields",
+    "weighted_correlation",
+    "weighted_rank",
+    "weighted_rank_correlation",
+]
