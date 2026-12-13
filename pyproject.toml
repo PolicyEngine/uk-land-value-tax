@@ -9,6 +9,7 @@ description = "Tested data-processing pipeline for the UK land value tax dashboa
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
+  "microdf-python>=1.5",
   "numpy>=1.26",
   "pandas>=2.2",
 ]
