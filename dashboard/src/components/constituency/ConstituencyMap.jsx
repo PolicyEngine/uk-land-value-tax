@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   classifyRow,
   fillForRow,
@@ -14,6 +14,7 @@ import {
   clampViewBox,
   isZoomed,
   svgPointToPixels,
+  tooltipPosition,
   unitsPerPixel,
   viewBoxContains,
   viewBoxForFeature,
@@ -106,18 +107,17 @@ export default function ConstituencyMap({
   rowsByCode,
   measure,
   scale,
-  selectedCode,
-  zoomTarget,
+  selection,
   onSelect,
 }) {
   const containerRef = useRef(null);
   const svgRef = useRef(null);
+  const tooltipRef = useRef(null);
   const dragRef = useRef(null);
   const suppressClickRef = useRef(false);
-  const [viewBox, setViewBox] = useState(fullViewBox);
+  const [manualView, setManualView] = useState(null);
   const [hover, setHover] = useState(null);
   const [focusCode, setFocusCode] = useState(null);
-  const [hasFocus, setHasFocus] = useState(false);
   const [pixelSize, setPixelSize] = useState(null);
 
   // Track the drawn size so fill patterns keep a fixed size on screen.
@@ -157,25 +157,33 @@ export default function ConstituencyMap({
     return { fills: fillMap, statuses: statusMap, labels: labelMap };
   }, [features, rowsByCode, measure, scale]);
 
-  // Frame a constituency picked from search or the table. Adjusting state
-  // while rendering, rather than in an effect, avoids drawing the old view
-  // first.
-  const [framedTarget, setFramedTarget] = useState(null);
-  if (zoomTarget !== framedTarget) {
-    setFramedTarget(zoomTarget);
-    const feature = zoomTarget ? featuresByCode.get(zoomTarget.code) : null;
-    if (feature) {
-      setViewBox(viewBoxForFeature(feature, fullViewBox));
-    }
+  // A manual pan or zoom applies only until the next selection.
+  const selectedCode = selection.code;
+  const selectedFeature = featuresByCode.get(selectedCode);
+  const viewBox = manualView?.selection === selection
+    ? manualView.viewBox
+    : selectedFeature ? viewBoxForFeature(selectedFeature, fullViewBox) : fullViewBox;
+
+  function setViewBox(next) {
+    setManualView({ selection, viewBox: next });
   }
 
-  const tabbableCode = focusCode ?? selectedCode ?? order[0];
+  const tabbableCode = focusCode ?? selectedFeature?.code ?? order[0];
   const zoomed = isZoomed(viewBox, fullViewBox);
 
-  function placeTooltip(code, x, y, fromFocus = false) {
-    const width = containerRef.current?.clientWidth ?? 0;
-    setHover({ code, x, y, fromFocus, flip: width > 0 && x > width - 220 });
-  }
+  // Measure after wrapping the text and before paint, including after the
+  // SVG resize observer updates pixelSize or the map changes its viewBox.
+  useLayoutEffect(() => {
+    const tooltip = tooltipRef.current;
+    if (!tooltip || !hover) return;
+    const frame = containerRef.current.getBoundingClientRect();
+    const point = hover.fromFocus
+      ? svgPointToPixels(featuresByCode.get(hover.code).anchor, viewBox, frame.width, frame.height)
+      : [hover.x, hover.y];
+    const { left, top } = tooltipPosition(point, frame, tooltip.getBoundingClientRect());
+    tooltip.style.left = `${left}px`;
+    tooltip.style.top = `${top}px`;
+  });
 
   function codeFromEvent(event) {
     return event.target?.getAttribute?.("data-code") ?? null;
@@ -213,7 +221,7 @@ export default function ConstituencyMap({
       return;
     }
     const rect = containerRef.current.getBoundingClientRect();
-    placeTooltip(code, event.clientX - rect.left, event.clientY - rect.top);
+    setHover({ code, x: event.clientX - rect.left, y: event.clientY - rect.top });
   }
 
   function handlePointerUp() {
@@ -229,41 +237,26 @@ export default function ConstituencyMap({
       return;
     }
     const code = codeFromEvent(event);
-    if (code) onSelect(code);
-  }
-
-  // Keyboard focus: pan a zoomed map so the focused constituency is in view,
-  // then anchor the tooltip to it.
-  function showFocusTooltip(code) {
-    const feature = featuresByCode.get(code);
-    const svg = svgRef.current;
-    const container = containerRef.current;
-    if (!feature || !svg || !container) {
+    if (code) {
       setHover(null);
-      return;
+      onSelect(code);
     }
-    let nextViewBox = viewBox;
-    if (!viewBoxContains(viewBox, feature.anchor)) {
-      nextViewBox = centreViewBoxOn(viewBox, feature.anchor, fullViewBox);
-      setViewBox(nextViewBox);
-    }
-    const svgRect = svg.getBoundingClientRect();
-    const containerRect = container.getBoundingClientRect();
-    const [x, y] = svgPointToPixels(feature.anchor, nextViewBox, svgRect.width, svgRect.height);
-    placeTooltip(code, x + svgRect.left - containerRect.left, y + svgRect.top - containerRect.top, true);
   }
 
   function handleFocus(event) {
     const code = codeFromEvent(event);
-    if (!code) return;
+    const feature = featuresByCode.get(code);
+    if (!feature) return;
+    if (!viewBoxContains(viewBox, feature.anchor)) {
+      setViewBox(centreViewBoxOn(viewBox, feature.anchor, fullViewBox));
+    }
     setFocusCode(code);
-    setHasFocus(true);
-    showFocusTooltip(code);
+    setHover({ code, fromFocus: true });
   }
 
   function handleBlur(event) {
     if (!svgRef.current?.contains(event.relatedTarget)) {
-      setHasFocus(false);
+      setFocusCode(null);
       setHover((current) => (current?.fromFocus ? null : current));
     }
   }
@@ -310,12 +303,11 @@ export default function ConstituencyMap({
 
   const hoverFeature = hover ? featuresByCode.get(hover.code) : null;
   const hoverRow = hover ? rowsByCode.get(hover.code) : null;
-  const selectedFeature = selectedCode ? featuresByCode.get(selectedCode) : null;
   // The paths hide the browser's focus outline, so the focused constituency
   // gets a dashed outline for as long as it has focus (Escape only closes the
   // tooltip). The selected one already has a solid outline.
   const focusFeature =
-    hasFocus && focusCode && focusCode !== selectedCode ? featuresByCode.get(focusCode) : null;
+    focusCode && focusCode !== selectedCode ? featuresByCode.get(focusCode) : null;
   const pointerFeature =
     hoverFeature && !hover.fromFocus && hoverFeature.code !== selectedCode && hoverFeature !== focusFeature
       ? hoverFeature
@@ -328,7 +320,7 @@ export default function ConstituencyMap({
           type="button"
           className="map-zoom-button"
           aria-label="Zoom in"
-          onClick={() => setViewBox((current) => zoomViewBox(current, 0.5, fullViewBox))}
+          onClick={() => setViewBox(zoomViewBox(viewBox, 0.5, fullViewBox))}
         >
           +
         </button>
@@ -337,9 +329,7 @@ export default function ConstituencyMap({
           className="map-zoom-button"
           aria-label="Zoom out"
           disabled={!zoomed}
-          onClick={() =>
-            setViewBox((current) => clampViewBox(zoomViewBox(current, 2, fullViewBox), fullViewBox))
-          }
+          onClick={() => setViewBox(clampViewBox(zoomViewBox(viewBox, 2, fullViewBox), fullViewBox))}
         >
           −
         </button>
@@ -387,12 +377,8 @@ export default function ConstituencyMap({
 
       {hover && hoverFeature ? (
         <div
+          ref={tooltipRef}
           className="map-tooltip pointer-events-none absolute z-[3]"
-          style={{
-            left: hover.x,
-            top: hover.y,
-            transform: `translate(${hover.flip ? "calc(-100% - 12px)" : "12px"}, -50%)`,
-          }}
           role="presentation"
         >
           <p className="font-semibold text-slate-900">{hoverFeature.name}</p>

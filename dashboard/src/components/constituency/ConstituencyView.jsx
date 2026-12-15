@@ -20,7 +20,9 @@ import {
 } from "../../lib/constituency/measures";
 import { searchConstituencies } from "../../lib/constituency/search";
 
-function SelectedDetails({ row, name, onClear }) {
+const LAND_MEASURES = [getMeasure("mean_land_value_gbp")];
+
+function SelectedDetails({ row, name, columns, onClear }) {
   if (!name) {
     return (
       <p className="text-sm leading-6 text-slate-500">
@@ -40,7 +42,7 @@ function SelectedDetails({ row, name, onClear }) {
         <p className="mt-2 text-sm text-slate-700">{WITHHELD_MESSAGE}.</p>
       ) : (
         <dl className="mt-3 grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-sm">
-          {TABLE_COLUMNS.map((column) => (
+          {columns.map((column) => (
             <div key={column.id} className="contents">
               <dt className="text-slate-500">{column.label}</dt>
               <dd className="text-right tabular-nums text-slate-900">
@@ -54,8 +56,7 @@ function SelectedDetails({ row, name, onClear }) {
   );
 }
 
-function ProvenanceDetails({ data }) {
-  const { provenance = {}, scenario = {} } = data;
+function ProvenanceDetails({ provenance = {}, scenario = {} }) {
   const items = [
     ["Scenario", scenario.label],
     ["Year", scenario.year],
@@ -86,25 +87,26 @@ export default function ConstituencyView({
   geojson,
   preferredMeasureId = DEFAULT_MEASURE_ID,
   initialView = "map",
-  notice = null,
 }) {
+  // The preview fills required scenario fields with placeholders. Only the
+  // year describes the land inputs.
+  const landOnly = Boolean(data.provenance?.local_preview) || data.scenario?.id === "local-land-preview";
+  const scenario = landOnly ? { year: data.scenario?.year } : data.scenario;
+  const measures = landOnly ? LAND_MEASURES : MAP_MEASURES;
+  const columns = landOnly ? LAND_MEASURES : TABLE_COLUMNS;
   const [measureId, setMeasureId] = useState(() =>
-    initialMeasureId(data.rows ?? [], MAP_MEASURES, preferredMeasureId),
+    initialMeasureId(data.rows ?? [], measures, preferredMeasureId),
   );
   const [view, setView] = useState(initialView);
   const [query, setQuery] = useState("");
-  const [selectedCode, setSelectedCode] = useState(null);
-  const [zoomTarget, setZoomTarget] = useState(null);
+  const [selection, setSelection] = useState({ code: null });
+  const selectedCode = selection.code;
 
   const rows = useMemo(() => data.rows ?? [], [data]);
   const measure = getMeasure(measureId);
   const map = useMemo(() => prepareMapFeatures(geojson), [geojson]);
   const rowsByCode = useMemo(() => new Map(rows.map((row) => [row.code, row])), [rows]);
   const scale = useMemo(() => buildColorScale(rows, measure), [rows, measure]);
-  const searchItems = useMemo(
-    () => map.features.map(({ code, name }) => ({ code, name })),
-    [map.features],
-  );
   const tableRows = useMemo(
     () => (query.trim() ? searchConstituencies(rows, query, null) : rows),
     [rows, query],
@@ -121,30 +123,34 @@ export default function ConstituencyView({
   const selectedFeature = selectedCode ? map.features.find((f) => f.code === selectedCode) : null;
   const selectedRow = selectedCode ? rowsByCode.get(selectedCode) : null;
 
-  function selectAndFrame(code) {
-    setSelectedCode(code);
-    setZoomTarget({ code });
+  function select(code) {
+    // Picking the same place again should undo any manual pan or zoom.
+    setSelection({ code });
+  }
+
+  function selectFromMap(code) {
+    setQuery("");
+    select(code);
   }
 
   function showOnMap(code) {
     setView("map");
-    selectAndFrame(code);
+    select(code);
   }
 
   return (
     <div className="space-y-6">
-      {isIllustrative(data) ? <IllustrativeBanner label={data.scenario?.label} /> : null}
-      {notice}
+      {isIllustrative(data) ? <IllustrativeBanner label={scenario?.label} /> : null}
 
       <div className="section-card">
         <SectionHeading
-          title="Results by constituency"
+          title={landOnly ? "Local preview of land values" : "Results by constituency"}
           description={`${measure.description}, for each of the ${map.features.length} Westminster constituencies in force from July 2024.`}
         />
 
         <div className="mb-5 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex flex-wrap gap-2" role="group" aria-label="Measure shown">
-            {MAP_MEASURES.map((option) => (
+            {measures.map((option) => (
               <button
                 key={option.id}
                 type="button"
@@ -174,10 +180,10 @@ export default function ConstituencyView({
               ))}
             </div>
             <ConstituencySearch
-              items={searchItems}
+              items={rows}
               query={query}
               onQueryChange={setQuery}
-              onSelect={(code) => (view === "map" ? selectAndFrame(code) : setSelectedCode(code))}
+              onSelect={select}
             />
           </div>
         </div>
@@ -191,9 +197,8 @@ export default function ConstituencyView({
                 rowsByCode={rowsByCode}
                 measure={measure}
                 scale={scale}
-                selectedCode={selectedCode}
-                zoomTarget={zoomTarget}
-                onSelect={setSelectedCode}
+                selection={selection}
+                onSelect={selectFromMap}
               />
             </div>
             <div className="space-y-6">
@@ -205,18 +210,24 @@ export default function ConstituencyView({
               />
               <div aria-live="polite">
                 <SelectedDetails
+                  columns={columns}
                   row={selectedRow}
                   name={selectedFeature?.name ?? selectedRow?.name}
-                  onClear={() => setSelectedCode(null)}
+                  onClear={() => selectFromMap(null)}
                 />
               </div>
             </div>
           </div>
         ) : (
-          <ConstituencyTable rows={tableRows} selectedCode={selectedCode} onShowOnMap={showOnMap} />
+          <ConstituencyTable
+            rows={tableRows}
+            columns={columns}
+            selectedCode={selectedCode}
+            onShowOnMap={showOnMap}
+          />
         )}
 
-        <ProvenanceDetails data={data} />
+        <ProvenanceDetails provenance={data.provenance} scenario={scenario} />
 
         <footer className="mt-4 border-t border-slate-200 pt-4 text-xs leading-5 text-slate-500">
           <p>{BOUNDARY_DESCRIPTION}</p>

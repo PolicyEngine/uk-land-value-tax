@@ -358,7 +358,8 @@
 
   .map-tooltip {
     width: max-content;
-    max-width: 220px;
+    max-width: min(220px, 100%);
+    overflow-wrap: anywhere;
     border: 1px solid var(--pe-color-border-light);
     border-radius: 10px;
     background: var(--pe-color-bg-primary);

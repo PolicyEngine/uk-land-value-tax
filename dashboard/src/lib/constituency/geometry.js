@@ -138,6 +138,27 @@ export function svgPointToPixels([x, y], viewBox, width, height) {
   return [offsetX + (x - vx) * scale, offsetY + (y - vy) * scale];
 }
 
+// Prefer a side that leaves the anchor visible. In a narrow frame, put
+// the tooltip above or below it and keep the wrapped box inside the map.
+export function tooltipPosition([x, y], frame, tooltip) {
+  const gap = 12;
+  const maxLeft = frame.width - tooltip.width;
+  const maxTop = frame.height - tooltip.height;
+  let left = x + gap;
+  let top = y - tooltip.height / 2;
+  if (left > maxLeft) {
+    left = x - gap - tooltip.width;
+    if (left < 0) {
+      left = x - tooltip.width / 2;
+      top = y >= tooltip.height + gap ? y - tooltip.height - gap : y + gap;
+    }
+  }
+  return {
+    left: Math.max(0, Math.min(left, maxLeft)),
+    top: Math.max(0, Math.min(top, maxTop)),
+  };
+}
+
 // Height in pixels assumed for the map before the browser has measured it
 // (server rendering and the first paint).
 export const FALLBACK_MAP_HEIGHT_PX = 700;

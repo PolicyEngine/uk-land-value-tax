@@ -22,7 +22,7 @@ async function fetchJson(url) {
 function LocalPreviewPicker({ onLoad }) {
   const [message, setMessage] = useState(null);
   return (
-    <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-4 text-sm text-slate-600">
+    <div className="mb-6 rounded-2xl border border-dashed border-slate-300 bg-white p-4 text-sm text-slate-600">
       <label className="flex flex-wrap items-center gap-3">
         <span>Development only: open a local preview file</span>
         <input
@@ -46,7 +46,7 @@ function LocalPreviewPicker({ onLoad }) {
           }}
         />
       </label>
-      {message ? <p className="mt-2 text-xs text-slate-500">{message}</p> : null}
+      {message ? <p role="status" className="mt-2 text-xs text-slate-500">{message}</p> : null}
     </div>
   );
 }
@@ -100,11 +100,13 @@ export default function ConstituencyTab() {
     ) : null;
 
   return (
-    <ConstituencyView
-      key={localData ? `local-${localLoads}` : "published"}
-      data={localData ?? state.data}
-      geojson={state.geojson}
-      notice={picker}
-    />
+    <>
+      {picker}
+      <ConstituencyView
+        key={localData ? `local-${localLoads}` : "published"}
+        data={localData ?? state.data}
+        geojson={state.geojson}
+      />
+    </>
   );
 }

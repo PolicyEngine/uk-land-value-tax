@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { TABLE_COLUMNS, WITHHELD_MESSAGE } from "../../lib/constituency/measures";
 import { nextSortState, sortRows } from "../../lib/constituency/sortRows";
 
-const COLUMNS = [{ id: "name", label: "Constituency" }, ...TABLE_COLUMNS];
+const NAME_COLUMN = { id: "name", label: "Constituency" };
 
 function SortButton({ column, sort, onSort }) {
   const active = sort.key === column.id;
@@ -35,7 +35,7 @@ function cellContent(row, column) {
   return column.format(value);
 }
 
-export default function ConstituencyTable({ rows, selectedCode, onShowOnMap }) {
+export default function ConstituencyTable({ rows, columns = TABLE_COLUMNS, selectedCode, onShowOnMap }) {
   const [sort, setSort] = useState({ key: "name", direction: "asc" });
   const sorted = useMemo(() => sortRows(rows, sort.key, sort.direction), [rows, sort]);
 
@@ -47,7 +47,7 @@ export default function ConstituencyTable({ rows, selectedCode, onShowOnMap }) {
         </caption>
         <thead>
           <tr>
-            {COLUMNS.map((column) => (
+            {[NAME_COLUMN, ...columns].map((column) => (
               <th
                 key={column.id}
                 scope="col"
@@ -83,7 +83,7 @@ export default function ConstituencyTable({ rows, selectedCode, onShowOnMap }) {
                   </span>
                 ) : null}
               </th>
-              {TABLE_COLUMNS.map((column) => (
+              {columns.map((column) => (
                 <td
                   key={column.id}
                   className={`text-right tabular-nums ${row.withheld ? "text-slate-400" : ""}`}
