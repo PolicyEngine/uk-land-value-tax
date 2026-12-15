@@ -14,6 +14,8 @@ can always be traced back to exact inputs:
     optional.
 ``engine``
     The ``policyengine`` and ``policyengine_uk`` versions the run must use.
+    From 2.147.0, policyengine-uk reports the household's annual liability
+    in ``expected_sdlt`` and counts corporate SDLT separately.
 ``land_dataset_commit``
     The Microcosm commit that built the land data.
 ``dataset_year``
@@ -42,8 +44,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Mapping
 
+from packaging.version import InvalidVersion, Version
+
 DATASET_ROLE = "dataset"
 CONSTITUENCY_NAMES_ROLE = "constituency_names"
+MIN_POLICYENGINE_UK_VERSION = Version("2.147.0")
 ENGINE_DISTRIBUTIONS = {
     "policyengine": "policyengine",
     "policyengine_uk": "policyengine-uk",
@@ -240,8 +245,8 @@ def verify(
     """Check every pinned file and engine version, or raise.
 
     Collects every problem before raising, so one run reports all of them:
-    a missing file, a hash mismatch, and an engine that is absent or
-    installed at a version other than the pin.
+    a missing file, a hash mismatch, an unsupported policyengine-uk pin,
+    and an engine that is absent or installed at a different version.
     """
     data_dir = Path(data_dir)
     problems: list[str] = []
@@ -257,6 +262,19 @@ def verify(
             problems.append(
                 f"hash mismatch: {data_file.name} has sha256 {actual}, "
                 f"the manifest pins {data_file.sha256}"
+            )
+
+    try:
+        uk_version = Version(manifest.policyengine_uk_version)
+    except InvalidVersion:
+        problems.append(
+            f"invalid policyengine-uk version: {manifest.policyengine_uk_version}"
+        )
+    else:
+        if uk_version < MIN_POLICYENGINE_UK_VERSION:
+            problems.append(
+                f"expected_sdlt requires policyengine-uk >= {MIN_POLICYENGINE_UK_VERSION} "
+                f"to exclude corporate SDLT (the manifest pins {uk_version})"
             )
 
     pins = {

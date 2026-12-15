@@ -123,14 +123,48 @@ def test_closed_form_matches_a_hand_computed_example():
     b = revenue_neutral_swap(arrays, SCENARIOS["B"])
     assert b.rate == pytest.approx(0.013)
     np.testing.assert_allclose(b.net_change, [1_000 - 1_300, 2_700 - 2_600])
-    assert b.scenario_block(2026) == {
+    with pytest.raises(ValueError, match="has not been checked"):
+        b.scenario_block(2026)
+    checked = b.with_modelled_revenue(arrays["weight"], [1300.0, 2600.0])
+    assert checked.scenario_block(2026) == {
         "id": "lvt_replaces_council_tax_and_sdlt",
         "label": "Land value tax replaces council tax and stamp duty land tax",
         "lvt_rate": pytest.approx(0.013),
         "revenue_neutral": True,
+        "revenue_relative_gap": 0.0,
+        "revenue_relative_tolerance": 1e-6,
         "replaces": ["council_tax", "stamp_duty_land_tax"],
         "year": 2026,
     }
+
+
+def test_modelled_revenue_requires_exact_zero_for_a_zero_target():
+    arrays = {"weight": [1.0], "council_tax": [0.0], "land_value": [10.0]}
+    result = revenue_neutral_swap(arrays, SCENARIOS["A"])
+    assert result.with_modelled_revenue([1.0], [0.0]).revenue_relative_gap == 0
+    with pytest.raises(ValueError, match="does not match"):
+        result.with_modelled_revenue([1.0], [1e-12])
+
+
+def test_separate_corporate_sdlt_only_enters_scenario_b():
+    arrays = {
+        "weight": [2.0], "land_value": [10.0], "council_tax": [1.0],
+        "sdlt_annualised": [0.0], "corporate_sdlt": [3.0],
+    }
+    assert revenue_neutral_swap(arrays, SCENARIOS["A"]).revenue_replaced == 2.0
+    assert revenue_neutral_swap(arrays, SCENARIOS["B"]).revenue_replaced == 8.0
+
+
+def test_modelled_revenue_allows_float32_rounding_and_rejects_larger_gaps():
+    arrays = {"weight": [3.0], "council_tax": [0.1], "land_value": [10.0]}
+    result = revenue_neutral_swap(arrays, SCENARIOS["A"])
+    rounded = np.array([0.1], dtype=np.float32)
+    checked = result.with_modelled_revenue(arrays["weight"], rounded)
+    expected = abs(3 * float(rounded[0]) - result.revenue_replaced) / result.revenue_replaced
+    assert 0 < checked.revenue_relative_gap == pytest.approx(expected)
+    for receipts in [0.0999998, 0.1000002, np.nan, np.inf]:
+        with pytest.raises(ValueError):
+            result.with_modelled_revenue(arrays["weight"], [receipts])
 
 
 def test_household_change_is_replaced_tax_minus_rate_times_land():

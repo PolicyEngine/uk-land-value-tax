@@ -155,6 +155,39 @@ _SUMMED = {
 }
 
 
+def normalise_ids(values, column: str) -> np.ndarray:
+    """Validate identifiers before string conversion or clone arithmetic.
+
+    Source keys can be text, including pooled survey year prefixes. Household
+    ids and clone indices must be non-negative integers. Keep Python integers
+    for clone arithmetic so multiplication cannot wrap at an int64 boundary.
+    """
+    values = np.asarray(values, dtype=object)
+    if values.ndim != 1:
+        raise ValueError(f"'{column}' must be one-dimensional")
+    integer = column in ("household_id", "clone_index")
+    labels = []
+    for value in values:
+        if isinstance(value, bytes):
+            value = value.decode()
+        if pd.isna(value):
+            raise ValueError(f"'{column}' column has missing values")
+        if isinstance(value, (float, np.floating)):
+            if not np.isfinite(value) or not value.is_integer():
+                raise ValueError(f"'{column}' must contain finite integers")
+            value = int(value)
+        label = str(value).strip()
+        if not label:
+            raise ValueError(f"'{column}' column has blank values")
+        if integer:
+            if not label.isdecimal():
+                raise ValueError(f"'{column}' must contain non-negative finite integers")
+            labels.append(int(label))
+        else:
+            labels.append(label)
+    return np.array(labels, dtype=object)
+
+
 def validate_table_arrays(arrays: Mapping[str, Iterable]) -> dict[str, np.ndarray]:
     """Check the household arrays and return them as numpy arrays.
 
@@ -175,42 +208,34 @@ def validate_table_arrays(arrays: Mapping[str, Iterable]) -> dict[str, np.ndarra
             raise ValueError(f"'{name}' must be finite")
         out[name] = values
     for name in LABEL_ARRAYS:
-        values = np.asarray(arrays[name], dtype=object)
-        if values.ndim != 1:
-            raise ValueError(f"'{name}' must be one-dimensional")
-        out[name] = np.array([str(value) for value in values], dtype=object)
+        out[name] = normalise_ids(arrays[name], name)
+    for name in ("household_id", "clone_index"):
+        if name in arrays:
+            out[name] = normalise_ids(arrays[name], name)
     lengths = {name: len(values) for name, values in out.items()}
     if len(set(lengths.values())) != 1:
         raise ValueError(f"household arrays must have equal lengths, got {lengths}")
     if np.any(out["weight"] < 0):
         raise ValueError("weights must be non-negative")
-    if np.any(out["source_household_id"] == ""):
-        raise ValueError("every household needs a source survey household id")
 
-    bad_codes = sorted(
-        {code for code in out["constituency"] if not CONSTITUENCY_CODE_PATTERN.match(code)}
-    )
+    bad_codes = sum(not CONSTITUENCY_CODE_PATTERN.match(code) for code in out["constituency"])
     if bad_codes:
-        raise ValueError(f"malformed constituency codes: {bad_codes[:5]}")
-    unknown_regions = sorted(set(out["region"]) - set(REGION_NAMES))
+        raise ValueError(f"malformed constituency codes in {bad_codes} rows")
+    unknown_regions = sum(code not in REGION_NAMES for code in out["region"])
     if unknown_regions:
-        raise ValueError(
-            f"unknown region codes: {unknown_regions[:5]}; use ONS region codes "
-            "(MODEL_REGION_CODES maps policyengine-uk region names)"
-        )
+        raise ValueError(f"unknown region codes in {unknown_regions} rows")
     pairs = pd.DataFrame(
         {"constituency": out["constituency"], "region": out["region"]}
     ).drop_duplicates()
     split = pairs.groupby("constituency")["region"].nunique()
-    split = sorted(split[split > 1].index)
-    if split:
-        raise ValueError(f"constituencies assigned to more than one region: {split[:5]}")
-    mismatched = sorted(
-        pairs.loc[pairs["constituency"].str[0] != pairs["region"].str[0], "constituency"]
-    )
-    if mismatched:
+    if (split > 1).any():
+        count = np.isin(out["constituency"], split[split > 1].index).sum()
+        raise ValueError(f"constituencies assigned to more than one region in {count} rows")
+    mismatched = pairs["constituency"].str[0] != pairs["region"].str[0]
+    if mismatched.any():
+        count = np.isin(out["constituency"], pairs.loc[mismatched, "constituency"]).sum()
         raise ValueError(
-            f"constituencies whose nation differs from their region's: {mismatched[:5]}"
+            f"constituency nation differs from region in {count} row{'s' if count != 1 else ''}"
         )
     return out
 
@@ -303,9 +328,9 @@ def _table_codes(
     if constituency_names is None:
         constituencies = [(code, code) for code in sorted(present)]
     else:
-        unknown = sorted(present - set(constituency_names))
+        unknown = present - set(constituency_names)
         if unknown:
-            raise ValueError(f"constituencies missing from the names lookup: {unknown[:5]}")
+            raise ValueError(f"{len(unknown)} constituencies missing from the names lookup")
         constituencies = [(str(code), str(name)) for code, name in constituency_names.items()]
     # Every region and nation a listed constituency sits in gets a row, so
     # every parent a cell names is itself a cell.
@@ -338,13 +363,11 @@ def _build(arrays, constituency_names):
         frame[[CONSTITUENCY, REGION]].drop_duplicates().set_index(CONSTITUENCY)[REGION].to_dict()
     )
     if constituency_names is not None:
-        malformed = sorted(
-            str(code)
-            for code in constituency_names
-            if not CONSTITUENCY_CODE_PATTERN.match(str(code))
+        malformed = sum(
+            not CONSTITUENCY_CODE_PATTERN.match(str(code)) for code in constituency_names
         )
         if malformed:
-            raise ValueError(f"malformed constituency codes in the names lookup: {malformed[:5]}")
+            raise ValueError(f"{malformed} malformed constituency codes in the names lookup")
         for code in constituency_names:
             region = region_of_constituency_code(str(code))
             if region is not None:

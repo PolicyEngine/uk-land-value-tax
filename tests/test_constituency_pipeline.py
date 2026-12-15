@@ -9,8 +9,9 @@ import json
 from pathlib import Path
 
 import jsonschema
+import numpy as np
 import pytest
-from synthetic_engine import SYNTHETIC_CLONE_ID_MULTIPLIER, SyntheticEngine
+from synthetic_engine import SYNTHETIC_CLONE_ID_MULTIPLIER, SyntheticEngine, SyntheticRun
 
 from uk_land_value_tax import cli, constituency_pipeline, release
 
@@ -90,10 +91,8 @@ def test_cli_writes_the_internal_table_and_cells(
     assert code == 0
     assert "internal" in capsys.readouterr().out
     written = sorted(path.name for path in output_dir.iterdir())
-    assert written == [
-        "synthetic-release-1_lvt_replaces_council_tax_and_sdlt_2026.cells.json",
-        "synthetic-release-1_lvt_replaces_council_tax_and_sdlt_2026.table.json",
-    ]
+    stem = "synthetic-release-1_lvt_replaces_council_tax_and_sdlt_2026_household_land_value"
+    assert written == [f"{stem}.cells.json", f"{stem}.table.json"]
     table = json.loads((output_dir / written[1]).read_text())
     cells = json.loads((output_dir / written[0]).read_text())
 
@@ -115,6 +114,82 @@ def test_cli_writes_the_internal_table_and_cells(
         table["provenance"], schema["properties"]["provenance"]
     )
     jsonschema.validate(table["scenario"], schema["properties"]["scenario"])
+
+
+@pytest.mark.parametrize(
+    "before, after, year",
+    [
+        ([], [], 2026),
+        (["--year", "2028"], [], 2028),
+        ([], ["--year", "2028"], 2028),
+    ],
+)
+def test_cli_uses_the_same_year_for_both_runs_and_files(
+    internal_root, mocked_engine, pinned_engine_versions, before, after, year
+):
+    manifest, data = write_synthetic_release(internal_root)
+    output = internal_root / ".internal" / "constituency"
+    assert cli.main(before + cli_args(manifest, data, output) + after) == 0
+
+    assert [call["year"] for call in mocked_engine.calls] == [year, year]
+    for kind in ("table", "cells"):
+        (path,) = output.glob(f"*_{year}_household_land_value.{kind}.json")
+        assert json.loads(path.read_text())["scenario"]["year"] == year
+
+
+def test_cli_preserves_both_land_bases_in_the_same_directory(
+    internal_root, mocked_engine, pinned_engine_versions
+):
+    manifest, data = write_synthetic_release(internal_root)
+    output = internal_root / ".internal" / "constituency"
+    bases = {
+        "household_land_value": ("residential and non-residential", "separately owned land"),
+        "land_value": ("companies",),
+    }
+    for variable in bases:
+        assert cli.main(cli_args(manifest, data, output, "--land-variable", variable)) == 0
+
+    for variable, terms in bases.items():
+        for kind in ("table", "cells"):
+            (path,) = output.glob(f"*_2026_{variable}.{kind}.json")
+            header = json.loads(path.read_text())
+            assert header["land_variable"] == variable
+            for term in terms:
+                assert term in header["land_base_description"]
+
+
+def test_cli_records_the_measured_float32_gap_in_both_files(
+    internal_root, mocked_engine, pinned_engine_versions, monkeypatch
+):
+    manifest, data = write_synthetic_release(internal_root)
+    output = internal_root / ".internal"
+    original = SyntheticRun._lvt
+    monkeypatch.setattr(SyntheticRun, "_lvt", lambda run: original(run).astype(np.float32))
+    assert cli.main(cli_args(manifest, data, output)) == 0
+    households = mocked_engine.households
+    weights = households["household_weight"]
+    target = weights @ (
+        households["council_tax_less_benefit"] + households["high_value_council_tax_surcharge"]
+    )
+    for kind in ("table", "cells"):
+        (path,) = output.glob(f"*.{kind}.json")
+        scenario = json.loads(path.read_text())["scenario"]
+        lvt = (households["household_land_value"] * scenario["lvt_rate"]).astype(np.float32)
+        expected = abs(weights @ lvt - target) / target
+        assert 0 < expected < scenario["revenue_relative_tolerance"]
+        assert scenario["revenue_relative_gap"] == pytest.approx(expected)
+        assert scenario["revenue_neutral"] is True
+
+
+def test_cli_writes_nothing_if_the_engine_ignores_the_lvt_rate(
+    internal_root, mocked_engine, pinned_engine_versions, monkeypatch, capsys
+):
+    manifest, data = write_synthetic_release(internal_root)
+    output = internal_root / ".internal"
+    monkeypatch.setattr(SyntheticRun, "_lvt", lambda run: np.zeros(len(run.households)))
+    assert cli.main(cli_args(manifest, data, output)) == 2
+    assert "does not match replaced revenue" in capsys.readouterr().err
+    assert not output.exists()
 
 
 def test_cli_refuses_to_write_outside_an_internal_folder(

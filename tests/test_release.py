@@ -101,6 +101,35 @@ def test_verify_refuses_a_different_engine_version(tmp_path):
     ]
 
 
+@pytest.mark.parametrize("version", ["2.32.4", "2.75.2", "2.146.6", "2.147.0rc1"])
+def test_verify_refuses_matching_versions_that_predate_sdlt_fix(tmp_path, version):
+    _, data_dir, raw = write_synthetic_release(tmp_path)
+    raw["engine"]["policyengine_uk"] = version
+    installed = {**PINNED, "policyengine-uk": version}
+
+    with pytest.raises(ReleaseVerificationError, match=r"expected_sdlt.*2\.147\.0"):
+        verify(parse_manifest(raw), data_dir, version_lookup=installed.get)
+
+
+def test_verify_refuses_invalid_policyengine_uk_pin_even_if_installed(tmp_path):
+    _, data_dir, raw = write_synthetic_release(tmp_path)
+    raw["engine"]["policyengine_uk"] = "unknown"
+    installed = {**PINNED, "policyengine-uk": "unknown"}
+
+    with pytest.raises(ReleaseVerificationError, match="invalid policyengine-uk version"):
+        verify(parse_manifest(raw), data_dir, version_lookup=installed.get)
+
+
+def test_verify_accepts_first_release_with_household_sdlt_only(tmp_path):
+    _, data_dir, raw = write_synthetic_release(tmp_path)
+    raw["engine"]["policyengine_uk"] = "2.147.0"
+    installed = {**PINNED, "policyengine-uk": "2.147.0"}
+
+    verified = verify(parse_manifest(raw), data_dir, version_lookup=installed.get)
+
+    assert verified.manifest.policyengine_uk_version == "2.147.0"
+
+
 def test_verify_refuses_an_absent_engine(tmp_path):
     manifest_path, data_dir, _ = write_synthetic_release(tmp_path)
 

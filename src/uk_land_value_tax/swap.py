@@ -9,8 +9,10 @@ that raises the same revenue:
   land and buildings transaction tax stay in place.
 
 The revenue-neutral rate is ``rate = revenue replaced / land base``, both
-weighted sums over households. Council tax is counted net of council tax
-reduction, because that is what households pay.
+weighted sums over households. The default base includes all land the
+household owns directly, including the land share of residential and
+non-residential property and separately owned land. Council tax is counted
+net of council tax reduction.
 
 The household change follows uk-lvt-paper's closed form
 (``uk_lvt/pipeline_direct.py``): the land value tax is linear in the rate,
@@ -24,7 +26,7 @@ Everything here is plain numpy, so it is tested on synthetic arrays.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Mapping
 
 import numpy as np
@@ -56,6 +58,18 @@ LVT_RATE_PARAMETERS = {
     "land_value": "gov.contrib.ubi_center.land_value_tax.rate",
 }
 DEFAULT_LAND_VARIABLE = "household_land_value"
+_DIRECT_LAND = (
+    "All land the household owns directly, including the land share of its "
+    "residential and non-residential property plus separately owned land"
+)
+LAND_BASE_DESCRIPTIONS = {
+    "household_land_value": _DIRECT_LAND + ".",
+    "land_value": _DIRECT_LAND + ", plus land held through companies.",
+}
+
+# Allow about eight float32 epsilons for engine rate and liability rounding.
+# We accumulate weighted totals in float64 and require exact zero at zero.
+REVENUE_RELATIVE_TOLERANCE = 1e-6
 
 
 @dataclass(frozen=True)
@@ -104,11 +118,17 @@ def _as_float_array(name: str, values) -> np.ndarray:
 def replaced_revenue(
     arrays: Mapping[str, np.ndarray], scenario: SwapScenario
 ) -> np.ndarray:
-    """Per-household revenue from the taxes the scenario replaces, £ a year."""
+    """Per-household revenue from the taxes the scenario replaces.
+
+    The UK reform also abolishes separately accounted corporate SDLT.
+    Include its incidence once where modelled, outside ``sdlt_annualised``.
+    """
     parts = [
         _as_float_array(REPLACED_TAX_ARRAYS[tax], arrays[REPLACED_TAX_ARRAYS[tax]])
         for tax in scenario.replaces
     ]
+    if STAMP_DUTY_LAND_TAX in scenario.replaces and "corporate_sdlt" in arrays:
+        parts.append(_as_float_array("corporate_sdlt", arrays["corporate_sdlt"]))
     lengths = {len(part) for part in parts}
     if len(lengths) != 1:
         raise ValueError("replaced tax arrays must have equal lengths")
@@ -173,14 +193,35 @@ class SwapResult:
     land_base: float
     land_value_tax: np.ndarray
     net_change: np.ndarray
+    revenue_relative_gap: float | None = None
+
+    def with_modelled_revenue(self, weights, modelled_lvt) -> SwapResult:
+        """Check the engine's weighted receipts against the baseline target."""
+        weights = _as_float_array("weight", weights)
+        modelled_lvt = _as_float_array("land_value_tax", modelled_lvt)
+        if weights.shape != modelled_lvt.shape:
+            raise ValueError("weights and modelled land value tax must have equal lengths")
+        raised = float(np.dot(weights, modelled_lvt))
+        target = self.revenue_replaced
+        if target == 0:
+            gap = 0.0 if raised == 0 else float("inf")
+        else:
+            gap = abs(raised - target) / target
+        if not np.isfinite(gap) or gap > REVENUE_RELATIVE_TOLERANCE:
+            raise ValueError("modelled land value tax does not match replaced revenue")
+        return replace(self, revenue_relative_gap=gap)
 
     def scenario_block(self, year: int) -> dict:
-        """The scenario object of the published schema."""
+        """Include the schema's boolean only after checking the reform run."""
+        if self.revenue_relative_gap is None:
+            raise ValueError("modelled land value tax has not been checked")
         return {
             "id": self.scenario.id,
             "label": self.scenario.label,
             "lvt_rate": self.rate,
-            "revenue_neutral": True,
+            "revenue_relative_gap": self.revenue_relative_gap,
+            "revenue_relative_tolerance": REVENUE_RELATIVE_TOLERANCE,
+            "revenue_neutral": self.revenue_relative_gap <= REVENUE_RELATIVE_TOLERANCE,
             "replaces": list(self.scenario.replaces),
             "year": int(year),
         }

@@ -90,12 +90,15 @@ uv run uk-land-value-tax-build constituencies \
   --scenario A
 ```
 
-It runs four steps:
+`--year` works before or after `constituencies` and defaults to 2026. The command verifies the manifest's file hashes and exact installed engine versions before running the baseline and reform. It rejects a mismatch between the engine's `region` and the assigned area's `region_code_oa`, after mapping the area codes for Wales, Scotland and Northern Ireland to their nation codes.
 
-1. `release.py` checks the pinned manifest: each data file's sha256 and the installed `policyengine` and `policyengine-uk` versions. It refuses to go on if anything differs.
-2. `simulate.py` runs the baseline, solves the revenue-neutral land value tax rate (`swap.py`; scenario A replaces council tax, scenario B replaces council tax and stamp duty land tax), runs the reform and compares each household's change with the closed form.
-3. `constituency.py` builds the tables, counting each survey household once however many local-area clones it has, and the disclosure cells.
-4. The command writes the internal table and cells to `.internal/constituency/` at the repository root, which git ignores. It refuses any folder that is not a `.internal/` folder beside a `.gitignore` listing it. It writes no published file; a separate disclosure pass produces those.
+The default base, `household_land_value`, covers all land the household owns directly. It includes the land share of its residential and non-residential property plus separately owned land. Use `--land-variable land_value` to include land held through companies as well. The rate calculation and the reform use the same base.
+
+Scenario A replaces council tax net of reduction, including the high value council tax surcharge from 2028. Scenario B also replaces stamp duty land tax (SDLT). The manifest must pin `policyengine-uk` **2.147.0 or later**. The dataset draws an annual purchaser indicator, so `expected_sdlt` must equal `stamp_duty_land_tax` with no further scaling. The shared `sdlt_annualised` array holds this household liability. The abolition switch also removes `corporate_sdlt`, so scenario B counts that separate component once in the revenue target and household change. Welsh land transaction tax and Scottish land and buildings transaction tax remain in place.
+
+Before writing files, the pipeline checks that the reform removes the replaced taxes. It compares weighted modelled LVT with the baseline revenue replaced. The absolute difference divided by the revenue replaced must be at most `1e-6` to allow for float32 rounding in the engine. A zero target requires zero receipts. Both files record the measured `scenario.revenue_relative_gap` and tolerance. The pipeline reports the gap between modelled and closed-form household income changes separately.
+
+The command writes internal tables and disclosure cells under `.internal/constituency/`. Both filenames include the release, scenario, year and land variable. The directory must sit inside a `.internal/` folder beside a `.gitignore` listing it. Clones count once per source survey household in each cell. A separate disclosure pass produces the published files.
 
 ## Deployment
 

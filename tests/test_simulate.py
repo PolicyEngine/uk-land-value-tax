@@ -1,20 +1,28 @@
 """simulate.py against a mocked engine on illustrative synthetic households."""
 
 import importlib.util
+import sys
+from types import ModuleType, SimpleNamespace
 
 import numpy as np
 import pytest
 from synthetic_engine import (
     SYNTHETIC_CLONE_ID_MULTIPLIER,
     SyntheticEngine,
+    SyntheticRun,
     expected_rate,
     synthetic_microcosm_households,
 )
 
 from uk_land_value_tax.constituency import build_tables_and_cells
 from uk_land_value_tax.release import DataFile, ReleaseManifest, VerifiedRelease
-from uk_land_value_tax.simulate import PolicyEngineUKEngine, simulate, source_household_ids
-from uk_land_value_tax.swap import SCENARIOS
+from uk_land_value_tax.simulate import (
+    PolicyEngineUKEngine,
+    _PolicyEngineUKRun,
+    simulate,
+    source_household_ids,
+)
+from uk_land_value_tax.swap import SCENARIOS, revenue_neutral_swap
 
 HOUSEHOLD_ARRAY_FIELDS = {
     "weight",
@@ -310,16 +318,12 @@ def test_a_missing_source_year_is_refused():
         source_household_ids(run, None)
 
 
-def test_the_area_region_column_wins_over_the_model_region(tmp_path):
+def test_area_regions_match_the_model_after_mapping_pseudo_codes(tmp_path):
     households, persons = synthetic_microcosm_households()
-    # Place every clone by its area's region, with Microcosm's pseudo code for
-    # Wales; the model's region column would say the same here, so change one
-    # English clone's survey region to show the area column wins.
     households["region_code_oa"] = [
         "E12000007" if code.startswith("E") else "W99999999"
         for code in households["constituency_code_oa"]
     ]
-    households.loc[households["constituency_code_oa"].str.startswith("E"), "region"] = "SOUTH_EAST"
     result = simulate(
         synthetic_release(tmp_path),
         SCENARIOS["A"],
@@ -331,13 +335,186 @@ def test_the_area_region_column_wins_over_the_model_region(tmp_path):
     ]
 
 
+@pytest.mark.parametrize("region", ["WALES", "SOUTH_EAST"])
+def test_mismatched_area_and_model_regions_report_only_columns_and_count(tmp_path, region):
+    households, persons = synthetic_microcosm_households()
+    english = households["constituency_code_oa"].str.startswith("E")
+    households["region_code_oa"] = np.where(english, "E12000007", "W99999999")
+    households.loc[english, "region"] = region
+    engine = SyntheticEngine(households, persons)
+    with pytest.raises(ValueError) as error:
+        simulate(synthetic_release(tmp_path), SCENARIOS["B"], year=2026, engine=engine)
+    assert str(error.value) == "'region' and 'region_code_oa' disagree in 4 rows"
+    assert len(engine.calls) == 1
+    assert (households.loc[english, "region"] == region).all()
+
+
+def test_reform_cannot_use_a_different_region(tmp_path):
+    households, persons = synthetic_microcosm_households()
+    reform = households.copy()
+    reform.loc[0:1, "region"] = "WALES"
+    engine = SyntheticEngine(households, persons, reform_households=reform)
+    with pytest.raises(ValueError) as error:
+        simulate(synthetic_release(tmp_path), SCENARIOS["A"], year=2026, engine=engine)
+    assert str(error.value) == "baseline and reform 'region' disagree in 2 rows"
+
+
 def test_an_unknown_area_region_code_is_refused(tmp_path):
     households, persons = synthetic_microcosm_households()
     households["region_code_oa"] = "X99999999"
-    with pytest.raises(ValueError, match="unknown 'region_code_oa' codes"):
+    with pytest.raises(ValueError, match="unknown 'region_code_oa' codes") as error:
         simulate(
             synthetic_release(tmp_path),
             SCENARIOS["A"],
             year=2026,
             engine=SyntheticEngine(households, persons),
         )
+    assert "X99999999" not in str(error.value)
+
+
+@pytest.mark.parametrize("column", ["household_id", "clone_index"])
+@pytest.mark.parametrize("invalid", [1.5, np.inf, np.nan, -1])
+def test_simulate_rejects_invalid_lineage_before_conversion(tmp_path, column, invalid):
+    households, persons = synthetic_microcosm_households()
+    households[column] = households[column].astype(float)
+    households.loc[1, column] = invalid
+    with pytest.raises(ValueError, match=column):
+        simulate(
+            synthetic_release(tmp_path),
+            SCENARIOS["A"],
+            year=2026,
+            engine=SyntheticEngine(households, persons),
+        )
+
+
+def test_explicit_source_ids_do_not_bypass_lineage_checks():
+    run = _Columns({"source_household_id": [" a "], "clone_index": [1.5]})
+    with pytest.raises(ValueError, match="clone_index"):
+        source_household_ids(run, None)
+    run.columns["clone_index"] = [1.0]
+    assert list(source_household_ids(run, None)) == ["a"]
+
+
+def test_model_only_household_ids_are_checked_even_with_source_keys(tmp_path, monkeypatch):
+    households, persons = synthetic_microcosm_households()
+    households["source_household_key"] = "2023:7"
+    households["household_id"] = households["household_id"].astype(float)
+    households.loc[1, "household_id"] = 1.5
+    monkeypatch.setattr(
+        "synthetic_engine.DATASET_COLUMNS", ("constituency_code_oa", "source_household_key")
+    )
+    with pytest.raises(ValueError, match="household_id.*finite integers"):
+        simulate(
+            synthetic_release(tmp_path),
+            SCENARIOS["A"],
+            year=2026,
+            engine=SyntheticEngine(households, persons),
+        )
+
+
+def test_large_clone_numbers_cannot_wrap_to_valid_sources():
+    run = _Columns({"household_id": [1], "clone_index": [2**62]})
+    with pytest.raises(ValueError, match="do not match"):
+        source_household_ids(run, 4)
+
+
+def test_non_residential_only_owner_is_in_both_the_rate_and_the_reform(tmp_path):
+    households, persons = synthetic_microcosm_households()
+    households["residential_property_value"] = 0.0
+    households["non_residential_property_value"] = 0.0
+    households.loc[0, "non_residential_property_value"] = 4000.0
+    households["owned_land"] = 0.0
+    households.loc[1, "owned_land"] = 500.0
+    households["household_land_value"] = 0.5 * (
+        households["residential_property_value"] + households["non_residential_property_value"]
+    ) + households["owned_land"]
+    households["land_value"] = (
+        households["household_land_value"] + households["corporate_land_value"]
+    )
+    result = simulate(
+        synthetic_release(tmp_path),
+        SCENARIOS["A"],
+        year=2026,
+        engine=SyntheticEngine(households, persons),
+    )
+    expected_base = 10 * 2000 + 10 * 500
+    assert result.swap.land_base == expected_base
+    rate = result.swap.revenue_replaced / expected_base
+    assert result.swap.rate == pytest.approx(rate)
+    np.testing.assert_allclose(
+        result.arrays["land_value_tax"], [2000 * rate, 500 * rate, 0, 0, 0, 0]
+    )
+
+
+def test_household_sdlt_is_unscaled_and_corporate_sdlt_is_counted_once(tmp_path):
+    households, persons = synthetic_microcosm_households()
+    households["stamp_duty_land_tax"] = [0.0, 80.0, 0.0, 0.0, 0.0, 0.0]
+    households["corporate_sdlt"] = [5.0, 3.0, 0.0, 0.0, 0.0, 0.0]
+    engine = SyntheticEngine(households, persons)
+    a, b = [
+        simulate(synthetic_release(tmp_path), SCENARIOS[key], year=2026, engine=engine)
+        for key in ("A", "B")
+    ]
+    np.testing.assert_array_equal(b.arrays["sdlt_annualised"], [0, 80, 0, 0, 0, 0])
+    assert b.swap.revenue_replaced - a.swap.revenue_replaced == 10 * (80 + 5 + 3)
+    assert revenue_neutral_swap(b.arrays, SCENARIOS["B"]).rate == b.swap.rate
+    assert b.closed_form_check["max_abs_gap_gbp"] < 1e-6
+
+
+def test_simulate_refuses_an_engine_that_includes_corporate_sdlt(tmp_path, monkeypatch):
+    calculate = SyntheticRun.calculate
+
+    def legacy_sdlt(self, variable, map_to="household"):
+        values = calculate(self, variable, map_to)
+        if variable == "expected_sdlt":
+            return values + self.calculate("corporate_sdlt")
+        return values
+
+    monkeypatch.setattr(SyntheticRun, "calculate", legacy_sdlt)
+    engine = SyntheticEngine()
+    engine.households["corporate_sdlt"] = 3.0
+    with pytest.raises(ValueError, match="expected_sdlt must equal"):
+        simulate(synthetic_release(tmp_path), SCENARIOS["B"], year=2026, engine=engine)
+    assert len(engine.calls) == 1
+
+
+@pytest.mark.parametrize(
+    "ignored, message",
+    [
+        ("gov.contrib.ubi_center.land_value_tax.household_rate", "does not match replaced revenue"),
+        ("gov.contrib.abolish_council_tax", "has not removed council tax"),
+        ("gov.hmrc.stamp_duty.abolish", "must zero 'expected_sdlt'"),
+    ],
+)
+def test_ignored_reform_parameters_prevent_output(tmp_path, ignored, message):
+    class IgnoringEngine(SyntheticEngine):
+        def run(self, *args, reform, **kwargs):
+            if reform:
+                reform = {key: value for key, value in reform.items() if key != ignored}
+            return super().run(*args, reform=reform, **kwargs)
+
+    with pytest.raises(ValueError, match=message):
+        simulate(synthetic_release(tmp_path), SCENARIOS["B"], year=2026, engine=IgnoringEngine())
+
+
+def test_uk_adapter_checks_terms_actually_included_in_household_totals(monkeypatch):
+    # Synthetic parameter state and programme list, without importing a real engine.
+    contrib = SimpleNamespace(abolish_council_tax=False)
+    parameters = SimpleNamespace(gov=SimpleNamespace(contrib=contrib))
+    system = SimpleNamespace(parameters=lambda year: parameters)
+    run = _PolicyEngineUKRun(SimpleNamespace(tax_benefit_system=system), 2028, None)
+    package = ModuleType("policyengine_uk")
+    package.__path__ = []
+    monkeypatch.setitem(sys.modules, "policyengine_uk", package)
+    assert not run.council_tax_abolished()
+    contrib.abolish_council_tax = True
+    assert run.council_tax_abolished()  # Before the programme registry.
+    terms = {"tax": ["high_value_council_tax_surcharge"], "benefit": ["council_tax_benefit"]}
+    programs = ModuleType("policyengine_uk.programs")
+    programs.budget_variables_in_effect = lambda kind, params: terms[kind]
+    monkeypatch.setitem(sys.modules, "policyengine_uk.programs", programs)
+    assert not run.council_tax_abolished()
+    terms["tax"].clear()
+    assert not run.council_tax_abolished()
+    terms["benefit"].clear()
+    assert run.council_tax_abolished()

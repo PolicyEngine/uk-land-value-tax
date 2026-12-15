@@ -24,7 +24,7 @@ from . import release as release_module
 from .constituency import build_tables_and_cells
 from .release import CONSTITUENCY_NAMES_ROLE, VerifiedRelease, load_manifest, verify
 from .simulate import Engine, PolicyEngineUKEngine, simulate
-from .swap import DEFAULT_LAND_VARIABLE, get_scenario
+from .swap import DEFAULT_LAND_VARIABLE, LAND_BASE_DESCRIPTIONS, get_scenario
 
 INTERNAL_DIR_NAME = ".internal"
 # .gitignore lines that ignore a .internal folder beside the .gitignore.
@@ -133,10 +133,11 @@ def run(
         "provenance": manifest.provenance(built_at),
         "scenario": result.swap.scenario_block(year),
         "land_variable": land_variable,
+        "land_base_description": LAND_BASE_DESCRIPTIONS[land_variable],
         "closed_form_check": result.closed_form_check,
     }
     output_dir.mkdir(parents=True, exist_ok=True)
-    stem = _stem(manifest.release, swap_scenario.id, year)
+    stem = _stem(manifest.release, swap_scenario.id, year, land_variable)
     table_path = output_dir / f"{stem}.table.json"
     cells_path = output_dir / f"{stem}.cells.json"
     table_path.write_text(json.dumps({**header, "rows": rows}, indent=2) + "\n")

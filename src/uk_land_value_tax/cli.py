@@ -62,9 +62,8 @@ def build_parser() -> argparse.ArgumentParser:
         default="A",
         help="A: replace council tax. B: replace council tax and stamp duty land tax.",
     )
-    constituencies.add_argument(
-        "--year", dest="constituency_year", type=int, default=DEFAULT_YEAR
-    )
+    # Preserve the year parsed before the subcommand when none follows it.
+    constituencies.add_argument("--year", type=int, default=argparse.SUPPRESS)
     constituencies.add_argument(
         "--land-variable",
         choices=sorted(LVT_RATE_PARAMETERS),
@@ -81,19 +80,19 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def run_constituencies(args: argparse.Namespace) -> int:
-    from .constituency_pipeline import OutputLocationError, run
-    from .release import ManifestError, ReleaseVerificationError
+    from .constituency_pipeline import run
+    from .release import ReleaseVerificationError
 
     try:
         paths = run(
             args.manifest,
             args.data_dir,
             scenario=args.scenario,
-            year=args.constituency_year,
+            year=args.year,
             output_dir=args.output_dir,
             land_variable=args.land_variable,
         )
-    except (ManifestError, ReleaseVerificationError, OutputLocationError) as error:
+    except (ValueError, ReleaseVerificationError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
     print(f"Internal table written to {paths['table']}")

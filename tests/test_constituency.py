@@ -404,7 +404,7 @@ def test_an_unlisted_constituency_is_refused():
         (lambda a: a["region"].__setitem__(4, "WALES"), "unknown region"),
         (lambda a: a["region"].__setitem__(1, "E12000001"), "more than one region"),
         (lambda a: a["region"].__setitem__(4, "E12000001"), "nation differs"),
-        (lambda a: a["source_household_id"].__setitem__(0, ""), "source survey household id"),
+        (lambda a: a["source_household_id"].__setitem__(0, ""), "source_household_id"),
     ],
 )
 def test_validation_refuses_malformed_arrays(mutate, message):
@@ -412,6 +412,39 @@ def test_validation_refuses_malformed_arrays(mutate, message):
     mutate(arrays)
     with pytest.raises(ValueError, match=message):
         validate_table_arrays(arrays)
+
+
+@pytest.mark.parametrize("missing", [None, np.nan, " ", b"\t"])
+def test_direct_aggregation_refuses_missing_survey_ids(missing):
+    arrays = small_population()
+    arrays["source_household_id"][0] = missing
+    with pytest.raises(ValueError, match="source_household_id"):
+        build_tables_and_cells(arrays)
+
+
+def test_direct_aggregation_reports_region_conflicts_without_codes():
+    arrays = small_population()
+    arrays["region"][4] = "E12000001"
+    with pytest.raises(ValueError) as error:
+        build_tables_and_cells(arrays)
+    assert str(error.value) == "constituency nation differs from region in 1 row"
+
+
+def test_padding_and_numeric_storage_cannot_inflate_disclosure_counts():
+    arrays = small_population()
+    arrays["source_household_id"] = ["7", " 7", b"7 ", 7, 7.0]
+    rows, cells = build_tables_and_cells(arrays)
+    assert all(row["distinct_survey_households"] == 1 for row in rows)
+    assert all(cell["members"] == {"7"} for cell in cells)
+
+
+@pytest.mark.parametrize("column", ["household_id", "clone_index"])
+@pytest.mark.parametrize("invalid", [1.5, np.inf, np.nan, -1, True])
+def test_direct_aggregation_checks_optional_lineage_columns(column, invalid):
+    arrays = small_population()
+    arrays[column] = [0, 1, 2, 3, invalid]
+    with pytest.raises(ValueError, match=column):
+        build_tables_and_cells(arrays)
 
 
 # Illustrative synthetic weights (hex floats, exact) for 35 households in one

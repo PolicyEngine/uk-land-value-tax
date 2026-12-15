@@ -55,7 +55,8 @@ def synthetic_microcosm_households() -> tuple[pd.DataFrame, pd.DataFrame]:
                     "household_net_income": net,
                     "council_tax_less_benefit": council_tax,
                     "high_value_council_tax_surcharge": surcharge,
-                    "expected_sdlt": sdlt,
+                    "stamp_duty_land_tax": sdlt,
+                    "corporate_sdlt": 0.0,
                     "household_land_value": land,
                     "corporate_land_value": 1_000.0,
                     "household_gross_income": gross,
@@ -97,18 +98,33 @@ class SyntheticRun:
             return self.persons[variable].to_numpy()
         if variable == "LVT":
             return self._lvt()
+        if variable == "expected_sdlt":
+            return self.calculate("stamp_duty_land_tax")
+        if variable in ("stamp_duty_land_tax", "corporate_sdlt"):
+            if self.reform.get("gov.hmrc.stamp_duty.abolish"):
+                return np.zeros(len(self.households))
+        if variable in ("council_tax_less_benefit", "high_value_council_tax_surcharge"):
+            if self.reform.get("gov.contrib.abolish_council_tax"):
+                return np.zeros(len(self.households))
         if variable == "household_net_income":
             net = self.households["household_net_income"].to_numpy().copy()
             if self.reform.get("gov.contrib.abolish_council_tax"):
                 net += self.households["council_tax_less_benefit"].to_numpy()
                 net += self.households["high_value_council_tax_surcharge"].to_numpy()
             if self.reform.get("gov.hmrc.stamp_duty.abolish"):
-                net += self.households["expected_sdlt"].to_numpy()
+                net += self.households["stamp_duty_land_tax"].to_numpy()
+                net += self.households["corporate_sdlt"].to_numpy()
             return net - self._lvt()
         if variable == "is_SP_age":
             counts = self.persons.groupby("household_id")["is_SP_age"].sum()
             return counts.reindex(self.households["household_id"]).to_numpy()
         return self.households[variable].to_numpy()
+
+    def council_tax_abolished(self):
+        return all(
+            np.all(self.calculate(variable) == 0)
+            for variable in ("council_tax_less_benefit", "high_value_council_tax_surcharge")
+        )
 
     def household_column(self, column):
         if column not in DATASET_COLUMNS or column not in self.households.columns:
@@ -148,6 +164,10 @@ def expected_rate(households: pd.DataFrame, replaces_sdlt: bool) -> float:
         + households["high_value_council_tax_surcharge"].to_numpy()
     )
     if replaces_sdlt:
-        replaced = replaced + households["expected_sdlt"].to_numpy()
+        replaced = (
+            replaced
+            + households["stamp_duty_land_tax"].to_numpy()
+            + households["corporate_sdlt"].to_numpy()
+        )
     land = households["household_land_value"].to_numpy()
     return float(np.dot(weights, replaced) / np.dot(weights, land))
