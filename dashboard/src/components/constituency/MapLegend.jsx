@@ -17,6 +17,15 @@ const DOTS_STYLE = {
 };
 
 function ColourRamp({ measure, scale }) {
+  const labels = scale.ticks.map(measure.formatTick);
+  if (labels.length === 1) {
+    return (
+      <p className="mt-3 flex items-center gap-2 text-xs text-slate-600">
+        <Swatch style={{ backgroundColor: scale.colorFor(scale.ticks[0]) }} />
+        {labels[0]}
+      </p>
+    );
+  }
   const [low, high] = scale.domain;
   const gradient = `linear-gradient(to right, ${scale.colors.join(", ")})`;
   return (
@@ -33,13 +42,13 @@ function ColourRamp({ measure, scale }) {
               className="absolute whitespace-nowrap"
               style={{ left: `${share * 100}%`, transform: align }}
             >
-              {measure.formatTick(tick)}
+              {labels[index]}
             </span>
           );
         })}
       </div>
       <p className="sr-only">
-        {`Colours run from ${measure.formatTick(low)} to ${measure.formatTick(high)}${
+        {`Colours run from ${labels[0]} to ${labels.at(-1)}${
           scale.kind === "diverging" ? ", with grey for losses and teal for gains" : ""
         }.`}
       </p>

@@ -79,7 +79,10 @@ export function buildColorScale(rows, measure) {
   const colors = kind === "diverging" ? DIVERGING_COLORS : SEQUENTIAL_COLORS;
   const values = measureValues(rows, measure.id);
   const domain = computeDomain(values, kind);
-  const ticks = legendTicks(domain, kind);
+  // Keep the interpolation domain, but show only the colour used when
+  // every reported figure is the same.
+  const constant = values.length > 0 && values.every((value) => value === values[0]);
+  const ticks = constant ? [values[0]] : legendTicks(domain, kind);
   return {
     kind,
     colors,

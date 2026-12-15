@@ -197,6 +197,43 @@ describe("withheld and missing rows", () => {
   });
 });
 
+describe("legend precision", () => {
+  test("small shares have distinct labels and matching screen-reader limits", () => {
+    const measure = getMeasure("share_better_off");
+    const rows = [0, 0.001].map((value, i) => row(String(i), { share_better_off: value }));
+    const scale = buildColorScale(rows, measure);
+    const html = renderToStaticMarkup(<MapLegend measure={measure} scale={scale} />);
+    expect(scale.ticks.map(measure.formatTick)).toEqual(["0%", "0.05%", "0.1%"]);
+    expect(html).toContain(">0.05%</span>");
+    expect(html).toContain("Colours run from 0% to 0.1%.");
+  });
+
+  test("sub-pound steps retain their signs and precision", () => {
+    const measure = getMeasure("mean_net_change_gbp");
+    const rows = [0, 0.25].map((value, i) => row(String(i), { mean_net_change_gbp: value }));
+    const scale = buildColorScale(rows, measure);
+    expect(scale.ticks.map(measure.formatTick)).toEqual(["−£0.25", "−£0.125", "£0", "+£0.125", "+£0.25"]);
+    const level = getMeasure("mean_land_value_gbp");
+    const land = [0, 0.01].map((value, i) => row(String(i), { mean_land_value_gbp: value }));
+    expect(buildColorScale(land, level).ticks.map(level.formatTick)).toEqual(["£0", "£0.005", "£0.01"]);
+  });
+
+  test.each([
+    ["mean_net_change_gbp", 0, "£0"],
+    ["share_better_off", 0.001, "0.1%"],
+  ])("constant %s has one tick in the map colour", (id, value, label) => {
+    const measure = getMeasure(id);
+    const rows = [row("A", { [id]: value }), row("B", { [id]: value }), row("C"), row("D", { [id]: 1 }, true)];
+    const scale = buildColorScale(rows, measure);
+    const html = renderToStaticMarkup(<MapLegend measure={measure} scale={scale} />);
+    expect(scale.ticks).toEqual([value]);
+    expect(html).toContain(`background-color:${scale.colorFor(value)}`);
+    expect(html.split(label)).toHaveLength(2);
+    expect(html).not.toContain("Colours run from");
+    expect(html).not.toContain("linear-gradient");
+  });
+});
+
 describe("measures without figures", () => {
   const landOnly = [
     row("A", { mean_net_change_gbp: null, mean_land_value_gbp: 120000 }),
@@ -225,10 +262,11 @@ describe("measures without figures", () => {
     expect(html).toContain("No data");
   });
 
-  test("the legend draws the ramp when there are figures", () => {
+  test("the legend draws the ramp when figures vary", () => {
     const measure = getMeasure("mean_land_value_gbp");
+    const rows = [...landOnly, row("C", { mean_land_value_gbp: 100000 })];
     const html = renderToStaticMarkup(
-      <MapLegend measure={measure} scale={buildColorScale(landOnly, measure)} showWithheld showMissing />,
+      <MapLegend measure={measure} scale={buildColorScale(rows, measure)} showWithheld showMissing />,
     );
     expect(html).toContain("Colours run from");
     expect(html).not.toContain("no figures");

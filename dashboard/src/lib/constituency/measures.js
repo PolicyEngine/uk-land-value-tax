@@ -13,6 +13,24 @@ function formatCount(value) {
   return Math.round(Number(value)).toLocaleString("en-GB");
 }
 
+// Array.map supplies the full set of ticks, so all labels use the same
+// precision. A step such as 1.25 needs up to three significant digits.
+function tickFormatter({ percent = false, signed = false } = {}) {
+  return (value, _index, ticks = [value]) => {
+    if (!percent && !signed && Math.abs(value) >= 1000) return formatCompactCurrency(value);
+    const step = ticks.length > 1 ? ticks[1] - ticks[0] : Math.abs(value);
+    const spacing = percent ? step * 100 : step;
+    const decimals = spacing > 0 ? Math.max(0, 2 - Math.floor(Math.log10(spacing))) : 0;
+    return value.toLocaleString("en-GB", {
+      style: percent ? "percent" : "currency",
+      currency: "GBP",
+      signDisplay: signed ? "exceptZero" : "auto",
+      minimumFractionDigits: 0,
+      maximumFractionDigits: Math.min(20, decimals),
+    }).replace("-", "−");
+  };
+}
+
 // Measures the map can colour by. `scale` picks a diverging scale for changes
 // (centred on zero) and a sequential one for levels and shares.
 export const MAP_MEASURES = [
@@ -22,7 +40,7 @@ export const MAP_MEASURES = [
     description: "Mean change in household net income, £ a year",
     scale: "diverging",
     format: formatSignedCurrency,
-    formatTick: (value) => formatSignedCurrency(value),
+    formatTick: tickFormatter({ signed: true }),
   },
   {
     id: "share_better_off",
@@ -30,7 +48,7 @@ export const MAP_MEASURES = [
     description: "Share of households gaining more than £1 a year",
     scale: "sequential",
     format: formatShare,
-    formatTick: formatShare,
+    formatTick: tickFormatter({ percent: true }),
   },
   {
     id: "share_worse_off",
@@ -38,7 +56,7 @@ export const MAP_MEASURES = [
     description: "Share of households losing more than £1 a year",
     scale: "sequential",
     format: formatShare,
-    formatTick: formatShare,
+    formatTick: tickFormatter({ percent: true }),
   },
   {
     id: "mean_lvt_gbp",
@@ -46,7 +64,7 @@ export const MAP_MEASURES = [
     description: "Mean land value tax per household, £ a year",
     scale: "sequential",
     format: formatCurrency,
-    formatTick: formatCompactCurrency,
+    formatTick: tickFormatter(),
   },
   {
     id: "mean_land_value_gbp",
@@ -54,7 +72,7 @@ export const MAP_MEASURES = [
     description: "Mean land value per household, £",
     scale: "sequential",
     format: formatCurrency,
-    formatTick: formatCompactCurrency,
+    formatTick: tickFormatter(),
   },
 ];
 
