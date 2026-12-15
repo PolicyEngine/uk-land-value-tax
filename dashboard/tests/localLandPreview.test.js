@@ -3,11 +3,14 @@ import { spawnSync } from "node:child_process";
 import {
   copyFileSync,
   existsSync,
+  linkSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -19,6 +22,7 @@ import {
   DEFAULT_OUT_DIR,
   detectMicrocosmCommit,
   loadNames,
+  OUTPUT_NAME,
   parseArgs,
   runCli,
   sha256,
@@ -135,6 +139,30 @@ describe("converter on synthetic land totals", () => {
     expect(kappa.rows[0].mean_land_value_gbp).toBe(50000);
   });
 
+  test("rejects arrays, empty mappings and counts unrelated to the land file", () => {
+    for (const counts of [[], {}, { E14001066: 42 }]) {
+      expect(() => build({ households: { households: counts } })).toThrow(/household/i);
+    }
+  });
+
+  test("validates every supplied household count, even with some valid matches", () => {
+    for (const count of ["42", null, false, 0, -1, Infinity, NaN]) {
+      const counts = { E14001063: 42, E14001064: count };
+      expect(() => build({ households: { households: counts } })).toThrow(/E14001064/);
+    }
+    const tiny = { E14001063: Number.MIN_VALUE };
+    expect(() => build({ households: { households: tiny } })).toThrow(/non-finite mean/);
+    const malformed = { E14001063: 42, invalid: 11 };
+    expect(() => build({ households: { households: malformed } })).toThrow(/invalid/);
+  });
+
+  test("accepts partial coverage and fractional household weights", () => {
+    const counts = { E14001063: 2.5, E14001066: 11 };
+    const partial = build({ households: { households: counts } });
+    expect(partial.rows.map((row) => row.mean_land_value_gbp)).toEqual([400000000, null, null, null]);
+    expect(partial.provenance.local_preview.rows_without_households).toBe(3);
+  });
+
   test("rejects unknown variants, mismatched lengths, bad commits and unknown codes", () => {
     expect(() => build({ variant: "nope" })).toThrow(/Unknown variant "nope".*central, kappa_0_75/);
     const short = structuredClone(landTotals);
@@ -213,13 +241,41 @@ describe("command line", () => {
     expect(assertSafeOutDir(path.join(loose, "preview"))).toBe(path.join(loose, "preview"));
   });
 
-  test("writes the preview to the folder it is given", () => {
+  test("refuses output links without changing the linked file", () => {
     const outDir = tempDir();
+    const target = path.join(outDir, OUTPUT_NAME);
+    const fixture = path.join(tempDir(), "synthetic-published.json");
+    const args = [
+      LAND_PATH, "--households", HOUSEHOLDS_PATH, "--microcosm-commit", COMMIT, "--out-dir", outDir,
+    ];
+    const original = JSON.stringify({ illustrative: true });
+    writeFileSync(fixture, original);
+    for (const link of [symlinkSync, linkSync]) {
+      link(fixture, target);
+      expect(() => runCli(args)).toThrow(/Refusing.*link/);
+      expect(readFileSync(fixture, "utf8")).toBe(original);
+      expect(readFileSync(target, "utf8")).toBe(original);
+      expect(readdirSync(outDir)).toEqual([OUTPUT_NAME]);
+      rmSync(target);
+    }
+    rmSync(fixture);
+    symlinkSync(fixture, target);
+    expect(() => runCli(args)).toThrow(/Refusing.*link/);
+    expect(existsSync(fixture)).toBe(false);
+  });
+
+  test("replaces an existing preview with a new file in the same folder", () => {
+    const outDir = tempDir();
+    const previous = path.join(outDir, OUTPUT_NAME);
+    writeFileSync(previous, "{}");
+    const inode = statSync(previous).ino;
     const target = runCli(
       [LAND_PATH, "--households", HOUSEHOLDS_PATH, "--microcosm-commit", COMMIT, "--out-dir", outDir],
       { now: () => "2000-01-01T00:00:00Z", log: () => {} },
     );
     expect(target).toBe(path.join(outDir, "constituency_results.json"));
+    expect(statSync(target).ino).not.toBe(inode);
+    expect(readdirSync(outDir)).toEqual([OUTPUT_NAME]);
     const written = JSON.parse(readFileSync(target, "utf8"));
     expect(written).toEqual(
       build({

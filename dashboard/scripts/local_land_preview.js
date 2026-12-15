@@ -12,7 +12,8 @@
 // Wales, per modelling variant. It carries totals, not household counts, so a
 // mean per household needs a denominator: <households.json> is
 // {"households": {"<constituency code>": <households>, ...}} from a source you
-// choose; the script records its sha256.
+// choose. Counts must be positive numbers. Omit codes without a count and
+// include at least one code from the land file. The script records its sha256.
 //
 // The output fills only mean_land_value_gbp (every other figure is null), sets
 // "illustrative": false and names the Microcosm commit in its provenance. The
@@ -26,8 +27,19 @@
 // Constituencies tab.
 
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
+import {
+  closeSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { CODE_PATTERN, validateAgainstSchema } from "../src/lib/constituency/contract.js";
@@ -221,6 +233,25 @@ function checkLandTotals(landTotals, variant) {
   return { codes, land };
 }
 
+function checkHouseholds(households, codes) {
+  const counts = households?.households;
+  if (!counts || typeof counts !== "object" || Array.isArray(counts)) {
+    throw new Error('The households file needs a "households" object of code to count');
+  }
+  for (const [code, count] of Object.entries(counts)) {
+    if (!CODE_PATTERN.test(code)) {
+      throw new Error(`Invalid constituency code ${JSON.stringify(code)} in the households file`);
+    }
+    if (!Number.isFinite(count) || count <= 0) {
+      throw new Error(`The household count for ${code} must be a positive finite number`);
+    }
+  }
+  if (!codes.some((code) => Object.hasOwn(counts, code))) {
+    throw new Error("No household counts match a constituency in the land file");
+  }
+  return counts;
+}
+
 export function buildLocalPreview({
   landTotals,
   households,
@@ -236,10 +267,7 @@ export function buildLocalPreview({
     throw new Error(`Microcosm commit ${JSON.stringify(microcosmCommit)} is not a git sha`);
   }
   const { codes, land } = checkLandTotals(landTotals, variant);
-  const counts = households?.households;
-  if (!counts || typeof counts !== "object") {
-    throw new Error('The households file needs a "households" object of code to count');
-  }
+  const counts = checkHouseholds(households, codes);
 
   const rows = codes.map((code, index) => {
     const name = names.get(code);
@@ -247,7 +275,10 @@ export function buildLocalPreview({
       throw new Error(`Constituency ${code} is not in the July 2024 boundary file`);
     }
     const count = counts[code];
-    const mean = typeof count === "number" && count > 0 ? Math.round(land[index] / count) : null;
+    const mean = count === undefined ? null : Math.round(land[index] / count);
+    if (mean !== null && !Number.isFinite(mean)) {
+      throw new Error(`The land total and household count for ${code} produce a non-finite mean`);
+    }
     return {
       code,
       name,
@@ -287,7 +318,7 @@ export function buildLocalPreview({
     },
     scenario: {
       id: "local-land-preview",
-      label: "Local preview: land values only, no reform modelled",
+      label: "Local preview of land values",
       lvt_rate: 0,
       revenue_neutral: false,
       replaces: ["council_tax"],
@@ -301,6 +332,31 @@ export function buildLocalPreview({
 export function loadNames(geometryPath = DEFAULT_GEOMETRY) {
   const geojson = JSON.parse(readFileSync(geometryPath, "utf8"));
   return new Map(geojson.features.map((feature) => [feature.properties.code, feature.properties.name]));
+}
+
+function writePreview(outDir, preview) {
+  mkdirSync(outDir, { recursive: true });
+  const target = path.join(outDir, OUTPUT_NAME);
+  const existing = lstatSync(target, { throwIfNoEntry: false });
+  if (existing && (!existing.isFile() || existing.nlink > 1)) {
+    throw new Error(`Refusing to replace a link or special file at ${target}`);
+  }
+
+  // Never open the destination for writing, even if a link appears after lstat.
+  const temporary = path.join(outDir, `.${OUTPUT_NAME}.${randomUUID()}.tmp`);
+  const fd = openSync(temporary, "wx", 0o600);
+  try {
+    try {
+      writeFileSync(fd, `${JSON.stringify(preview, null, 2)}\n`);
+    } finally {
+      closeSync(fd);
+    }
+    renameSync(temporary, target);
+  } catch (error) {
+    rmSync(temporary, { force: true });
+    throw error;
+  }
+  return target;
 }
 
 export function runCli(argv, { now = () => new Date().toISOString(), log = console.log } = {}) {
@@ -338,9 +394,7 @@ export function runCli(argv, { now = () => new Date().toISOString(), log = conso
     }
   }
 
-  mkdirSync(outDir, { recursive: true });
-  const target = path.join(outDir, OUTPUT_NAME);
-  writeFileSync(target, `${JSON.stringify(preview, null, 2)}\n`);
+  const target = writePreview(outDir, preview);
   const filled = preview.rows.filter((row) => row.mean_land_value_gbp !== null).length;
   log(`Wrote ${preview.rows.length} rows (${filled} with a mean land value) to ${target}`);
   return target;
