@@ -41,8 +41,8 @@ PROPERTY_SETTINGS = settings(
     suppress_health_check=[HealthCheck.too_slow, HealthCheck.data_too_large],
 )
 
-# The reader checks and the monotonicity check get a larger budget: the
-# structures they guard against are rare in small random systems.
+# The reader and monotonicity checks need more examples because some
+# combinations of tables are rare in small random systems.
 ORACLE_SETTINGS = settings(PROPERTY_SETTINGS, max_examples=1000)
 
 floors = st.integers(1, 4)
@@ -118,7 +118,11 @@ def test_partner_withholds_the_smaller_of_two_near_identical_cells():
 def test_partner_gap_of_one_turns_the_rule_off():
     seat = {f"h{i}" for i in range(10)}
     cells = [cell("constituency", "E14000001", seat), cell("local_authority", "E06000001", seat - {"h9"})]
-    assert run_disclosure(cells, partner_gap=1).withheld == {}
+    assert run_disclosure(cells, floor=1, partner_gap=1).withheld == {}
+    # At the default floor the seat minus the authority still exposes h9.
+    assert run_disclosure(cells, partner_gap=1).withheld == {
+        ("local_authority", "E06000001"): "differencing"
+    }
 
 
 def test_withheld_cell_takes_its_identical_twin_with_it():
@@ -184,6 +188,81 @@ def test_withheld_cell_is_not_a_published_parent_minus_another_tables_cells():
         ("constituency", "E14000003"),
     }
     assert violations(cells, result.withheld, 3, 3, True) == []
+
+
+def test_authority_minus_two_whole_seats_cannot_recover_a_floor_seat():
+    region = [("region", "R")]
+    cells = [
+        cell("region", "R", "abcdefghijklmnopqrstuv"),
+        cell("local_authority", "L1", "abcdefghijklm", region),
+        cell("local_authority", "L2", "nopqrstuv", region),
+        cell("constituency", "E14000001", "ab", region),
+        cell("constituency", "E14000002", "cdefg", region),
+        cell("constituency", "E14000003", "hijklm", region),
+        cell("constituency", "E14000004", "nop", region),
+        cell("constituency", "E14000005", "qrstuv", region),
+    ]
+    # The smallest companion in the region is in L2. That alone leaves
+    # L1 minus its two published seats equal to the floor seat.
+    unsafe = {("constituency", "E14000001"): "floor", ("constituency", "E14000004"): "differencing"}
+    assert (
+        "subtraction from a holding cell",
+        ("constituency", "E14000001"),
+        ("local_authority", "L1"),
+        "constituency",
+    ) in violations(cells, unsafe, 3, 3, True)
+
+    result = run_disclosure(cells)
+    assert result.withheld[("constituency", "E14000001")] == "floor"
+    assert result.withheld[("constituency", "E14000002")] == "differencing"
+    assert not result.is_withheld("constituency", "E14000003")
+    assert not result.is_withheld("local_authority", "L1")
+    assert violations(cells, result.withheld, 3, 3, True) == []
+
+
+@pytest.mark.parametrize(
+    "total, parts",
+    [("combined_authority", "constituency"), ("constituency", "local_authority")],
+)
+def test_undeclared_total_cannot_reveal_a_cell_withheld_by_differencing(total, parts):
+    region = [("region", "R")]
+    cells = [
+        cell("region", "R", "abcdefghijklmnop"),
+        cell(total, "T", "abcdefg", region),
+        cell(parts, "A", "abc", region),
+        cell(parts, "B", "defg", region),
+        cell(parts, "C", "hi", region),
+        cell(parts, "D", "jklmnop", region),
+    ]
+    result = run_disclosure(cells)
+    # A protects C in the region. Now T minus B would give A back.
+    assert result.withheld == {
+        (parts, "C"): "floor",
+        (parts, "A"): "differencing",
+        (parts, "B"): "differencing",
+    }
+    assert violations(cells, result.withheld, 3, 3, True) == []
+
+
+def test_clones_in_another_region_cannot_replace_a_declared_sibling():
+    cells = [
+        cell("region", "R", "abcdefghi"),
+        cell("region", "S", "defjklmno"),
+        cell("constituency", "A", "abc", [("region", "R")]),
+        cell("constituency", "B", "defghi", [("region", "R")]),
+        cell("constituency", "C", "def", [("region", "S")]),
+        cell("constituency", "D", "jklmno", [("region", "S")]),
+    ]
+    # All of C's households also occur in R. Withholding C still leaves R
+    # minus B equal to A, because only A and B contribute records to R.
+    seed = {("constituency", "A"): "partner"}
+    unsafe = {**seed, ("constituency", "C"): "differencing", ("constituency", "D"): "differencing"}
+    assert ("one sibling", ("region", "R"), "constituency", ("constituency", "A")) in violations(
+        cells, unsafe, 3, 3, False
+    )
+    result = run_disclosure(cells, already_withheld=seed)
+    assert result.withheld[("constituency", "B")] == "differencing"
+    assert violations(cells, result.withheld, 3, 3, False) == []
 
 
 def test_cell_with_no_members_is_withheld_by_the_floor_and_protects_nothing():
@@ -500,11 +579,41 @@ def test_apply_to_rows_refuses_unknown_fields_and_unchecked_rows():
         apply_to_rows([{"code": "E14000001", "name": "x"}], result)
 
 
+def test_apply_to_rows_keeps_checked_regions_out_of_the_constituency_file():
+    code = "E12000007"
+    cells = [cell("region", code, "abcd"), cell("constituency", code, "abcd")]
+    result = run_disclosure(cells)
+    region = {"table": "region", "code": code, "name": "Illustrative region", "households": 4}
+    with pytest.raises(ValueError, match="does not belong"):
+        apply_to_rows([region], result)
+    with pytest.raises(ValueError, match="invalid constituency code"):
+        apply_to_rows([{**region, "table": "constituency"}], result)
+    assert apply_to_rows([region], result, table="region")[0]["households"] == 4
+
+
+def test_apply_to_rows_requires_prior_withholding_in_the_joint_pass():
+    cells = [
+        cell("region", "R", "abcdefg"),
+        cell("constituency", "E14000001", "abc", [("region", "R")]),
+        cell("constituency", "E14000002", "defg", [("region", "R")]),
+    ]
+    rows = synthetic_rows(cells, random.Random(1))
+    rows[0].update(withheld=True, withheld_reason="partner")
+    with pytest.raises(ValueError, match="already_withheld"):
+        apply_to_rows(rows, run_disclosure(cells))
+
+    result = run_disclosure(cells, already_withheld={("constituency", "E14000001"): "partner"})
+    published = apply_to_rows(rows, result)
+    assert [row["withheld_reason"] for row in published] == ["partner", "differencing"]
+    check_published_rows(cells, result, published)
+
+
 # The full-size synthetic case.
 
 
-def test_full_size_synthetic_case_runs_in_seconds_and_holds_every_rule():
-    cells = synthetic_uk_cells()
+@pytest.mark.parametrize("seed", [20261213, 2])
+def test_full_size_synthetic_case_runs_in_seconds_and_holds_every_rule(seed):
+    cells = synthetic_uk_cells(seed)
     counts = {}
     for c in cells:
         counts[c["table"]] = counts.get(c["table"], 0) + 1

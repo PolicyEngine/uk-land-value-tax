@@ -246,12 +246,10 @@ def _ancestors(cells):
 
 
 def violations(cells, withheld, floor, partner_gap, one_record_per_household):
-    """Every way a reader could reach a withheld cell or a thin number.
+    """Check the floor, partners and remainders by enumerating cell pairs.
 
-    Checks the floor, partners, one subtraction of published cells from a
-    published parent, and one addition of published cells. Checks that rely on
-    equal member sets meaning equal values run only when each household sits
-    in at most one cell of each table.
+    With one record per household, also try to reconstruct each hidden cell
+    directly from published sets, without using the hierarchy.
     """
     members = {(c["table"], c["key"]): c["members"] for c in cells}
     published = [k for k in members if k not in withheld]
@@ -262,42 +260,66 @@ def violations(cells, withheld, floor, partner_gap, one_record_per_household):
             problems.append(("floor", k))
 
     for a, b in combinations(sorted(published), 2):
+        # The size difference is a lower bound on the symmetric difference.
+        if abs(len(members[a]) - len(members[b])) >= partner_gap:
+            continue
         if 1 <= len(members[a] ^ members[b]) <= partner_gap - 1:
             problems.append(("partner", a, b))
 
     ancestors = _ancestors(cells)
     withheld_sets = {members[k] for k in withheld if members[k]}
-    tables = sorted({k[0] for k in members})
+    by_table = {}
+    for key in members:
+        if members[key]:
+            by_table.setdefault(key[0], []).append(key)
     for parent in members:
-        for table in tables:
-            children = [k for k in members if k[0] == table and parent in ancestors[k]]
-            if not children:
-                continue
-            covered = set().union(*(members[c] for c in children))
-            loose = members[parent] - covered
-            hidden = [c for c in children if c in withheld and members[c]]
-            if parent in withheld:
-                if members[parent] and not loose and not hidden:
-                    problems.append(("sum of children", parent, table))
-                continue
-            remainder = loose.union(*(members[c] for c in hidden))
-            if not remainder:
-                continue
-            if len(remainder) < floor:
-                problems.append(("thin remainder", parent, table))
-            if not loose and len(hidden) == 1:
-                problems.append(("one sibling", parent, table, hidden[0]))
-            if one_record_per_household and frozenset(remainder) in withheld_sets:
-                problems.append(("remainder equals a withheld cell", parent, table))
+        for table, keys in by_table.items():
+            declared = [k for k in keys if parent in ancestors[k]]
+            contained = [k for k in keys if k != parent and members[k] <= members[parent]]
+            # With clones, an unrelated seat can have the same households
+            # as part of this region. Check the actual hierarchy separately.
+            groups = [declared, contained] if declared != contained else [declared]
+            for children in groups:
+                if not children:
+                    continue
+                covered = set().union(*(members[c] for c in children))
+                loose = members[parent] - covered
+                hidden = [c for c in children if c in withheld]
+                if parent in withheld:
+                    if not loose and not hidden:
+                        problems.append(("sum of children", parent, table))
+                    continue
+                remainder = loose.union(*(members[c] for c in hidden))
+                if 0 < len(remainder) < floor:
+                    problems.append(("thin remainder", parent, table))
+                if not loose and len(hidden) == 1:
+                    problems.append(("one sibling", parent, table, hidden[0]))
+                if one_record_per_household and frozenset(remainder) in withheld_sets:
+                    problems.append(("remainder equals a withheld cell", parent, table))
 
     if one_record_per_household:
-        for k in withheld:
-            if not members[k]:
+        public_sets = {
+            table: [members[k] for k in keys if k not in withheld] for table, keys in by_table.items()
+        }
+
+        def covers(parts, target):
+            return set().union(*(part for part in parts if part <= target)) == target
+
+        for x in withheld:
+            if not members[x]:
                 continue
-            for table in tables:
-                inside = [p for p in published if p[0] == table and members[p] and members[p] <= members[k]]
-                if inside and set().union(*(members[p] for p in inside)) == members[k]:
-                    problems.append(("sum of published cells", k, table))
+            for table, parts in public_sets.items():
+                if covers(parts, members[x]):
+                    problems.append(("sum of published cells", x, table))
+            # A reader can choose just the published cells that cover the
+            # complement of x, even when more cells fit inside the total.
+            for holder in published:
+                if not members[x] < members[holder]:
+                    continue
+                rest = members[holder] - members[x]
+                for table, parts in public_sets.items():
+                    if covers(parts, rest):
+                        problems.append(("subtraction from a holding cell", x, holder, table))
     return problems
 
 

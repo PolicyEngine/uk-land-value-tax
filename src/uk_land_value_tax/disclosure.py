@@ -20,19 +20,16 @@ Rules (version 1)
 -----------------
 
 1. **Floor.** A cell with fewer than ``floor`` distinct members is withheld.
-2. **Differencing.** For each cell A and each table T whose cells sum into A
-   (directly or through other parents), a reader can compute A minus its
-   published T cells. That remainder covers A's withheld T cells and A's
-   members that sit in no T cell. The pass makes every non-empty remainder
-   rest on at least ``floor`` members and never equal one withheld cell. When a
-   T cell is withheld, it withholds further T cells of A until the remainder
-   passes: nearest first (for a seat checked against its nation, seats of its
-   own region before others), then smallest first, ties broken by key. When no
-   T cells are left to withhold, it withholds A. A withheld A whose T cells
-   cover it entirely would come back by addition, so the smallest of those T
-   cells is withheld too. The same checks run across tables: a withheld cell
-   that equals a published cell, or a union of published cells of one table,
-   or A minus published cells of one table, is protected the same way.
+2. **Differencing.** For each total and table, check the declared children
+   and all whole cells whose members lie inside the total. For example, an
+   authority may contain whole seats even if the seats name only their
+   region as a parent. Subtracting the published cells leaves the withheld
+   children and any households outside the children. A nonempty remainder
+   must reach the floor and must never reveal a single withheld child.
+   Withhold extra children as needed, nearest first by declared ancestry
+   (seats in the same region first), then smallest first, breaking ties by
+   key. If no companion suffices, withhold the total. If a table's cells
+   sum to a withheld total, withhold the smallest of those cells too.
 3. **Partners.** When two cells, in the same table or different ones, differ by
    between 1 and ``partner_gap - 1`` members (counting members in either but
    not both), subtracting one from the other would show those few households.
@@ -51,24 +48,30 @@ withheld before. The cost is some extra withholding: a partner pair loses its
 smaller cell even when the larger one is withheld for another reason, and a
 remainder can gain a cell it already had enough without.
 
-Limits
-------
+Scope and integration
+---------------------
 
-- The pass measures a remainder's support as the members of its withheld cells
-  plus the parent's members that sit in no cell of the table. When clones of
-  one survey household sit both inside and outside a table's cells, that count
-  can fall short of the true one.
-- The checks cover one subtraction or one addition at a time, within a table
-  and across tables. They do not solve the full linear system that a reader
-  could build from every published cell, and they do not compare remainders
-  with other published cells for the partner rule.
-- Rows withheld here still need any rounding or dominance checks that apply to
-  the numbers themselves; this pass only decides which cells are published.
+- With one record per household, the pass protects a nonempty withheld cell
+  against a matching published cell, a sum of published cells of one table,
+  or any published total minus whole published cells of one table inside it.
+  It does not cover sums mixing tables, solving a system of equations, or
+  partner comparisons involving remainders.
+- With clones, household sets alone cannot establish which records overlap.
+  For each child table, assign every record of a parent to a child or supply
+  the unassigned records as a separate withheld child. Otherwise a household
+  with one assigned and one unassigned record can appear fully covered. The
+  pass can miss a nonempty remainder and allow subtraction to expose it.
+- Run ``run_disclosure`` once on all tables. Include prior decisions in
+  ``already_withheld`` so their companions are protected too. Use only
+  constituency rows from ``apply_to_rows`` for ``constituency_results.v1``
+  and put the receipt in ``provenance.disclosure``. Rounding and dominance
+  checks on values are separate.
 """
 
 from __future__ import annotations
 
 import heapq
+import re
 from collections import deque
 from dataclasses import dataclass
 from typing import Any, Iterable, Mapping, Optional, Sequence
@@ -125,11 +128,10 @@ class DisclosureResult:
 
 @dataclass(frozen=True)
 class _Group:
-    """The cells of one table that sum into one cell."""
+    """The nonempty cells of one table inside a total."""
 
     parent: int
-    children: tuple[int, ...]
-    nonempty: tuple[int, ...]  # children with members, smallest first
+    children: tuple[int, ...]  # smallest first
     loose: frozenset[str]  # parent's members in none of the children
     between: frozenset[int]  # the children's other ancestors (regions between seats and a nation)
 
@@ -190,36 +192,47 @@ class _Cells:
             for member in members:
                 self.member_cells.setdefault(member, []).append(i)
 
+        # Every possible total for a nonempty cell holds its first member.
+        # This includes all validated ancestors and undeclared totals such
+        # as an authority made of whole seats. Empty cells disclose nobody.
+        self.containers: list[frozenset[int]] = []
+        for i, members in enumerate(self.members):
+            candidates = self.member_cells[min(members)] if members else ()
+            self.containers.append(
+                frozenset(p for p in candidates if p != i and members <= self.members[p])
+            )
+
         children: dict[tuple[int, str], list[int]] = {}
-        for i in range(len(self.keys)):
-            for a in self.ancestors[i]:
+        for i, containers in enumerate(self.containers):
+            for a in containers:
                 children.setdefault((a, self.table[i]), []).append(i)
-        self.groups: dict[tuple[int, str], _Group] = {}
-        self.child_groups: list[list[tuple[int, str]]] = [[] for _ in self.keys]
-        self.parent_groups: list[list[tuple[int, str]]] = [[] for _ in self.keys]
-        for group_key in sorted(children):
-            parent, _ = group_key
-            members_of = children[group_key]
-            covered: set[str] = set()
-            for c in members_of:
-                covered |= self.members[c]
-            nonempty = tuple(
-                sorted((c for c in members_of if self.size[c]), key=self.order.__getitem__)
-            )
-            between: set[int] = set()
-            for c in members_of:
-                between |= self.ancestors[c]
-            between.discard(parent)
-            self.groups[group_key] = _Group(
-                parent=parent,
-                children=tuple(members_of),
-                nonempty=nonempty,
-                loose=self.members[parent] - covered,
-                between=frozenset(between),
-            )
-            self.parent_groups[parent].append(group_key)
-            for c in members_of:
-                self.child_groups[c].append(group_key)
+        self.groups: list[_Group] = []
+        self.child_groups: list[list[_Group]] = [[] for _ in self.keys]
+        self.parent_groups: list[list[_Group]] = [[] for _ in self.keys]
+        for (parent, _), contained in sorted(children.items()):
+            self._add_group(parent, contained)
+            # Clones can make an unrelated cell look like a child. Such a
+            # cell cannot protect a sibling in the declared hierarchy.
+            declared = [c for c in contained if parent in self.ancestors[c]]
+            if declared and declared != contained:
+                self._add_group(parent, declared)
+
+    def _add_group(self, parent: int, children: list[int]) -> None:
+        covered = set().union(*(self.members[c] for c in children))
+        # Only declared ancestors affect proximity. Adding an implicit
+        # container must never reorder existing companions.
+        between = set().union(*(self.ancestors[c] for c in children))
+        between.discard(parent)
+        group = _Group(
+            parent=parent,
+            children=tuple(sorted(children, key=self.order.__getitem__)),
+            loose=self.members[parent] - covered,
+            between=frozenset(between),
+        )
+        self.groups.append(group)
+        self.parent_groups[parent].append(group)
+        for c in children:
+            self.child_groups[c].append(group)
 
     def _ancestors(self) -> list[frozenset[int]]:
         result: list[Optional[frozenset[int]]] = [None] * len(self.keys)
@@ -330,9 +343,9 @@ def _candidate_orders(cells: _Cells, group: _Group, protected: Iterable[str]) ->
         seen_profiles.add(profile)
         if profile:
             # Stable sort keeps "smallest first" among equally near children.
-            order = tuple(sorted(group.nonempty, key=lambda c: -len(cells.ancestors[c] & profile)))
+            order = tuple(sorted(group.children, key=lambda c: -len(cells.ancestors[c] & profile)))
         else:
-            order = group.nonempty
+            order = group.children
         if order not in orders:
             orders.append(order)
     return orders
@@ -382,7 +395,7 @@ def _closure(cells: _Cells, floor: int, start: Iterable[int]) -> set[int]:
         hold(i)
 
     # A remainder made only of members that sit in no child.
-    for group in cells.groups.values():
+    for group in cells.groups:
         if 0 < len(group.loose) < floor:
             for order in _candidate_orders(cells, group, group.loose):
                 picks, ok = _companions(cells, order, group.loose, None, floor, need_one=False)
@@ -396,58 +409,32 @@ def _closure(cells: _Cells, floor: int, start: Iterable[int]) -> set[int]:
             continue  # a cell with no members discloses nobody
 
         # Parent minus published siblings must not give x back.
-        for group_key in cells.child_groups[x]:
-            group = cells.groups[group_key]
+        for group in cells.child_groups[x]:
             base = group.loose | members_x
             for order in _candidate_orders(cells, group, members_x):
                 picks, ok = _companions(cells, order, base, x, floor, need_one=not group.loose)
                 for c in picks if ok else (group.parent,):
                     hold(c)
 
-        # A withheld parent must not come back as the sum of its children.
-        for group_key in cells.parent_groups[x]:
-            group = cells.groups[group_key]
-            if not group.loose and group.nonempty:
-                hold(group.nonempty[0])
+        # These groups include every table whose cells could sum to x.
+        for group in cells.parent_groups[x]:
+            if not group.loose:
+                hold(group.children[0])
 
-        touching: dict[str, list[int]] = {}
-        for member in members_x:
-            for c in cells.member_cells[member]:
-                if c != x:
-                    touching.setdefault(cells.table[c], []).append(c)
-        touching = {t: sorted(set(cs)) for t, cs in touching.items()}
-
-        # x must not equal a published cell, or a union of published cells of one table.
-        for table in sorted(touching):
-            cover = touching[table]
-            for c in cover:
-                if cells.members[c] == members_x:
-                    hold(c)  # an identical cell would show x outright
-            if all(cells.members[c] <= members_x for c in cover):
-                union: set[str] = set()
-                for c in cover:
-                    union |= cells.members[c]
-                if len(union) == len(members_x):
-                    hold(min(cover, key=cells.order.__getitem__))
-
-        # x must not equal A minus published cells of another table that sum into A.
-        some_member = min(members_x)
-        for a in cells.member_cells[some_member]:
-            if a == x or not members_x <= cells.members[a]:
+        # Protect x against any total A minus cells from a single table.
+        for a in sorted(cells.containers[x]):
+            if cells.size[a] == cells.size[x]:
+                hold(a)  # an identical cell would show x outright
                 continue
-            for group_key in cells.parent_groups[a]:
-                table = group_key[1]
-                if table == cells.table[x] and a in cells.ancestors[x]:
-                    continue  # x is a child here; handled above
-                group = cells.groups[group_key]
-                if not group.loose <= members_x:
+            for group in cells.parent_groups[a]:
+                if x in group.children or not group.loose <= members_x:
                     continue
-                inside = [c for c in touching.get(table, ()) if a in cells.ancestors[c]]
-                if not all(cells.members[c] <= members_x for c in inside):
-                    continue
-                inside_set = set(inside)
-                outside = next((c for c in group.nonempty if c not in inside_set), None)
-                hold(group.parent if outside is None else outside)
+                # Only cells disjoint from x can contribute to A minus x.
+                # All are inside A, so matching the size proves coverage.
+                outside = [c for c in group.children if members_x.isdisjoint(cells.members[c])]
+                covered = set().union(*(cells.members[c] for c in outside))
+                if len(covered) == cells.size[a] - cells.size[x]:
+                    hold(outside[0])
 
     return withheld
 
@@ -514,14 +501,17 @@ def run_disclosure(
     return DisclosureResult(withheld=reasons, receipt=receipt, checked=frozenset(indexed.keys))
 
 
-def apply_to_rows(rows: Iterable[Mapping[str, Any]], result: DisclosureResult) -> list[dict[str, Any]]:
-    """Turn internal rows into published rows.
+def apply_to_rows(
+    rows: Iterable[Mapping[str, Any]], result: DisclosureResult, *, table: str = "constituency"
+) -> list[dict[str, Any]]:
+    """Apply the joint disclosure decision to one table's internal rows.
 
-    A row's cell is (row["table"], row["code"]). A withheld row keeps its code
-    and name, every numeric field becomes null, and ``withheld_reason`` says
-    why. ``distinct_survey_households`` and ``table`` are dropped. A row with a
-    field outside the published schema, or one the pass never checked, raises
-    rather than risk publishing it.
+    The default table is the only one for ``constituency_results.v1``.
+    Select another table explicitly for a separate output. A withheld row
+    keeps its code, name and reason, with all numeric fields set to null.
+    Drop ``distinct_survey_households`` and ``table`` from every row.
+    Reject unchecked rows, unexpected fields and prior withholdings that
+    the joint pass did not protect.
     """
     allowed = set(PUBLISHED_ROW_FIELDS) | set(INTERNAL_ROW_FIELDS)
     published = []
@@ -533,9 +523,15 @@ def apply_to_rows(rows: Iterable[Mapping[str, Any]], result: DisclosureResult) -
             if required not in row:
                 raise ValueError(f"row {position} has no {required!r}")
         key = (row["table"], row["code"])
+        if row["table"] != table:
+            raise ValueError(f"row {key} does not belong to table {table!r}")
         if key not in result.checked:
             raise ValueError(f"row {key} was not checked by the disclosure pass")
+        if table == "constituency" and not re.fullmatch(r"(E14|W07|S14|N05)[0-9]{6}", row["code"]):
+            raise ValueError(f"row {key} has an invalid constituency code")
         reason = result.withheld.get(key)
+        if row.get("withheld") and reason is None:
+            raise ValueError(f"row {key} was already withheld. Include it in already_withheld and rerun the pass")
         out: dict[str, Any] = {"code": row["code"], "name": row["name"]}
         for field_name in NUMERIC_ROW_FIELDS:
             out[field_name] = None if reason else row.get(field_name)
