@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 from pathlib import Path
 
 import numpy as np
 import pytest
-from synthetic_transition_households import synthetic_small_households
+from synthetic_transition_households import (
+    synthetic_small_households,
+    synthetic_threshold_households,
+)
 
 from uk_land_value_tax.transition import (
     DEFAULT_PARAMS_DIR,
@@ -16,6 +20,8 @@ from uk_land_value_tax.transition import (
     DeferralResult,
     PhaseInResult,
     load_params,
+    params_from_dict,
+    run_deferral,
     run_from_file,
 )
 
@@ -76,3 +82,33 @@ def test_a_copied_file_with_changed_values_runs(tmp_path):
     result = run_from_file(synthetic_small_households(), path)
     np.testing.assert_allclose(result.shares, [0, 0.1, 0.4, 1.0])
     np.testing.assert_allclose(result.revenue, [10900] * 4)
+
+
+@pytest.mark.parametrize("mode", ["all", "above_share_of_income"])
+def test_decimal_tax_share_tie_is_ineligible_at_both_weights(mode):
+    params = dataclasses.replace(
+        load_params(PARAMS_DIR / "deferral.json"), deferred_amount_mode=mode
+    )
+    for weight in (1.0, 1.1):
+        households = synthetic_threshold_households([weight])
+        result = run_deferral(households, params)
+        assert result.eligible.tolist() == [False]
+        assert result.tax_due_now[0] == result.tax_due_before_deferral[0]
+        assert result.tax_due_now[0] == pytest.approx(1300)
+        assert result.amount_deferred[0] == 0
+        assert result.totals["first_year_revenue_effect"] == 0
+        assert result.internal["distinct_survey_households_eligible"] == 0
+        assert result.internal["distinct_survey_households_deferring"] == 0
+
+
+def test_disabling_the_eligibility_share_in_the_deferral_file():
+    data = json.loads((PARAMS_DIR / "deferral.json").read_text())
+    data["eligibility"]["tax_above_share_of_income"] = None
+    with pytest.raises(ValueError, match=r"needs deferred_amount\.share_of_income"):
+        params_from_dict(data)
+
+    data["deferred_amount"]["share_of_income"] = 0.05
+    assert params_from_dict(data).amount_share_of_income == 0.05
+
+    data["deferred_amount"] = {"mode": "all", "share_of_income": None}
+    assert params_from_dict(data).amount_share_of_income is None

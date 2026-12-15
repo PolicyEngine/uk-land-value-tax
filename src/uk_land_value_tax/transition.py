@@ -36,17 +36,19 @@ Assumptions, stated plainly:
   year one; interest accrues to the deferred balance and is not cash received.
 * Negative household incomes count as zero in every share-of-income test and
   in the deferred amount.
+* Deferral treats amounts within 1e-12 plus 1e-12 times the absolute threshold
+  as equal. This keeps rounding in the weighted rate from creating an excess
+  when tax equals a share of income.
 * Every household that passes the tests and has tax to defer is treated as
   deferring; the module does not model take-up.
 
 Per-household arrays and weighted totals can be tabulated by the constituency
-aggregator. That aggregator also builds the disclosure cells: their members are
-the ``source_household_id`` values of the rows a cell covers, which for
-deferral means the rows where ``eligible`` is true or ``amount_deferred`` is
-above zero. The deferral result's ``internal`` dict holds distinct survey
-household counts across the whole input, as a cross-check on those cells and
-for a national row's ``distinct_survey_households``. Those counts are internal
-and are never published.
+aggregator. For disclosure, the aggregator takes distinct ``source_household_id``
+values in each cell. It uses ``(weight > 0) & eligible`` for eligible households
+and ``(weight > 0) & (amount_deferred > 0)`` for deferring households. The
+deferral result's ``internal`` counts apply the same masks across the whole
+input for cross-checks and a national row's ``distinct_survey_households``.
+Those counts are never published.
 
 This module has run only on synthetic data.
 """
@@ -181,12 +183,12 @@ def _weighted_sum(values: np.ndarray, weight: np.ndarray) -> float:
 def distinct_survey_households(
     source_household_id: np.ndarray, mask: np.ndarray, weight: np.ndarray
 ) -> int:
-    """Count distinct source survey households among rows in ``mask`` with weight.
+    """Count distinct source survey households in ``(weight > 0) & mask``.
 
     Clones of one survey household share a ``source_household_id`` and count
     once. The count is for the disclosure pass only and is never published.
     """
-    selected = np.asarray(mask, dtype=bool) & (np.asarray(weight) > 0)
+    selected = (np.asarray(weight) > 0) & np.asarray(mask, dtype=bool)
     return int(np.unique(np.asarray(source_household_id)[selected]).size)
 
 
@@ -422,7 +424,7 @@ class DeferralEligibility:
     """Eligibility tests for deferral; a household must pass every enabled test.
 
     * ``owner_occupier``: tenure is ``owner_outright`` or ``owner_mortgage``.
-    * ``age_or_income``: see :class:`AgeOrIncomeTest`.
+    * ``age_or_income``: ``None`` gives a disabled :class:`AgeOrIncomeTest`.
     * ``tax_above_share_of_income``: first-year land value tax is strictly
       above this share of gross household income (negative income counts as
       zero); tax exactly equal to the share fails.
@@ -437,7 +439,7 @@ class DeferralEligibility:
     """
 
     owner_occupier: bool = False
-    age_or_income: AgeOrIncomeTest = field(default_factory=AgeOrIncomeTest)
+    age_or_income: AgeOrIncomeTest | None = None
     tax_above_share_of_income: float | None = None
     land_value_floor: float | None = None
 
@@ -447,8 +449,12 @@ class DeferralEligibility:
             "owner_occupier",
             _switch(self.owner_occupier, "eligibility.owner_occupier"),
         )
-        if not isinstance(self.age_or_income, AgeOrIncomeTest):
-            raise ValueError("eligibility.age_or_income must be an AgeOrIncomeTest")
+        if self.age_or_income is None:
+            object.__setattr__(self, "age_or_income", AgeOrIncomeTest())
+        elif not isinstance(self.age_or_income, AgeOrIncomeTest):
+            raise ValueError(
+                "eligibility.age_or_income must be an AgeOrIncomeTest or None"
+            )
         object.__setattr__(
             self,
             "tax_above_share_of_income",
@@ -606,13 +612,12 @@ class DeferralResult:
     * ``net_change_first_year``: tax replaced minus ``tax_due_now``.
 
     ``totals`` holds weighted totals that may be published once the
-    disclosure pass clears them. That pass works on cells whose members are
-    ``source_household_id`` values, which the constituency aggregator builds
-    from the per-household ``eligible`` and ``amount_deferred > 0`` flags.
-    ``internal`` holds distinct survey household counts across the whole
-    input (all rows, eligible rows, deferring rows), as a cross-check on
-    those cells and for a national row's ``distinct_survey_households``. It
-    is never published.
+    disclosure pass clears them. For each cell the aggregator takes distinct
+    ``source_household_id`` values using ``weight > 0`` for all contributors,
+    ``(weight > 0) & eligible`` for eligible households and
+    ``(weight > 0) & (amount_deferred > 0)`` for deferring households.
+    ``internal`` counts the same sets across the whole input for cross-checks
+    and is never published.
     """
 
     params: DeferralParams
@@ -625,6 +630,14 @@ class DeferralResult:
     net_change_first_year: np.ndarray
     totals: dict[str, float]
     internal: dict[str, int]
+
+
+def _threshold_difference(
+    values: np.ndarray, threshold: float | np.ndarray
+) -> np.ndarray:
+    """Return signed distances from the threshold, treating roundoff as a tie."""
+    tied = np.isclose(values, threshold, rtol=1e-12, atol=1e-12)
+    return np.where(tied, 0.0, values - threshold)
 
 
 def deferral_eligibility(
@@ -643,7 +656,7 @@ def deferral_eligibility(
     under ``join="and"``.
     """
     tax_due = np.asarray(tax_due, dtype=float)
-    eligible = tax_due > 0
+    eligible = _threshold_difference(tax_due, 0.0) > 0
 
     if eligibility.owner_occupier:
         eligible &= np.isin(
@@ -651,15 +664,13 @@ def deferral_eligibility(
         )
 
     test = eligibility.age_or_income
-    if test.enabled:
+    if test is not None and test.enabled:
         parts = []
         if test.pension_age:
             parts.append(np.asarray(households["is_pension_age"], dtype=bool))
         if test.income_below is not None:
-            parts.append(
-                np.asarray(households["household_income"], dtype=float)
-                < test.income_below
-            )
+            income = np.asarray(households["household_income"], dtype=float)
+            parts.append(_threshold_difference(income, test.income_below) < 0)
         combine = np.logical_or if test.join == "or" else np.logical_and
         passed = parts[0]
         for part in parts[1:]:
@@ -670,13 +681,12 @@ def deferral_eligibility(
         income = np.maximum(
             np.asarray(households["household_income"], dtype=float), 0.0
         )
-        eligible &= tax_due > eligibility.tax_above_share_of_income * income
+        threshold = eligibility.tax_above_share_of_income * income
+        eligible &= _threshold_difference(tax_due, threshold) > 0
 
     if eligibility.land_value_floor is not None:
-        eligible &= (
-            np.asarray(households["land_value"], dtype=float)
-            >= eligibility.land_value_floor
-        )
+        land = np.asarray(households["land_value"], dtype=float)
+        eligible &= _threshold_difference(land, eligibility.land_value_floor) >= 0
 
     return eligible
 
@@ -695,7 +705,8 @@ def run_deferral(
     else:
         income = np.maximum(arrays["household_income"], 0.0)
         kept = params.amount_share_of_income * income
-        tax_now = np.where(eligible, np.minimum(tax, kept), tax)
+        above_share = _threshold_difference(tax, kept) > 0
+        tax_now = np.where(eligible & above_share, kept, tax)
     # Computing the deferred amount as a difference keeps 0 <= deferred <= tax
     # and tax_now <= tax exactly in floating point.
     deferred = tax - tax_now

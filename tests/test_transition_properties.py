@@ -6,9 +6,13 @@ import dataclasses
 import math
 
 import numpy as np
-from hypothesis import given, settings
+from hypothesis import example, given, settings
 from hypothesis import strategies as st
-from synthetic_transition_households import synthetic_households, with_weights
+from synthetic_transition_households import (
+    synthetic_households,
+    synthetic_threshold_households,
+    with_weights,
+)
 
 from uk_land_value_tax.transition import (
     AgeOrIncomeTest,
@@ -358,28 +362,72 @@ def test_net_change_never_rises_with_the_factor(households, factors):
 @given(
     households=synthetic_households(),
     params=deferral_params(),
-    power=st.integers(-8, 8),
+    scale=st.floats(1e-3, 1e3, **_FLOATS),
 )
-def test_deferral_is_invariant_to_scaling_weights(households, params, power):
-    # A power of two scales every weighted sum exactly, so the rate, every
-    # household's result and every eligibility flag must match exactly; any
-    # other factor could move a household sitting exactly on a threshold.
-    scale = 2.0**power
+@example(
+    households=synthetic_threshold_households([1126.4], income=25999.8),
+    params=DeferralParams(
+        deferred_amount_mode="above_share_of_income",
+        deferred_amount_share_of_income=0.05,
+    ),
+    scale=1000.0,
+)
+def test_deferral_is_invariant_to_scaling_weights(households, params, scale):
     base = run_deferral(households, params)
     scaled = run_deferral(
         with_weights(households, households["weight"] * scale), params
     )
-    assert scaled.swap.rate == base.swap.rate
+    # Rounding can change the rate slightly. Both membership decisions must
+    # still match exactly, including for rows with zero weight or shared IDs.
+    assert math.isclose(scaled.swap.rate, base.swap.rate, rel_tol=1e-12)
     np.testing.assert_array_equal(scaled.eligible, base.eligible)
-    np.testing.assert_array_equal(scaled.tax_due_now, base.tax_due_now)
-    np.testing.assert_array_equal(scaled.amount_deferred, base.amount_deferred)
-    np.testing.assert_array_equal(
-        scaled.net_change_first_year, base.net_change_first_year
-    )
+    np.testing.assert_array_equal(scaled.amount_deferred > 0, base.amount_deferred > 0)
+    for field in ("tax_due_now", "amount_deferred", "net_change_first_year"):
+        np.testing.assert_allclose(
+            getattr(scaled, field), getattr(base, field), rtol=1e-12, atol=1e-9
+        )
+    # Subtracting nearly equal amounts can leave a very small excess.
+    # Allow for rounding in the rate and sums at the scale of the full tax.
+    tax_roundoff = 16 * math.ulp(scaled.totals["land_value_tax_before_deferral"])
     for key, value in base.totals.items():
         expected = value if key == "rate" else value * scale
-        assert math.isclose(scaled.totals[key], expected, rel_tol=1e-12, abs_tol=1e-9)
+        tolerance = 1e-9
+        if key in {
+            "total_deferred",
+            "first_year_revenue_effect",
+            "interest_accrued_year_one",
+            "deferred_balance_end_of_year_one",
+        }:
+            tolerance = max(tolerance, tax_roundoff)
+        assert math.isclose(
+            scaled.totals[key], expected, rel_tol=1e-12, abs_tol=tolerance
+        )
     assert scaled.internal == base.internal
+
+
+@PROPERTY_SETTINGS
+@given(council_tax=st.integers(100, 4000), hundredths=st.integers(1, 1000))
+def test_decimal_share_tie_survives_weight_scaling(council_tax, hundredths):
+    # A single household's neutral tax equals its council tax at every weight.
+    # Setting income to twenty times that tax puts it exactly at the 5% share.
+    households = synthetic_threshold_households(
+        [hundredths / 100], council_tax=council_tax, income=20 * council_tax
+    )
+    eligibility = DeferralEligibility(tax_above_share_of_income=0.05)
+    tied = run_deferral(households, DeferralParams(eligibility=eligibility))
+    assert not tied.eligible[0]
+    assert tied.amount_deferred[0] == 0
+
+    # With only the amount threshold active, the household is eligible but
+    # has no excess to defer.
+    params = DeferralParams(
+        deferred_amount_mode="above_share_of_income",
+        deferred_amount_share_of_income=0.05,
+    )
+    excess = run_deferral(households, params)
+    assert excess.eligible[0]
+    assert excess.amount_deferred[0] == 0
+    assert excess.internal["distinct_survey_households_deferring"] == 0
 
 
 @PROPERTY_SETTINGS

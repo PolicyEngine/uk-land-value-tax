@@ -25,7 +25,7 @@ The loader rejects unknown keys, so a misspelt parameter fails loudly instead of
 
 ## `deferral.json`
 
-A household is eligible when it has land value tax to pay and passes every enabled test. Set a test to `null` to switch it off. The two yes-or-no tests, `owner_occupier` and `age_or_income.pension_age`, also switch off with `false`; the number thresholds take only `null`, and `false` there is an error. With every test off, every household with tax to pay is eligible.
+A household is eligible when it has land value tax to pay and passes every enabled test. Set a test to `null` to switch it off. This includes the whole `age_or_income` test, equivalent to `DeferralEligibility(age_or_income=None)` in Python. The two yes-or-no tests, `owner_occupier` and `age_or_income.pension_age`, also switch off with `false`. Numeric thresholds accept only `null` to switch them off. With every test off, every household with tax to pay is eligible.
 
 Switching a whole test on never adds a household. Inside `age_or_income`, though, the two parts combine by `join`: with `or`, turning on a second part widens the test and can add households; with `and` it narrows the test.
 
@@ -42,9 +42,23 @@ Switching a whole test on never adds a household. Inside `age_or_income`, though
 | `interest.annual_rate` | Interest charged on deferred sums |
 | `interest.year_one_accrual_fraction` | Part of a year over which year-one deferred sums accrue interest: 1 if all are deferred from the first day, 0.5 if they fall due evenly through the year |
 
-Negative incomes count as zero in both share-of-income rules. Interest is recorded for year one only and adds to the deferred balance; it is not revenue received. Every eligible household is treated as taking up deferral; no take-up rate is modelled. The rate stays at the full swap's rate, so deferral lowers first-year revenue rather than raising the rate.
+To disable the eligibility share in the supplied file, set `eligibility.tax_above_share_of_income` to `null`. Then either supply a number for `deferred_amount.share_of_income` to keep `above_share_of_income`, or change `deferred_amount.mode` to `all`.
 
-The result holds, per household, `eligible`, `tax_due_before_deferral`, `tax_due_now`, `amount_deferred`, `interest_year_one` and `net_change_first_year`; weighted `totals`, including `weighted_eligible_households` and `first_year_revenue_effect` (minus the total deferred); and an `internal` dict of distinct survey household counts across the whole input, which is never published. The disclosure pass works on cells of `source_household_id` values, which the constituency aggregator builds from the per-household `eligible` and `amount_deferred` arrays; the `internal` counts are a cross-check on those cells.
+Negative incomes count as zero in both share-of-income rules. For every eligibility threshold and the deferred excess, a value counts as equal to the threshold when the absolute difference is at most `1e-12 + 1e-12 * abs(threshold)`. This allows for rounding when weights change. A tie fails a strict test and passes the inclusive land value floor. Tax equal to the amount threshold leaves no excess to defer.
+
+The model adds year-one interest to the deferred balance and excludes it from revenue received. Every eligible household takes up the available deferral. The rate stays at the full swap's rate, so deferral reduces first-year revenue by the total deferred.
+
+The result gives each household's `eligible` flag, `tax_due_before_deferral`, `tax_due_now`, `amount_deferred`, `interest_year_one` and `net_change_first_year`. Weighted `totals` include `weighted_eligible_households` and `first_year_revenue_effect` (minus the total deferred).
+
+For disclosure, the constituency aggregator builds each cell's set of distinct `source_household_id` values after applying the relevant mask.
+
+| Group | Membership mask |
+|---|---|
+| All contributors | `weight > 0` |
+| Eligible households | `(weight > 0) & eligible` |
+| Deferring households | `(weight > 0) & (amount_deferred > 0)` |
+
+Zero-weight rows retain their household results. Clones of a contributing household count once per group. The `internal` counts use the same masks across the whole input for cross-checks and are never published.
 
 ## `phase_in.json`
 

@@ -54,6 +54,22 @@ def synthetic_small_households() -> dict:
     }
 
 
+def synthetic_threshold_households(weights, council_tax=1300, income=26000) -> dict:
+    """Illustrative owners whose default tax is exactly 5% of income."""
+    n = len(weights)
+    return {
+        "illustrative": True,
+        "weight": np.array(weights, dtype=float),
+        "source_household_id": np.array([f"synthetic-{i}" for i in range(n)]),
+        "tenure": np.full(n, "owner_outright"),
+        "is_pension_age": np.ones(n, dtype=bool),
+        "land_value": np.full(n, 100000.0),
+        "council_tax": np.full(n, council_tax, dtype=float),
+        "household_income": np.full(n, income, dtype=float),
+        "sdlt_annualised": np.full(n, 100.0),
+    }
+
+
 _FLOATS = {"allow_nan": False, "allow_infinity": False, "allow_subnormal": False}
 
 
