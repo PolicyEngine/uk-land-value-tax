@@ -24,8 +24,8 @@ Required attribution, which the map footer shows:
 ## How the committed file was made
 
 ```bash
-curl -sS "<query URL above>" -o pcon24_buc_esri.json
 cd dashboard
+curl -sS "<query URL above>" -o pcon24_buc_esri.json
 bun scripts/build_constituency_geometry.js pcon24_buc_esri.json
 ```
 
