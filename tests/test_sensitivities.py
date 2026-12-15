@@ -493,6 +493,21 @@ def test_only_changes_outside_the_rounding_margin_count_as_flips(band):
             assert comparison.share_sign_flipped == pytest.approx(0.5)
 
 
+def test_rounding_near_the_contraction_limit_stays_inside_the_band():
+    # Exact arithmetic gives changes of +1 and -1, the edges of the unchanged
+    # band. The solver's modulus is 0.867 here, which magnifies rounding in the
+    # weighted totals beyond a count of the operations on each payment.
+    data = synthetic_review_households([223173.1, 770140.63475], 327.67)
+    data["land_value"] = np.array([6_200_000.0, 34_711_000.0])
+    data["region"] = np.array(["B", "A"])
+    swap = capitalisation_swap(data, {"A": 0.99, "B": 0.82}, 0.027)
+    np.testing.assert_allclose(swap.net_change, [1.0, -1.0], rtol=1e-6)
+    comparison = compare_net_changes(
+        swap.net_change, [-100.0, 100.0], data["weight"], replaced=swap.replaced
+    )
+    assert comparison.share_sign_flipped == 0.0
+
+
 def test_midrank_groups_are_order_independent_and_do_not_chain():
     values = np.array([0.0, 1e-12, 1.5e-12])
     weights = np.array([1.0, 3.0, 2.0])
