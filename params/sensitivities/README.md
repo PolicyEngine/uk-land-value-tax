@@ -1,6 +1,8 @@
 # Sensitivity parameters
 
-These files feed `src/uk_land_value_tax/sensitivities.py`. Every value here is synthetic or illustrative: the files exist so the code and its tests run, and no result should be read from them. Each file says so with `"illustrative": true`, and the loaders refuse such a file unless the caller passes `allow_illustrative=True`, which only tests and examples do.
+These files contain synthetic inputs for tests and examples. Both set `"illustrative": true`. Only the Python boolean `True` in `allow_illustrative=True` opts in to reading them. Strings and numbers cannot opt in.
+
+The wheel omits these examples. Outside a source checkout, pass explicit paths to `load_rental_yields(path)` and `load_capitalisation_params(path)`. In a checkout, omitting the path selects the corresponding example and still requires the explicit opt-in.
 
 ## `rental_yields.synthetic.json`
 
@@ -16,4 +18,8 @@ A real run would take the discount rate from a stated source, such as long-run y
 
 ## Format
 
-Both files are JSON objects with a boolean `illustrative` field. Yields must lie in (0, 1]; the discount rate in (0, 1]; each theta in [0, 1]. The capitalisation solver also refuses settings where theta × static rate ÷ discount rate exceeds 0.9 (see `solve_capitalised_rate`).
+Both files are JSON objects with a boolean `illustrative` field. Yields and the discount rate must lie in (0, 1]. Each theta must lie in [0, 1]. The capitalisation solver also refuses settings where the land-weighted mean theta × static rate ÷ discount rate exceeds 0.9 (see `solve_capitalised_rate`).
+
+For this limit, rank ties and both edges of the unchanged band, the rounding margin is `1e-12 + 1e-12 * abs(threshold)`. An absolute difference within the margin counts as a tie. Each rank group uses its smallest value as its threshold. Ties at either band edge count as unchanged.
+
+When a swap calculates the changes, subtracting two large amounts can leave a small difference with rounding error on the scale of the tax. For each calculated change in a comparison, add `abs(tax) * float64_epsilon * (4 + 2 * ceil(log2(n)))` to the margin. With `n` households, this estimates rounding in the two weighted sums (a product and the levels of pairwise addition in each), the rate division and the household payment. This allowance affects only ranks and signs. It leaves the reported amounts, the contraction limit and direct comparisons without payment information unchanged.

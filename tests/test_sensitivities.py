@@ -8,6 +8,9 @@ from __future__ import annotations
 
 import json
 import math
+import runpy
+import shutil
+from itertools import permutations
 
 import numpy as np
 import pandas as pd
@@ -15,6 +18,7 @@ import pytest
 from hypothesis import assume, given, settings
 from hypothesis import strategies as st
 
+from uk_land_value_tax import sensitivities
 from uk_land_value_tax.analysis import REGION_ORDER
 from uk_land_value_tax.sensitivities import (
     ILLUSTRATIVE_CAPITALISATION_PATH,
@@ -39,6 +43,7 @@ from uk_land_value_tax.sensitivities import (
 )
 
 PROPERTY = settings(deadline=None, max_examples=80)
+WEIGHT_SCALES = (1e-60, 0.07, 0.29, 1.0, 1e60)
 
 REVENUE_RTOL = 1e-9
 POUNDS_ATOL = 1e-6
@@ -122,6 +127,13 @@ def weighted_total(weights, values):
     return float(np.dot(weights, values))
 
 
+def assert_revenue_neutral(data, result, expected, scale):
+    # Compare totals in the original units so the absolute tolerance scales too.
+    target = pytest.approx(expected, rel=REVENUE_RTOL, abs=POUNDS_ATOL)
+    assert result.revenue / scale == target
+    assert weighted_total(data["weight"], result.tax) / scale == target
+
+
 def two_region_synthetic_households():
     """Four synthetic households, two per region, with round numbers."""
     return {
@@ -191,35 +203,36 @@ def test_swaps_refuse_unknown_scenario_and_zero_land():
 @PROPERTY
 @given(synthetic_households(), synthetic_yields, scenarios)
 def test_both_bases_are_revenue_neutral(households, yields, scenario):
-    capital = capital_basis_swap(households, scenario)
-    rental = rental_basis_swap(households, yields, scenario)
-    w = households["weight"]
     replaced = households["council_tax"] + (
         households["sdlt_annualised"] if scenario == "B" else 0.0
     )
-    expected = weighted_total(w, replaced)
-    for result in (capital, rental):
-        assert result.revenue == pytest.approx(expected, rel=REVENUE_RTOL, abs=1e-6)
-        assert weighted_total(w, result.tax) == pytest.approx(
-            expected, rel=REVENUE_RTOL, abs=1e-6
-        )
-        assert result.rate >= 0
-        np.testing.assert_allclose(
-            result.net_change, result.replaced - result.tax, rtol=0, atol=POUNDS_ATOL
-        )
+    expected = weighted_total(households["weight"], replaced)
+    for scale in WEIGHT_SCALES:
+        data = scaled(households, scale)
+        capital = capital_basis_swap(data, scenario)
+        rental = rental_basis_swap(data, yields, scenario)
+        for result in (capital, rental):
+            assert_revenue_neutral(data, result, expected, scale)
+            assert result.rate >= 0
+            np.testing.assert_allclose(
+                result.net_change,
+                result.replaced - result.tax,
+                rtol=0,
+                atol=POUNDS_ATOL,
+            )
 
 
 @PROPERTY
 @given(synthetic_households(), st.floats(0.001, 1.0, allow_nan=False), scenarios)
 def test_uniform_yields_give_the_capital_basis_net_changes(households, yield_, scenario):
     uniform = {region: yield_ for region in REGION_ORDER}
-    capital = capital_basis_swap(households, scenario)
-    rental = rental_basis_swap(households, uniform, scenario)
-    np.testing.assert_allclose(rental.tax, capital.tax, rtol=1e-9, atol=POUNDS_ATOL)
-    np.testing.assert_allclose(
-        rental.net_change, capital.net_change, rtol=1e-9, atol=POUNDS_ATOL
-    )
-    assert rental.rate * yield_ == pytest.approx(capital.rate, rel=1e-9)
+    for scale in WEIGHT_SCALES:
+        data = scaled(households, scale)
+        capital = capital_basis_swap(data, scenario)
+        rental = rental_basis_swap(data, uniform, scenario)
+        np.testing.assert_array_equal(rental.tax, capital.tax)
+        np.testing.assert_array_equal(rental.net_change, capital.net_change)
+        assert rental.rate * yield_ == pytest.approx(capital.rate, rel=1e-9)
 
 
 @PROPERTY
@@ -233,10 +246,14 @@ def test_valuation_bases_are_invariant_to_scaling_weights(
     households, yields, scenario, factor
 ):
     base = compare_valuation_bases(households, yields, scenario)
-    other = compare_valuation_bases(scaled(households, factor), yields, scenario)
-    for a, b in ((base.capital, other.capital), (base.rental, other.rental)):
-        assert b.rate == pytest.approx(a.rate, rel=1e-9)
-        np.testing.assert_allclose(b.net_change, a.net_change, rtol=1e-9, atol=POUNDS_ATOL)
+    for scale in (*WEIGHT_SCALES, factor):
+        other = compare_valuation_bases(scaled(households, scale), yields, scenario)
+        for a, b in ((base.capital, other.capital), (base.rental, other.rental)):
+            assert b.rate == pytest.approx(a.rate, rel=1e-9)
+            np.testing.assert_allclose(
+                b.net_change, a.net_change, rtol=1e-9, atol=POUNDS_ATOL
+            )
+        assert_same_summaries(base.comparison, other.comparison)
 
 
 def test_rental_basis_moves_tax_toward_high_yield_regions():
@@ -306,6 +323,16 @@ def same_or_both_nan(x, y, tol=1e-9):
     return abs(x - y) <= tol
 
 
+def assert_same_summaries(base, other, atol=POUNDS_ATOL):
+    assert same_or_both_nan(other.rank_correlation, base.rank_correlation)
+    assert other.share_sign_flipped == pytest.approx(base.share_sign_flipped, abs=1e-12)
+    assert other.share_gain_to_loss == pytest.approx(base.share_gain_to_loss, abs=1e-12)
+    assert other.share_loss_to_gain == pytest.approx(base.share_loss_to_gain, abs=1e-12)
+    assert other.mean_absolute_shift == pytest.approx(
+        base.mean_absolute_shift, rel=1e-12, abs=atol
+    )
+
+
 @PROPERTY
 @given(paired_changes(integer_weights=True))
 def test_weighted_rank_correlation_matches_spearman_on_repeated_rows(pair):
@@ -317,36 +344,37 @@ def test_weighted_rank_correlation_matches_spearman_on_repeated_rows(pair):
         brute = math.nan
     else:
         brute = float(np.corrcoef(expanded_a, expanded_b)[0, 1])
-    assert same_or_both_nan(weighted_rank_correlation(a, b, w), brute)
-    np.testing.assert_allclose(
-        weighted_rank(a, w),
-        pd.Series(np.repeat(a, repeats)).rank(method="average").groupby(
-            np.repeat(np.arange(a.shape[0]), repeats)
-        ).first().to_numpy()
-        - 0.5,
-    )
+    ranks = expanded_a.groupby(np.repeat(np.arange(a.size), repeats)).first().to_numpy()
+    for scale in WEIGHT_SCALES:
+        assert same_or_both_nan(weighted_rank_correlation(a, b, w * scale), brute)
+        np.testing.assert_allclose(weighted_rank(a, w * scale) / scale, ranks - 0.5)
 
 
 @PROPERTY
 @given(paired_changes(), st.floats(0.0, 10.0, allow_nan=False))
 def test_comparison_summaries_are_consistent(pair, zero_band):
     a, b, w = pair
-    forward = compare_net_changes(a, b, w, zero_band)
-    backward = compare_net_changes(b, a, w, zero_band)
-    assert 0.0 <= forward.share_sign_flipped <= 1.0 + 1e-12
-    assert forward.share_sign_flipped == pytest.approx(
-        forward.share_gain_to_loss + forward.share_loss_to_gain
-    )
-    assert forward.share_gain_to_loss == pytest.approx(backward.share_loss_to_gain)
-    assert forward.share_sign_flipped == pytest.approx(backward.share_sign_flipped)
-    assert same_or_both_nan(forward.rank_correlation, backward.rank_correlation)
-    np.testing.assert_array_equal(forward.shift, b - a)
-    assert forward.mean_absolute_shift == pytest.approx(backward.mean_absolute_shift)
+    for scale in WEIGHT_SCALES:
+        weights = w * scale
+        forward = compare_net_changes(a, b, weights, zero_band)
+        backward = compare_net_changes(b, a, weights, zero_band)
+        assert 0.0 <= forward.share_sign_flipped <= 1.0 + 1e-12
+        assert forward.share_sign_flipped == pytest.approx(
+            forward.share_gain_to_loss + forward.share_loss_to_gain
+        )
+        assert forward.share_gain_to_loss == pytest.approx(backward.share_loss_to_gain)
+        assert forward.share_sign_flipped == pytest.approx(backward.share_sign_flipped)
+        assert same_or_both_nan(forward.rank_correlation, backward.rank_correlation)
+        np.testing.assert_array_equal(forward.shift, b - a)
+        assert forward.mean_absolute_shift == pytest.approx(
+            backward.mean_absolute_shift
+        )
 
-    same = compare_net_changes(a, a, w, zero_band)
-    assert same.share_sign_flipped == 0.0
-    assert same.mean_absolute_shift == 0.0
-    assert same_or_both_nan(same.rank_correlation, 1.0 if len(set(a)) > 1 else math.nan)
+        same = compare_net_changes(a, a, weights, zero_band)
+        assert same.share_sign_flipped == 0.0
+        assert same.mean_absolute_shift == 0.0
+        expected = 1.0 if len(set(a)) > 1 else math.nan
+        assert same_or_both_nan(same.rank_correlation, expected)
 
 
 @PROPERTY
@@ -354,20 +382,146 @@ def test_comparison_summaries_are_consistent(pair, zero_band):
 def test_comparison_is_invariant_to_scaling_weights(pair, factor):
     a, b, w = pair
     base = compare_net_changes(a, b, w)
-    other = compare_net_changes(a, b, w * factor)
-    assert same_or_both_nan(other.rank_correlation, base.rank_correlation)
-    assert other.share_sign_flipped == pytest.approx(base.share_sign_flipped, abs=1e-12)
-    assert other.share_gain_to_loss == pytest.approx(base.share_gain_to_loss, abs=1e-12)
-    assert other.mean_absolute_shift == pytest.approx(base.mean_absolute_shift, rel=1e-12)
+    for scale in (*WEIGHT_SCALES, factor):
+        other = compare_net_changes(a, b, w * scale)
+        assert_same_summaries(base, other, atol=1e-12)
 
 
 @PROPERTY
 @given(paired_changes())
 def test_rank_correlation_ignores_increasing_transforms(pair):
     a, b, w = pair
-    assert same_or_both_nan(
-        weighted_rank_correlation(3.0 * a + 7.0, b, w), weighted_rank_correlation(a, b, w)
-    )
+    for scale in WEIGHT_SCALES:
+        weights = w * scale
+        assert same_or_both_nan(
+            weighted_rank_correlation(3.0 * a + 7.0, b, weights),
+            weighted_rank_correlation(a, b, weights),
+        )
+
+
+def synthetic_review_households(council_tax, weight):
+    n = len(council_tax)
+    return {
+        "weight": np.full(n, weight),
+        "land_value": np.arange(1, n + 1) * 100_000.0,
+        "council_tax": np.array(council_tax, dtype=float),
+        "region": np.array(list("ABC")[:n]),
+    }
+
+
+@pytest.mark.parametrize("weight", WEIGHT_SCALES)
+def test_uniform_parameters_preserve_ties_and_static_payments(weight):
+    data = synthetic_review_households([1100, 2100, 2800], weight)
+    static = capital_basis_swap(data)
+    for run in capitalisation_scenarios(data, [1.0, dict.fromkeys("ABC", 1.0)], 0.05):
+        np.testing.assert_array_equal(run.result.tax, static.tax)
+        np.testing.assert_array_equal(run.result.net_change, static.net_change)
+        assert run.comparison_to_static.rank_correlation == pytest.approx(1.0)
+        assert run.comparison_to_static.mean_absolute_shift == 0.0
+
+    data = synthetic_review_households([1850, 3600, 5050], weight)
+    bases = compare_valuation_bases(data, dict.fromkeys("ABC", 0.04))
+    np.testing.assert_array_equal(bases.rental.tax, bases.capital.tax)
+    np.testing.assert_array_equal(bases.rental.net_change, bases.capital.net_change)
+    assert bases.comparison.rank_correlation == pytest.approx(1.0)
+
+    data = synthetic_review_households([1750, 3500], weight)
+    (run,) = capitalisation_scenarios(data, [1.0], 0.05, zero_band=0.0)
+    assert run.comparison_to_static.share_sign_flipped == 0.0
+
+
+@pytest.mark.parametrize("weight", (*WEIGHT_SCALES, 0.33, 0.37, 0.9, 1.7, 3.1, 4.9))
+def test_regional_yields_preserve_static_ties_and_band_edges(weight):
+    data = synthetic_review_households([1100, 2100, 2800], weight)
+    bases = compare_valuation_bases(data, {"A": 0.02, "B": 0.05, "C": 0.07})
+    # Static changes tie for first, rental changes strictly decrease.
+    assert bases.comparison.rank_correlation == pytest.approx(math.sqrt(3) / 2)
+
+    data = synthetic_review_households([999, 2001, 3000], weight)
+    bases = compare_valuation_bases(data, {"A": 0.02, "B": 0.07, "C": 0.05})
+    assert bases.comparison.share_sign_flipped == 0.0
+
+    data = synthetic_review_households([1699, 1701], weight)
+    data["land_value"][:] = 100_000
+    bases = compare_valuation_bases(data, {"A": 0.03, "B": 0.07})
+    assert bases.comparison.share_gain_to_loss == 0.0
+    assert bases.comparison.share_loss_to_gain == 0.0
+
+
+@pytest.mark.parametrize("weight", WEIGHT_SCALES)
+def test_large_payments_preserve_small_ties_and_band_edges(weight):
+    yields = {"A": 0.03, "B": 0.07}
+    data = synthetic_review_households([27_199, 27_201], weight)
+    data["land_value"][:] = 1_600_000
+    bases = compare_valuation_bases(data, yields)
+    assert bases.comparison.share_sign_flipped == 0.0
+
+    # Both static changes are exactly zero, so there is no order to correlate.
+    data = synthetic_review_households([28_000, 56_000], weight)
+    data["land_value"] *= 16
+    assert math.isnan(compare_valuation_bases(data, yields).comparison.rank_correlation)
+
+    # An actual difference outside the payment margin still counts.
+    data["council_tax"] += [1.000001, -1.000001]
+    bases = compare_valuation_bases(data, {"A": 0.07, "B": 0.03})
+    assert bases.comparison.share_sign_flipped == pytest.approx(1.0)
+
+
+@pytest.mark.parametrize("weight", WEIGHT_SCALES)
+def test_regional_theta_respects_unchanged_band(weight):
+    # At rate 0.01 the payments are 1000, 1600 and 2400. Changes of -1 and
+    # +1 are unchanged, even though both households cross zero.
+    data = synthetic_review_households([999, 1601, 2400], weight)
+    theta = {"A": 0.0, "B": 1.0, "C": 1.0}
+    (run,) = capitalisation_scenarios(data, [theta], 0.04)
+    assert run.comparison_to_static.share_sign_flipped == 0.0
+
+
+@pytest.mark.parametrize("band", [0.0, 1.0, 100.0])
+def test_only_changes_outside_the_rounding_margin_count_as_flips(band):
+    margin = 1e-12 + 1e-12 * band
+    inside, outside = band + margin * 0.9, band + margin * 1.1
+    a = [inside, -inside, outside, -outside]
+    b = [-200, 200, -200, 200]
+    for scale in WEIGHT_SCALES:
+        for before, after in ((a, b), (b, a)):
+            comparison = compare_net_changes(
+                before, after, np.full(4, scale), np.float16(band)
+            )
+            assert comparison.share_gain_to_loss == pytest.approx(0.25)
+            assert comparison.share_loss_to_gain == pytest.approx(0.25)
+            assert comparison.share_sign_flipped == pytest.approx(0.5)
+
+
+def test_midrank_groups_are_order_independent_and_do_not_chain():
+    values = np.array([0.0, 1e-12, 1.5e-12])
+    weights = np.array([1.0, 3.0, 2.0])
+    # The middle value ties with both neighbours. The last is too far
+    # from the smallest to join its group.
+    expected = np.array([2.0, 2.0, 5.0])
+    for permutation in permutations(range(3)):
+        order = list(permutation)
+        for scale in WEIGHT_SCALES:
+            ranks = weighted_rank(values[order], weights[order] * scale)
+            np.testing.assert_allclose(ranks / scale, expected[order])
+    # A zero-weight row cannot separate the two observed values.
+    assert math.isnan(weighted_rank_correlation(values, [1, 2, 3], [0, 1, 1]))
+
+
+@pytest.mark.parametrize("weight", WEIGHT_SCALES)
+def test_rank_correlation_at_common_weight_scales(weight):
+    assert weighted_rank_correlation([1, 2], [1, 2], [weight, weight]) == pytest.approx(1)
+
+
+@pytest.mark.parametrize("weight", WEIGHT_SCALES)
+def test_contraction_limit_is_inclusive_at_any_weight_scale(weight):
+    data = synthetic_review_households([900], weight)
+    assert capitalisation_swap(data, 1.0, 0.01).rate == pytest.approx(0.09)
+    data["council_tax"][:] = 900 + 1.8e-9
+    capitalisation_swap(data, 1.0, 0.01)
+    data["council_tax"][:] = 900 + 2e-9
+    with pytest.raises(CapitalisationDomainError, match="exceeds"):
+        capitalisation_swap(data, 1.0, 0.01)
 
 
 def test_rank_correlation_is_undefined_for_constant_net_changes():
@@ -402,7 +556,19 @@ def closed_form_rate(tau0, theta_bar, r):
     if tau0 == 0:
         return 0.0
     b = r - tau0
-    return 2.0 * tau0 * r / (b + math.sqrt(b * b + 4.0 * (1.0 - theta_bar) * tau0 * r))
+    a = 1.0 - theta_bar
+    root = math.hypot(b, 2.0 * math.sqrt(a * tau0 * r))
+    if b < 0:
+        # Within the contraction bound, b < 0 implies theta_bar < 1.
+        return (root - b) / (2.0 * a)
+    return 2.0 * tau0 * r / (b + root)
+
+
+def test_quadratic_root_when_the_static_rate_exceeds_the_discount_rate():
+    assert closed_form_rate(50.0, 0.0, 1e-8) == pytest.approx(50.0, rel=1e-14)
+    # A nonzero share in the same branch, within the contraction bound.
+    tau, _ = solve_capitalised_rate(50.0, 1e-10, 1e-8)
+    assert tau == pytest.approx(closed_form_rate(50.0, 1e-10, 1e-8), rel=1e-12)
 
 
 @st.composite
@@ -442,6 +608,13 @@ def test_solved_rate_rises_with_theta(domain, other_theta):
 def test_solver_returns_the_static_rate_exactly_at_theta_zero():
     assert solve_capitalised_rate(0.0123, 0.0, 0.05) == (0.0123, 1)
     assert solve_capitalised_rate(0.0, 1.0, 0.05) == (0.0, 1)
+
+
+def test_solver_converges_at_household_precision():
+    # The original update cycled between adjacent floats on this synthetic case.
+    args = (0.14483179149931588, 0.5330358335170134, 0.08790958359554701)
+    rate, _ = solve_capitalised_rate(*args, tol=math.ulp(1.0))
+    assert rate == pytest.approx(closed_form_rate(*args), rel=1e-14)
 
 
 def test_full_capitalisation_matches_the_textbook_price_fall():
@@ -490,23 +663,27 @@ def test_solver_accepts_the_contraction_bound_itself():
 @PROPERTY
 @given(synthetic_households(), discount_rates, scenarios)
 def test_theta_zero_reproduces_the_static_swap_exactly(households, r, scenario):
-    static = capital_basis_swap(households, scenario)
-    result = capitalisation_swap(households, 0.0, r, scenario)
-    assert result.rate == static.rate
-    assert result.static_rate == static.rate
-    np.testing.assert_array_equal(result.land_after, households["land_value"])
-    np.testing.assert_array_equal(result.land_wealth_change, np.zeros_like(result.land_after))
-    np.testing.assert_array_equal(result.tax, static.tax)
-    np.testing.assert_array_equal(result.net_change, static.net_change)
+    for scale in WEIGHT_SCALES:
+        data = scaled(households, scale)
+        static = capital_basis_swap(data, scenario)
+        result = capitalisation_swap(data, 0.0, r, scenario)
+        assert result.rate == static.rate
+        assert result.static_rate == static.rate
+        np.testing.assert_array_equal(result.land_after, households["land_value"])
+        np.testing.assert_array_equal(result.land_wealth_change, 0.0)
+        np.testing.assert_array_equal(result.tax, static.tax)
+        np.testing.assert_array_equal(result.net_change, static.net_change)
 
 
 @PROPERTY
 @given(capitalisable_households, thetas, thetas, discount_rates, scenarios)
 def test_household_rate_rises_with_theta(households, t1, t2, r, scenario):
     lo, hi = sorted((t1, t2))
-    rate_lo = capitalisation_swap(households, lo, r, scenario).rate
-    rate_hi = capitalisation_swap(households, hi, r, scenario).rate
-    assert rate_hi >= rate_lo * (1.0 - 1e-12)
+    for scale in WEIGHT_SCALES:
+        data = scaled(households, scale)
+        rate_lo = capitalisation_swap(data, lo, r, scenario).rate
+        rate_hi = capitalisation_swap(data, hi, r, scenario).rate
+        assert rate_hi >= rate_lo * (1.0 - 1e-12)
 
 
 region_thetas = st.fixed_dictionaries({region: thetas for region in REGION_ORDER})
@@ -522,36 +699,36 @@ region_thetas = st.fixed_dictionaries({region: thetas for region in REGION_ORDER
 def test_capitalisation_is_revenue_neutral_and_never_raises_land(
     households, theta, r, scenario
 ):
-    result = capitalisation_swap(households, theta, r, scenario)
-    w = households["weight"]
-    assert weighted_total(w, result.tax) == pytest.approx(
-        result.revenue, rel=REVENUE_RTOL, abs=1e-6
-    )
-    assert np.all(result.land_after >= 0.0)
-    assert np.all(result.land_after <= result.land_before)
-    assert np.all(result.land_wealth_change <= 0.0)
-    assert result.rate >= result.static_rate
-    expected_after = result.land_before * (
-        1.0 - result.theta * result.rate / (r + result.rate)
-    )
-    np.testing.assert_allclose(result.land_after, expected_after, rtol=1e-10)
+    for scale in WEIGHT_SCALES:
+        data = scaled(households, scale)
+        result = capitalisation_swap(data, theta, r, scenario)
+        expected = weighted_total(households["weight"], result.replaced)
+        assert_revenue_neutral(data, result, expected, scale)
+        assert np.all(result.land_after >= 0.0)
+        assert np.all(result.land_after <= result.land_before)
+        assert np.all(result.land_wealth_change <= 0.0)
+        assert result.rate >= result.static_rate
+        expected_after = result.land_before * (
+            1.0 - result.theta * result.rate / (r + result.rate)
+        )
+        np.testing.assert_allclose(result.land_after, expected_after, rtol=1e-10)
 
 
 @PROPERTY
 @given(capitalisable_households, thetas, discount_rates, scenarios)
 def test_uniform_theta_leaves_annual_payments_unchanged(households, theta, r, scenario):
-    static = capital_basis_swap(households, scenario)
-    result = capitalisation_swap(households, theta, r, scenario)
-    np.testing.assert_allclose(result.tax, static.tax, rtol=1e-9, atol=POUNDS_ATOL)
-    np.testing.assert_allclose(
-        result.net_change, static.net_change, rtol=1e-9, atol=POUNDS_ATOL
-    )
-    np.testing.assert_allclose(
-        result.land_wealth_change,
-        -theta * result.rate / (r + result.rate) * households["land_value"],
-        rtol=1e-9,
-        atol=POUNDS_ATOL,
-    )
+    for scale in WEIGHT_SCALES:
+        data = scaled(households, scale)
+        static = capital_basis_swap(data, scenario)
+        result = capitalisation_swap(data, theta, r, scenario)
+        np.testing.assert_array_equal(result.tax, static.tax)
+        np.testing.assert_array_equal(result.net_change, static.net_change)
+        np.testing.assert_allclose(
+            result.land_wealth_change,
+            -theta * result.rate / (r + result.rate) * households["land_value"],
+            rtol=1e-9,
+            atol=POUNDS_ATOL,
+        )
 
 
 @PROPERTY
@@ -565,14 +742,24 @@ def test_uniform_theta_leaves_annual_payments_unchanged(households, theta, r, sc
 def test_capitalisation_is_invariant_to_scaling_weights(
     households, theta, r, scenario, factor
 ):
-    base = capitalisation_swap(households, theta, r, scenario)
-    other = capitalisation_swap(scaled(households, factor), theta, r, scenario)
-    assert other.rate == pytest.approx(base.rate, rel=1e-9)
-    assert other.theta_bar == pytest.approx(base.theta_bar, rel=1e-9, abs=1e-12)
-    np.testing.assert_allclose(other.net_change, base.net_change, rtol=1e-9, atol=POUNDS_ATOL)
-    np.testing.assert_allclose(
-        other.land_wealth_change, base.land_wealth_change, rtol=1e-9, atol=POUNDS_ATOL
-    )
+    baseline = capitalisation_scenarios(households, [theta], r, scenario)[0]
+    base = baseline.result
+    for scale in (*WEIGHT_SCALES, factor):
+        data = scaled(households, scale)
+        run = capitalisation_scenarios(data, [theta], r, scenario)[0]
+        other = run.result
+        assert other.rate == pytest.approx(base.rate, rel=1e-9)
+        assert other.theta_bar == pytest.approx(base.theta_bar, rel=1e-9, abs=1e-12)
+        np.testing.assert_allclose(
+            other.net_change, base.net_change, rtol=1e-9, atol=POUNDS_ATOL
+        )
+        np.testing.assert_allclose(
+            other.land_wealth_change,
+            base.land_wealth_change,
+            rtol=1e-9,
+            atol=POUNDS_ATOL,
+        )
+        assert_same_summaries(baseline.comparison_to_static, run.comparison_to_static)
 
 
 @PROPERTY
@@ -580,10 +767,12 @@ def test_capitalisation_is_invariant_to_scaling_weights(
 def test_raising_one_regions_theta_never_lowers_the_rate(households, theta, r, region):
     raised = dict(theta)
     raised[region] = 1.0
-    assert (
-        capitalisation_swap(households, raised, r).rate
-        >= capitalisation_swap(households, theta, r).rate * (1.0 - 1e-12)
-    )
+    for scale in WEIGHT_SCALES:
+        data = scaled(households, scale)
+        assert (
+            capitalisation_swap(data, raised, r).rate
+            >= capitalisation_swap(data, theta, r).rate * (1.0 - 1e-12)
+        )
 
 
 def test_regional_theta_moves_the_annual_distribution():
@@ -620,6 +809,56 @@ def test_capitalisation_refuses_bad_parameters():
 # ---------------------------------------------------------------------------
 # Parameter files
 # ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("loader", [load_rental_yields, load_capitalisation_params])
+@pytest.mark.parametrize("opt_in", ["false", "true", 1, np.bool_(True)])
+def test_only_boolean_true_opts_in_to_illustrative_parameters(loader, opt_in):
+    with pytest.raises(SensitivityInputError, match="illustrative"):
+        loader(allow_illustrative=opt_in)
+
+
+def test_parameters_accept_real_numpy_scalars():
+    assert solve_capitalised_rate(0.01, np.int64(0), 0.05)[0] == 0.01
+    rate, _ = solve_capitalised_rate(np.float32(0.01), np.float32(0.5), np.int64(1))
+    assert rate == pytest.approx(closed_form_rate(0.01, 0.5, 1.0))
+    data = two_region_synthetic_households()
+    yields = {"NORTH_EAST": np.int64(1), "LONDON": np.float32(0.05)}
+    rental_basis_swap(data, yields)
+    capitalisation_swap(data, {"NORTH_EAST": np.int32(0), "LONDON": np.float32(1)}, 0.05)
+
+
+@pytest.mark.parametrize("value", [True, np.bool_(True), 1 + 0j])
+def test_parameters_refuse_booleans_and_complex_numbers(value):
+    for args in [(value, 0, 1), (0, value, 1), (0, 0, value)]:
+        with pytest.raises(CapitalisationDomainError, match="number"):
+            solve_capitalised_rate(*args)
+    data = two_region_synthetic_households()
+    with pytest.raises(SensitivityInputError, match="number"):
+        rental_basis_swap(data, {"NORTH_EAST": value, "LONDON": 0.05})
+    with pytest.raises(SensitivityInputError, match="zero_band"):
+        compare_net_changes([1], [2], [1], value)
+
+
+@pytest.mark.parametrize(
+    "loader, example",
+    [
+        ("load_rental_yields", "SYNTHETIC_RENTAL_YIELDS_PATH"),
+        ("load_capitalisation_params", "ILLUSTRATIVE_CAPITALISATION_PATH"),
+    ],
+)
+def test_installed_loaders_require_explicit_paths(tmp_path, loader, example):
+    package = tmp_path / "site-packages" / "uk_land_value_tax"
+    package.mkdir(parents=True)
+    module = shutil.copy(sensitivities.__file__, package)
+    installed = runpy.run_path(module)
+    load = installed[loader]
+    with pytest.raises(installed["SensitivityInputError"], match="explicit.*path"):
+        load(allow_illustrative=True)
+    path = getattr(sensitivities, example)
+    assert load(path, allow_illustrative=True) == getattr(sensitivities, loader)(
+        path, allow_illustrative=True
+    )
 
 
 def test_committed_parameter_files_are_marked_illustrative_and_refused_by_default():

@@ -37,7 +37,8 @@ from __future__ import annotations
 import json
 import math
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from numbers import Real
 from pathlib import Path
 
 import numpy as np
@@ -64,7 +65,8 @@ MAX_ANNUAL_RATE = 1.0
 """Yields and discount rates are annual fractions. Values above 1 are refused
 as a likely percentage typed in place of a fraction."""
 
-PARAMS_DIR = Path(__file__).resolve().parents[2] / "params" / "sensitivities"
+_SOURCE_DIR = Path(__file__).resolve().parent.parent
+PARAMS_DIR = _SOURCE_DIR.parent / "params" / "sensitivities"
 SYNTHETIC_RENTAL_YIELDS_PATH = PARAMS_DIR / "rental_yields.synthetic.json"
 ILLUSTRATIVE_CAPITALISATION_PATH = PARAMS_DIR / "capitalisation.illustrative.json"
 
@@ -75,6 +77,22 @@ class SensitivityInputError(ValueError):
 
 class CapitalisationDomainError(ValueError):
     """Capitalisation parameters outside the range where the solver is proven."""
+
+
+def _above_threshold(
+    value: float | np.ndarray,
+    threshold: float | np.ndarray,
+    roundoff: float | np.ndarray = 0.0,
+) -> bool | np.ndarray:
+    """Compare ranks, band edges and the contraction limit with one rounding rule.
+
+    A value ties the threshold when their absolute difference is at most
+    1e-12 + 1e-12 * abs(threshold). Only differences above that margin count
+    as strictly greater. Negate both operands to test the lower band edge.
+    For calculated net changes, add the payment roundoff estimated in
+    ``compare_net_changes`` for each operand.
+    """
+    return value - threshold > 1e-12 + 1e-12 * abs(threshold) + roundoff
 
 
 # ---------------------------------------------------------------------------
@@ -199,8 +217,10 @@ def revenue_neutral_rate(
     refuses a base that sums to zero, since no flat rate on it raises
     anything.
     """
-    revenue = float(np.dot(weights, replaced))
-    base_total = float(np.dot(weights, base))
+    # Contiguous sums use NumPy's pairwise reduction. The comparison margin
+    # below accounts for the depth of these two sums.
+    revenue = float(np.sum(weights * replaced))
+    base_total = float(np.sum(weights * base))
     if not base_total > 0:
         raise SensitivityInputError("the weighted tax base must be positive")
     return revenue / base_total, revenue
@@ -248,6 +268,11 @@ def capital_basis_swap(arrays: Mapping[str, object], scenario: str = "A") -> Swa
 # ---------------------------------------------------------------------------
 
 
+def _is_real_number(value: object) -> bool:
+    """Accept Python and NumPy real scalars, excluding booleans."""
+    return isinstance(value, Real) and not isinstance(value, (bool, np.bool_))
+
+
 def validate_yields(yields: Mapping[str, float]) -> dict[str, float]:
     """Check regional yields: finite, above zero and at most 1 (annual fractions)."""
     if not isinstance(yields, Mapping) or not yields:
@@ -256,7 +281,7 @@ def validate_yields(yields: Mapping[str, float]) -> dict[str, float]:
     for region, value in yields.items():
         if not isinstance(region, str):
             raise SensitivityInputError("yield keys must be region codes")
-        if isinstance(value, bool) or not isinstance(value, (int, float)):
+        if not _is_real_number(value):
             raise SensitivityInputError(f"yield for {region} must be a number")
         number = float(value)
         if not math.isfinite(number) or not 0 < number <= MAX_ANNUAL_RATE:
@@ -287,23 +312,34 @@ def rental_basis_swap(
     """
     data = validate_household_arrays(arrays, required_fields(scenario, needs_region=True))
     household_yield = _region_lookup(data["region"], validate_yields(yields), "yield")
-    return _swap(
-        "rental",
-        scenario,
-        data["weight"],
-        data["land_value"] * household_yield,
-        replaced_revenue(data, scenario),
-    )
+    land = data["land_value"]
+    base = land * household_yield
+    replaced = replaced_revenue(data, scenario)
+    if np.all(household_yield == household_yield[0]):
+        # The common yield cancels out. Keep static payments bit for bit.
+        static = _swap("capital", scenario, data["weight"], land, replaced)
+        return replace(
+            static, basis="rental", base=base, rate=static.rate / float(household_yield[0])
+        )
+    return _swap("rental", scenario, data["weight"], base, replaced)
 
 
-def _read_parameter_file(path: Path | str, allow_illustrative: bool) -> dict:
+def _read_parameter_file(
+    path: Path | str | None, example: Path, allow_illustrative: bool
+) -> dict:
+    if path is None:
+        if _SOURCE_DIR.name != "src" or not example.is_file():
+            raise SensitivityInputError(
+                "provide an explicit parameter path outside a source checkout"
+            )
+        path = example
     payload = json.loads(Path(path).read_text(encoding="utf-8"))
     if not isinstance(payload, dict):
         raise SensitivityInputError(f"{path} must hold a JSON object")
     flagged = payload.get("illustrative")
     if not isinstance(flagged, bool):
         raise SensitivityInputError(f"{path} must say whether it is illustrative")
-    if flagged and not allow_illustrative:
+    if flagged and allow_illustrative is not True:
         raise SensitivityInputError(
             f"{path} holds illustrative values; pass allow_illustrative=True "
             "only for tests and examples"
@@ -312,30 +348,35 @@ def _read_parameter_file(path: Path | str, allow_illustrative: bool) -> dict:
 
 
 def load_rental_yields(
-    path: Path | str = SYNTHETIC_RENTAL_YIELDS_PATH, *, allow_illustrative: bool = False
+    path: Path | str | None = None, *, allow_illustrative: bool = False
 ) -> dict[str, float]:
     """Read regional yields from a parameter file.
 
     The file is a JSON object with ``illustrative`` (bool) and ``yields``
     (region code to annual yield). Files marked illustrative load only with
     ``allow_illustrative=True``, so synthetic test values cannot reach a real
-    run by default.
+    run by default. Outside a source checkout, pass an explicit path.
     """
-    payload = _read_parameter_file(path, allow_illustrative)
+    payload = _read_parameter_file(
+        path, SYNTHETIC_RENTAL_YIELDS_PATH, allow_illustrative
+    )
     return validate_yields(payload.get("yields", {}))
 
 
 def load_capitalisation_params(
-    path: Path | str = ILLUSTRATIVE_CAPITALISATION_PATH,
+    path: Path | str | None = None,
     *,
     allow_illustrative: bool = False,
 ) -> dict[str, object]:
     """Read a capitalisation parameter file: ``discount_rate`` and ``theta_grid``.
 
     Values are checked against the solver's domain except the contraction
-    bound, which depends on the data.
+    bound, which depends on the data. Outside a source checkout, pass an
+    explicit path. Illustrative files require ``allow_illustrative=True``.
     """
-    payload = _read_parameter_file(path, allow_illustrative)
+    payload = _read_parameter_file(
+        path, ILLUSTRATIVE_CAPITALISATION_PATH, allow_illustrative
+    )
     discount_rate = _check_discount_rate(payload.get("discount_rate"))
     grid = payload.get("theta_grid")
     if not isinstance(grid, list) or not grid:
@@ -402,16 +443,40 @@ def _checked_weights(weights: object, length: int) -> np.ndarray:
 def weighted_rank(values: object, weights: object) -> np.ndarray:
     """Weighted mid-ranks: weight of lower values plus half the weight of ties.
 
+    Each group starts at its smallest value. Compare all candidates to that
+    value using the rounding margin in ``_above_threshold``, so row order
+    cannot affect membership and successive near-ties cannot extend a group.
+
     With whole-number weights this is the ordinary average rank of the data
     with each row repeated ``weight`` times, less one half, so correlations
     of these ranks match Spearman's on the repeated data.
     """
     v = _as_checked_vector(values, "values")
     w = _checked_weights(weights, v.shape[0])
+    return _midranks(v, w, np.zeros_like(v))
+
+
+def _midranks(v: np.ndarray, w: np.ndarray, roundoff: np.ndarray) -> np.ndarray:
     unique, inverse = np.unique(v, return_inverse=True)
-    group_weight = np.bincount(inverse, weights=w, minlength=unique.shape[0])
+    # Screen gaps in bulk. A gap wider than even the largest possible
+    # margin always starts a group. Check smaller gaps against the anchor.
+    gaps = _above_threshold(unique[1:], unique[:-1], 2 * roundoff.max())
+    groups = inverse
+    if not gaps.all():
+        errors = np.zeros_like(unique)
+        np.maximum.at(errors, inverse, roundoff)
+        starts = np.r_[True, gaps]
+        anchor = 0
+        for i in np.flatnonzero(~starts):
+            if starts[i - 1]:
+                anchor = i - 1
+            starts[i] = _above_threshold(
+                unique[i], unique[anchor], errors[i] + errors[anchor]
+            )
+        groups = (np.cumsum(starts) - 1)[inverse]
+    group_weight = np.bincount(groups, weights=w)
     below = np.cumsum(group_weight) - group_weight
-    return (below + group_weight / 2.0)[inverse]
+    return (below + group_weight / 2.0)[groups]
 
 
 def weighted_correlation(x: object, y: object, weights: object) -> float:
@@ -431,14 +496,33 @@ def weighted_correlation(x: object, y: object, weights: object) -> float:
     var_b = float(np.dot(w, db * db))
     if var_a <= 0 or var_b <= 0:
         return math.nan
-    corr = float(np.dot(w, da * db)) / math.sqrt(var_a * var_b)
+    corr = float(np.dot(w, da * db)) / (math.sqrt(var_a) * math.sqrt(var_b))
     return min(1.0, max(-1.0, corr))
 
 
 def weighted_rank_correlation(x: object, y: object, weights: object) -> float:
     """Weighted Spearman correlation: the weighted correlation of weighted ranks."""
+    a = _as_checked_vector(x, "x")
+    b = _as_checked_vector(y, "y", a.shape[0])
+    w = _checked_weights(weights, a.shape[0])
+    return _rank_correlation(a, b, w, np.zeros_like(a), np.zeros_like(b))
+
+
+def _rank_correlation(
+    a: np.ndarray,
+    b: np.ndarray,
+    w: np.ndarray,
+    error_a: np.ndarray,
+    error_b: np.ndarray,
+) -> float:
+    # Zero-weight rows must not anchor ties. Rank in shares of total weight
+    # so that changing the weight unit cannot overflow or underflow moments.
+    counted = w > 0
+    w = w[counted] / w.sum()
     return weighted_correlation(
-        weighted_rank(x, weights), weighted_rank(y, weights), weights
+        _midranks(a[counted], w, error_a[counted]),
+        _midranks(b[counted], w, error_b[counted]),
+        w,
     )
 
 
@@ -447,22 +531,45 @@ def compare_net_changes(
     net_b: object,
     weights: object,
     zero_band: float = DEFAULT_ZERO_BAND,
+    *,
+    replaced: object | None = None,
 ) -> NetChangeComparison:
-    """Compare two per-household net changes for the same households."""
+    """Compare net changes, counting ties at either band edge as unchanged.
+
+    The rounding rule in ``_above_threshold`` applies to ranks and signs only.
+    Reported shifts use the original amounts. When both swaps replace the
+    same revenue, pass its household amounts as ``replaced``. Subtracting a
+    large payment can leave a small change with payment-sized rounding error.
+    For each payment allow one float64 epsilon per product in each weighted
+    total, one per level of pairwise summation, one for the rate division
+    and one for the final multiplication. This is a first-order estimate
+    for non-negative weighted sums. Direct comparisons have no such addition.
+    """
     a = _as_checked_vector(net_a, "net_a")
     b = _as_checked_vector(net_b, "net_b", a.shape[0])
     w = _checked_weights(weights, a.shape[0])
-    if not math.isfinite(zero_band) or zero_band < 0:
+    if not _is_real_number(zero_band) or not math.isfinite(zero_band) or zero_band < 0:
         raise SensitivityInputError("zero_band must be finite and non-negative")
+    zero_band = float(zero_band)
+    if replaced is None:
+        error_a = error_b = np.zeros_like(a)
+    else:
+        amounts = _as_checked_vector(replaced, "replaced", a.size)
+        levels = (a.size - 1).bit_length()
+        relative_error = (2 * (1 + levels) + 2) * np.finfo(float).eps
+        error_a = relative_error * np.abs(amounts - a)
+        error_b = relative_error * np.abs(amounts - b)
     total = w.sum()
-    gain_a, loss_a = a > zero_band, a < -zero_band
-    gain_b, loss_b = b > zero_band, b < -zero_band
+    gain_a = _above_threshold(a, zero_band, error_a)
+    loss_a = _above_threshold(-a, zero_band, error_a)
+    gain_b = _above_threshold(b, zero_band, error_b)
+    loss_b = _above_threshold(-b, zero_band, error_b)
     gain_to_loss = float(np.dot(w, gain_a & loss_b)) / total
     loss_to_gain = float(np.dot(w, loss_a & gain_b)) / total
     shift = b - a
     return NetChangeComparison(
         shift=shift,
-        rank_correlation=weighted_rank_correlation(a, b, w),
+        rank_correlation=_rank_correlation(a, b, w, error_a, error_b),
         share_sign_flipped=gain_to_loss + loss_to_gain,
         share_gain_to_loss=gain_to_loss,
         share_loss_to_gain=loss_to_gain,
@@ -494,7 +601,11 @@ def compare_valuation_bases(
         capital=capital,
         rental=rental,
         comparison=compare_net_changes(
-            capital.net_change, rental.net_change, weights, zero_band
+            capital.net_change,
+            rental.net_change,
+            weights,
+            zero_band,
+            replaced=capital.replaced,
         ),
     )
 
@@ -505,7 +616,7 @@ def compare_valuation_bases(
 
 
 def _check_theta(value: object) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if not _is_real_number(value):
         raise CapitalisationDomainError(f"theta must be a number; got {value!r}")
     theta = float(value)
     if not math.isfinite(theta) or not 0.0 <= theta <= 1.0:
@@ -514,7 +625,7 @@ def _check_theta(value: object) -> float:
 
 
 def _check_discount_rate(value: object) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if not _is_real_number(value):
         raise CapitalisationDomainError(f"discount rate must be a number; got {value!r}")
     rate = float(value)
     if not math.isfinite(rate) or not 0.0 < rate <= MAX_ANNUAL_RATE:
@@ -560,7 +671,8 @@ def solve_capitalised_rate(
 
     Existence and uniqueness. Allowed: ``0 <= theta_bar <= 1``,
     ``0 < r <= 1``, ``tau0 >= 0`` and ``q = theta_bar * tau0 / r <=
-    MAX_CONTRACTION < 1``.
+    MAX_CONTRACTION < 1``. The inclusive limit uses the rounding margin in
+    ``_above_threshold``, which still keeps the modulus strictly below 1.
 
     - ``T`` is defined on ``[tau0, inf)``: ``tau / (r + tau) < 1`` and
       ``theta_bar <= 1`` keep the denominator at least ``r / (r + tau) > 0``.
@@ -586,16 +698,15 @@ def solve_capitalised_rate(
     ``tau0 > 0``. With ``theta_bar = 0``, ``T`` is the constant ``tau0`` and
     the solver returns the static rate exactly.
     """
-    for name, value in (("static rate", static_rate), ("theta_bar", theta_bar)):
-        if isinstance(value, bool) or not isinstance(value, (int, float)):
-            raise CapitalisationDomainError(f"{name} must be a number; got {value!r}")
+    if not _is_real_number(static_rate):
+        raise CapitalisationDomainError(f"static rate must be a number; got {static_rate!r}")
     tau0 = float(static_rate)
     if not math.isfinite(tau0) or tau0 < 0:
         raise CapitalisationDomainError(f"static rate must be finite and >= 0; got {static_rate}")
     theta_bar = _check_theta(theta_bar)
     r = _check_discount_rate(discount_rate)
     q = capitalisation_contraction(tau0, theta_bar, r)
-    if not q <= MAX_CONTRACTION:
+    if _above_threshold(q, MAX_CONTRACTION):
         raise CapitalisationDomainError(
             f"theta * static rate / discount rate = {q:.4g} exceeds {MAX_CONTRACTION}; "
             "the fixed point is not proven unique or quickly reached there"
@@ -603,10 +714,14 @@ def solve_capitalised_rate(
     if not (tol > 0 and max_iter >= 1):
         raise CapitalisationDomainError("tol must be positive and max_iter at least 1")
 
+    if tau0 == 0.0:
+        return tau0, 1
     bound_factor = q / (1.0 - q)
     tau = tau0
     for iteration in range(1, max_iter + 1):
-        following = tau0 / (1.0 - theta_bar * tau / (r + tau))
+        # Write tau / (r + tau) as 1 / (1 + r / tau). Each operation
+        # is monotone in its input, so rounding cannot create a cycle.
+        following = tau0 / (1.0 - theta_bar / (1.0 + r / tau))
         step = abs(following - tau)
         tau = following
         if step == 0.0 or bound_factor * step <= tol * tau:
@@ -699,8 +814,8 @@ def capitalisation_swap(
 
     A consequence worth knowing: with one ``theta`` for everyone, every
     household's land falls by the same proportion, so the higher rate on the
-    lower base collects exactly the static payment from each household
-    (``rate * land_after == static_rate * land_before`` up to rounding). The
+    lower base collects exactly the static payment from each household.
+    Return that payment directly to avoid introducing solver error. The
     annual distribution of gains and losses does not move; the whole effect
     is a one-off loss of land wealth proportional to land value. A theta that
     varies by region does move the annual distribution.
@@ -714,13 +829,21 @@ def capitalisation_swap(
     r = _check_discount_rate(discount_rate)
 
     static_rate, revenue = revenue_neutral_rate(weights, land, replaced)
-    weighted_land = weights * land
-    theta_bar = float(np.dot(weighted_land, household_theta)) / float(weighted_land.sum())
-    theta_bar = min(1.0, max(0.0, theta_bar))
-    rate, iterations = solve_capitalised_rate(static_rate, theta_bar, r)
+    uniform = np.all(household_theta == household_theta[0])
+    if uniform:
+        theta_bar = float(household_theta[0])
+    else:
+        weighted_land = weights * land
+        theta_bar = float(np.average(household_theta, weights=weighted_land))
+        theta_bar = min(1.0, max(0.0, theta_bar))
+    # Resolve the rate to near machine precision before subtracting annual
+    # payments from similar-sized amounts at the unchanged band.
+    rate, iterations = solve_capitalised_rate(
+        static_rate, theta_bar, r, tol=math.ulp(1.0)
+    )
 
     land_after = land * capitalisation_factor(rate, household_theta, r)
-    tax = rate * land_after
+    tax = static_rate * land if uniform else rate * land_after
     return CapitalisationResult(
         scenario=scenario,
         discount_rate=r,
@@ -764,7 +887,11 @@ def capitalisation_scenarios(
             CapitalisationScenario(
                 result=result,
                 comparison_to_static=compare_net_changes(
-                    static.net_change, result.net_change, weights, zero_band
+                    static.net_change,
+                    result.net_change,
+                    weights,
+                    zero_band,
+                    replaced=static.replaced,
                 ),
             )
         )
