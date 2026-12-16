@@ -1,3 +1,5 @@
+export const CODE_PATTERN = /^(E14|W07|S14|N05)[0-9]{6}$/;
+
 // Turn the quantised constituency GeoJSON (British National Grid in 100 m
 // units, y pointing north) into SVG paths (y pointing down). No projection
 // library is needed because the grid is already a flat map projection.

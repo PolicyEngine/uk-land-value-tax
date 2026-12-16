@@ -9,6 +9,7 @@ import {
 } from "../scripts/build_constituency_geometry.js";
 import {
   centreViewBoxOn,
+  CODE_PATTERN,
   clampViewBox,
   geometryToPath,
   isZoomed,
@@ -18,7 +19,6 @@ import {
   viewBoxForFeature,
   zoomViewBox,
 } from "../src/lib/constituency/geometry.js";
-import { CODE_PATTERN } from "../src/lib/constituency/contract.js";
 
 const ROOT = path.resolve(import.meta.dir, "..");
 const GEOMETRY_PATH = path.join(ROOT, "public/data/geo/westminster_2024_buc.geo.json");

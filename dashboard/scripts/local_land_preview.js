@@ -13,21 +13,19 @@
 // mean per household needs a denominator: <households.json> is
 // {"households": {"<constituency code>": <households>, ...}} from a source you
 // choose. Counts must be positive numbers. Omit codes without a count and
-// include at least one code from the land file. The script records its sha256.
+// include at least one code from the land file.
 //
-// The output fills only mean_land_value_gbp (every other figure is null), sets
-// "illustrative": false and names the Microcosm commit in its provenance. The
-// commit is read from git only when the land file is tracked in a Microcosm
-// checkout; for a copy, pass --microcosm-commit. The output goes to
-// dashboard/.local-preview/, which git ignores; --out-dir may name another
-// folder outside this repository, as long as it is in no git checkout or one
-// that ignores it.
-// Never commit the output and never point the deployed page at it;
-// `bun run dev` can load it through the development-only file picker on the
-// Constituencies tab.
+// The output records the Microcosm commit and each constituency's code,
+// name and mean_land_value_gbp. A missing count leaves a null mean.
+// The script reads the commit from git for tracked files in a Microcosm
+// checkout. For a copy, pass --microcosm-commit. The default destination is
+// dashboard/.local-preview/local_land_preview.json. An alternative --out-dir
+// outside this repository must be ignored by git or outside any checkout.
+// Never commit or publish the output. Open it with the development-only
+// file picker on the Constituencies tab under `bun run dev`.
 
 import { spawnSync } from "node:child_process";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import {
   closeSync,
   existsSync,
@@ -42,22 +40,16 @@ import {
 } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { CODE_PATTERN, validateAgainstSchema } from "../src/lib/constituency/contract.js";
+import { CODE_PATTERN } from "../src/lib/constituency/geometry.js";
+import { checkMicrocosmCommit } from "../src/lib/constituency/localPreview.js";
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const DASHBOARD_DIR = path.resolve(SCRIPT_DIR, "..");
 const REPO_DIR = path.resolve(DASHBOARD_DIR, "..");
 export const DEFAULT_OUT_DIR = path.join(DASHBOARD_DIR, ".local-preview");
-export const OUTPUT_NAME = "constituency_results.json";
+export const OUTPUT_NAME = "local_land_preview.json";
 const DEFAULT_GEOMETRY = path.join(DASHBOARD_DIR, "public", "data", "geo", "westminster_2024_buc.geo.json");
-const SCHEMA_PATH = path.resolve(DASHBOARD_DIR, "..", "schemas", "constituency_results.v1.json");
 const LAND_TOTALS_KIND = "uk_constituency_land_totals";
-const NOT_USED = "not used: land values only";
-const COMMIT_PATTERN = /^[0-9a-f]{7,40}(\+dirty)?$/;
-
-export function sha256(text) {
-  return createHash("sha256").update(text).digest("hex");
-}
 
 export function parseArgs(argv) {
   const options = { variant: "central" };
@@ -258,14 +250,8 @@ export function buildLocalPreview({
   names,
   microcosmCommit,
   variant = "central",
-  builtAt = new Date().toISOString(),
-  sourceName = "constituency_land_totals.json",
-  sourceSha256 = null,
-  householdsSha256 = null,
 }) {
-  if (!COMMIT_PATTERN.test(microcosmCommit ?? "")) {
-    throw new Error(`Microcosm commit ${JSON.stringify(microcosmCommit)} is not a git sha`);
-  }
+  checkMicrocosmCommit(microcosmCommit);
   const { codes, land } = checkLandTotals(landTotals, variant);
   const counts = checkHouseholds(households, codes);
 
@@ -279,54 +265,10 @@ export function buildLocalPreview({
     if (mean !== null && !Number.isFinite(mean)) {
       throw new Error(`The land total and household count for ${code} produce a non-finite mean`);
     }
-    return {
-      code,
-      name,
-      households: null,
-      mean_net_change_gbp: null,
-      share_better_off: null,
-      share_worse_off: null,
-      mean_lvt_gbp: null,
-      mean_council_tax_gbp: null,
-      mean_land_value_gbp: mean,
-      withheld: false,
-      withheld_reason: null,
-    };
+    return { code, name, mean_land_value_gbp: mean };
   });
 
-  return {
-    schema_version: "1",
-    illustrative: false,
-    provenance: {
-      microcosm_release: `microcosm@${microcosmCommit}`,
-      engine: { policyengine: NOT_USED, policyengine_uk: NOT_USED },
-      land_dataset_commit: microcosmCommit,
-      built_at: builtAt,
-      local_preview: {
-        note: "Local preview only: never commit or publish this file",
-        source_file: sourceName,
-        source_sha256: sourceSha256,
-        source_kind: landTotals.kind,
-        source_method: landTotals.method ?? null,
-        source_built_on: landTotals.built_on ?? null,
-        source_stock_date: landTotals.stock_date ?? null,
-        source_inputs_sha256: landTotals.inputs_sha256 ?? null,
-        variant,
-        households_sha256: householdsSha256,
-        rows_without_households: rows.filter((row) => row.mean_land_value_gbp === null).length,
-      },
-    },
-    scenario: {
-      id: "local-land-preview",
-      label: "Local preview of land values",
-      lvt_rate: 0,
-      revenue_neutral: false,
-      replaces: ["council_tax"],
-      year: Number.isInteger(landTotals.basis_year) ? landTotals.basis_year : 0,
-    },
-    geography: "westminster_2024",
-    rows,
-  };
+  return { microcosm_commit: microcosmCommit, rows };
 }
 
 export function loadNames(geometryPath = DEFAULT_GEOMETRY) {
@@ -359,7 +301,7 @@ function writePreview(outDir, preview) {
   return target;
 }
 
-export function runCli(argv, { now = () => new Date().toISOString(), log = console.log } = {}) {
+export function runCli(argv, { log = console.log } = {}) {
   const options = parseArgs(argv);
   const outDir = assertSafeOutDir(options.outDir ?? DEFAULT_OUT_DIR);
   const landText = readFileSync(options.landTotalsPath, "utf8");
@@ -381,18 +323,7 @@ export function runCli(argv, { now = () => new Date().toISOString(), log = conso
     names: loadNames(options.geometryPath ?? DEFAULT_GEOMETRY),
     microcosmCommit,
     variant: options.variant,
-    builtAt: now(),
-    sourceName: path.basename(options.landTotalsPath),
-    sourceSha256: sha256(landText),
-    householdsSha256: sha256(householdsText),
   });
-
-  if (existsSync(SCHEMA_PATH)) {
-    const errors = validateAgainstSchema(preview, JSON.parse(readFileSync(SCHEMA_PATH, "utf8")));
-    if (errors.length > 0) {
-      throw new Error(`Preview does not match the schema:\n${errors.join("\n")}`);
-    }
-  }
 
   const target = writePreview(outDir, preview);
   const filled = preview.rows.filter((row) => row.mean_land_value_gbp !== null).length;

@@ -25,18 +25,13 @@ import {
   OUTPUT_NAME,
   parseArgs,
   runCli,
-  sha256,
 } from "../scripts/local_land_preview.js";
-import { validateAgainstSchema } from "../src/lib/constituency/contract.js";
-import { NUMERIC_FIELDS } from "../src/lib/constituency/measures.js";
+import { readLocalPreview } from "../src/lib/constituency/localPreview.js";
 
 const ROOT = path.resolve(import.meta.dir, "..");
 const FIXTURES = path.join(import.meta.dir, "fixtures");
 const LAND_PATH = path.join(FIXTURES, "synthetic_constituency_land_totals.json");
 const HOUSEHOLDS_PATH = path.join(FIXTURES, "synthetic_constituency_households.json");
-const schema = JSON.parse(
-  readFileSync(path.join(ROOT, "..", "schemas/constituency_results.v1.json"), "utf8"),
-);
 const landTotals = JSON.parse(readFileSync(LAND_PATH, "utf8"));
 const households = JSON.parse(readFileSync(HOUSEHOLDS_PATH, "utf8"));
 const names = loadNames();
@@ -99,7 +94,6 @@ function build(overrides = {}) {
     households,
     names,
     microcosmCommit: COMMIT,
-    builtAt: "2000-01-01T00:00:00Z",
     ...overrides,
   });
 }
@@ -107,31 +101,39 @@ function build(overrides = {}) {
 describe("converter on synthetic land totals", () => {
   const preview = build();
 
-  test("writes a file that validates against the published schema", () => {
-    expect(validateAgainstSchema(preview, schema)).toEqual([]);
+  const geojson = { features: Array.from(names, ([code, name]) => ({ properties: { code, name } })) };
+
+  test("round trips only the commit, codes, names and means through the local reader", () => {
+    expect(readLocalPreview(JSON.parse(JSON.stringify(preview)), geojson)).toEqual({
+      microcosm_commit: COMMIT,
+      rows: [
+        { code: "E14001063", name: "Aldershot", mean_land_value_gbp: 100000 },
+        { code: "E14001064", name: "Aldridge-Brownhills", mean_land_value_gbp: 100000 },
+        { code: "E14001065", name: "Altrincham and Sale West", mean_land_value_gbp: 100000 },
+        { code: "W07000081", name: "Aberafan Maesteg", mean_land_value_gbp: null },
+      ],
+    });
   });
 
-  test("is not illustrative and names the Microcosm commit", () => {
-    expect(preview.illustrative).toBe(false);
-    expect(preview.provenance.microcosm_release).toBe(`microcosm@${COMMIT}`);
-    expect(preview.provenance.land_dataset_commit).toBe(COMMIT);
-    expect(preview.provenance.local_preview.variant).toBe("central");
-  });
-
-  test("fills only the mean land value, as land total over households", () => {
-    expect(preview.rows.map((row) => [row.code, row.name, row.mean_land_value_gbp])).toEqual([
-      ["E14001063", "Aldershot", 100000],
-      ["E14001064", "Aldridge-Brownhills", 100000],
-      ["E14001065", "Altrincham and Sale West", 100000],
-      ["W07000081", "Aberafan Maesteg", null],
-    ]);
-    for (const row of preview.rows) {
-      expect(row.withheld).toBe(false);
-      for (const field of NUMERIC_FIELDS.filter((f) => f !== "mean_land_value_gbp")) {
-        expect(row[field]).toBeNull();
-      }
+  test("rejects other formats, unknown or duplicate constituencies and invalid means", () => {
+    const row = preview.rows[0];
+    for (const invalid of [
+      null,
+      { schema_version: "2", illustrative: true },
+      { ...preview, scenario: {} },
+      { ...preview, microcosm_commit: "unknown" },
+      { ...preview, rows: [] },
+      { ...preview, rows: [row, row] },
+      { ...preview, rows: [{ ...row, code: "E14009999" }] },
+      { ...preview, rows: [{ ...row, name: "Wrong name" }] },
+      { ...preview, rows: [{ ...row, average_change: 0 }] },
+    ]) {
+      expect(() => readLocalPreview(invalid, geojson)).toThrow();
     }
-    expect(preview.provenance.local_preview.rows_without_households).toBe(1);
+    for (const mean of ["1", false, -1, NaN, Infinity, undefined]) {
+      const invalid = { ...preview, rows: [{ ...row, mean_land_value_gbp: mean }] };
+      expect(() => readLocalPreview(invalid, geojson)).toThrow(/mean land value/);
+    }
   });
 
   test("reads another variant when asked", () => {
@@ -160,7 +162,6 @@ describe("converter on synthetic land totals", () => {
     const counts = { E14001063: 2.5, E14001066: 11 };
     const partial = build({ households: { households: counts } });
     expect(partial.rows.map((row) => row.mean_land_value_gbp)).toEqual([400000000, null, null, null]);
-    expect(partial.provenance.local_preview.rows_without_households).toBe(3);
   });
 
   test("rejects unknown variants, mismatched lengths, bad commits and unknown codes", () => {
@@ -271,20 +272,13 @@ describe("command line", () => {
     const inode = statSync(previous).ino;
     const target = runCli(
       [LAND_PATH, "--households", HOUSEHOLDS_PATH, "--microcosm-commit", COMMIT, "--out-dir", outDir],
-      { now: () => "2000-01-01T00:00:00Z", log: () => {} },
+      { log: () => {} },
     );
-    expect(target).toBe(path.join(outDir, "constituency_results.json"));
+    expect(target).toBe(path.join(outDir, "local_land_preview.json"));
     expect(statSync(target).ino).not.toBe(inode);
     expect(readdirSync(outDir)).toEqual([OUTPUT_NAME]);
     const written = JSON.parse(readFileSync(target, "utf8"));
-    expect(written).toEqual(
-      build({
-        sourceName: "synthetic_constituency_land_totals.json",
-        sourceSha256: sha256(readFileSync(LAND_PATH, "utf8")),
-        householdsSha256: sha256(readFileSync(HOUSEHOLDS_PATH, "utf8")),
-      }),
-    );
-    expect(written.provenance.local_preview.source_sha256).toMatch(/^[0-9a-f]{64}$/);
+    expect(written).toEqual(build());
   });
 
   test("reads the commit only for a file git tracks in a Microcosm checkout", () => {
@@ -325,8 +319,7 @@ describe("command line", () => {
       { log: () => {} },
     );
     const written = JSON.parse(readFileSync(target, "utf8"));
-    expect(written.provenance.microcosm_release).toBe(`microcosm@${head}`);
-    expect(written.provenance.land_dataset_commit).toBe(head);
+    expect(written.microcosm_commit).toBe(head);
   });
 
   test("refuses to borrow this repository's commit for a land file kept here", () => {
@@ -362,7 +355,7 @@ describe("command line", () => {
       { encoding: "utf8" },
     );
     expect(ok.status).toBe(0);
-    expect(existsSync(path.join(outDir, "constituency_results.json"))).toBe(true);
+    expect(existsSync(path.join(outDir, "local_land_preview.json"))).toBe(true);
     const bad = spawnSync(
       process.execPath,
       [path.join(ROOT, "scripts/local_land_preview.js"), LAND_PATH, "--households", HOUSEHOLDS_PATH, "--variant", "nope", "--microcosm-commit", COMMIT, "--out-dir", outDir],
