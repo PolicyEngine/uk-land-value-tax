@@ -3,7 +3,7 @@ function compareNames(a, b) {
 }
 
 function hasValue(row, key) {
-  return !row.withheld && typeof row[key] === "number" && Number.isFinite(row[key]);
+  return row[key]?.tier !== "withheld" && Number.isFinite(row[key]?.value);
 }
 
 // Sort by name or by a numeric field. Rows without a figure (withheld or
@@ -20,8 +20,8 @@ export function sortRows(rows, key = "name", direction = "asc") {
     if (aHas !== bHas) {
       return aHas ? -1 : 1;
     }
-    if (aHas && a[key] !== b[key]) {
-      return sign * (a[key] - b[key]);
+    if (aHas && a[key].value !== b[key].value) {
+      return sign * (a[key].value - b[key].value);
     }
     return compareNames(a, b);
   });

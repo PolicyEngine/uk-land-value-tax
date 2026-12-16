@@ -25,15 +25,10 @@ function Dashboard() {
   const searchParams = useSearchParams();
   const router = useRouter();
 
-  const [activeTab, setActiveTab] = useState(() => getInitialTab(searchParams.get("tab")));
+  const activeTab = getInitialTab(searchParams.get("tab"));
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-
-  useEffect(() => {
-    const tabParam = searchParams.get("tab");
-    setActiveTab(getInitialTab(tabParam));
-  }, [searchParams]);
 
   useEffect(() => {
     async function loadData() {
@@ -55,7 +50,7 @@ function Dashboard() {
   }, []);
 
   function handleTabChange(tab) {
-    setActiveTab(tab);
+    if (tab === activeTab) return;
     if (tab === "reform") {
       router.replace("/", { scroll: false });
       return;
@@ -111,7 +106,10 @@ function Dashboard() {
         </div>
 
         {activeTab === "constituencies" ? (
-          <ConstituencyTab />
+          <ConstituencyTab
+            searchParams={searchParams}
+            onNavigate={(url) => router.replace(url, { scroll: false })}
+          />
         ) : (
           <>
             {error && (

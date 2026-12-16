@@ -20,22 +20,22 @@ import {
   viewBoxForFeature,
   zoomViewBox,
 } from "../../lib/constituency/geometry";
-import { WITHHELD_MESSAGE } from "../../lib/constituency/measures";
+import { figureParts } from "../../lib/constituency/measures";
 
 const BORDER_COLOR = "#FFFFFF";
 const HIGHLIGHT_COLOR = "#101828";
 const DRAG_THRESHOLD_PX = 4;
 
 export function describeRow(row, measure) {
-  const status = classifyRow(row, measure.id);
-  if (status === "withheld") return WITHHELD_MESSAGE;
-  if (status === "missing") return "No data";
-  return `${measure.label}: ${measure.format(row[measure.id])}`;
+  const parts = figureParts(row?.[measure.id], measure);
+  return classifyRow(row, measure.id) === "value"
+    ? `${measure.label}. ${parts.join(". ")}`
+    : parts[0];
 }
 
 // The 650 constituency paths. Memoised so hovering, which only moves the
 // tooltip and the outline overlay, does not re-render every path.
-const PathLayer = memo(function PathLayer({ features, fills, statuses, labels, tabbableCode }) {
+const PathLayer = memo(function PathLayer({ features, fills, statuses, labels, tabbableCode, selectedCode }) {
   return (
     <g>
       {features.map((feature) => (
@@ -52,6 +52,7 @@ const PathLayer = memo(function PathLayer({ features, fills, statuses, labels, t
           className="constituency-path"
           role="button"
           aria-label={labels.get(feature.code)}
+          aria-pressed={feature.code === selectedCode}
           tabIndex={feature.code === tabbableCode ? 0 : -1}
         />
       ))}
@@ -369,6 +370,7 @@ export default function ConstituencyMap({
           statuses={statuses}
           labels={labels}
           tabbableCode={tabbableCode}
+          selectedCode={selectedCode}
         />
         <Outline feature={selectedFeature} width={2.5} />
         <Outline feature={focusFeature} width={2} dashed />

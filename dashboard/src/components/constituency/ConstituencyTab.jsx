@@ -2,110 +2,104 @@
 
 import { useEffect, useState } from "react";
 import ConstituencyView from "./ConstituencyView";
-import { checkContractShape } from "../../lib/constituency/contract";
+import { readResults } from "../../lib/constituency/contract";
+import { prepareMapFeatures } from "../../lib/constituency/geometry";
+import { readLocalPreview } from "../../lib/constituency/localPreview";
 
 const BASE_PATH = process.env.NEXT_PUBLIC_BASE_PATH || "";
-export const RESULTS_URL = `${BASE_PATH}/data/constituency_results.json`;
-export const GEOMETRY_URL = `${BASE_PATH}/data/geo/westminster_2024_buc.geo.json`;
 
-async function fetchJson(url) {
-  const response = await fetch(url);
-  if (!response.ok) {
-    throw new Error(`${url} returned ${response.status}`);
+export async function loadConstituencies(signal) {
+  async function request(file) {
+    const response = await fetch(`${BASE_PATH}/data/${file}`, { signal });
+    if (!response.ok) throw new Error("Missing constituency data");
+    return response;
   }
-  return response.json();
+
+  const [meta, geojson, csv] = await Promise.all([
+    request("constituency/results.meta.json").then((res) => res.json()),
+    request("geo/westminster_2024_buc.geo.json").then((res) => res.json()),
+    request("constituency/results.csv"),
+  ]);
+  const chunks = csv.body.pipeThrough(new TextDecoderStream("utf-8", { fatal: true }));
+  const data = await readResults(meta, geojson, chunks);
+  return { data, geojson, map: prepareMapFeatures(geojson) };
 }
 
-// Development only: open a file written by scripts/local_land_preview.js
-// (dashboard/.local-preview/) in this browser. It never leaves the browser,
-// and production builds drop this control.
-function LocalPreviewPicker({ onLoad }) {
+// Development only. The file stays in the browser.
+function LocalPreviewPicker({ onLoad, geojson }) {
   const [message, setMessage] = useState(null);
   return (
     <div className="mb-6 rounded-2xl border border-dashed border-slate-300 bg-white p-4 text-sm text-slate-600">
       <label className="flex flex-wrap items-center gap-3">
-        <span>Development only: open a local preview file</span>
+        <span>Development only. Open a local land preview</span>
         <input
+          className="max-w-full"
           type="file"
           accept="application/json,.json"
           onChange={async (event) => {
             const file = event.target.files?.[0];
             if (!file) return;
             try {
-              const parsed = JSON.parse(await file.text());
-              const errors = checkContractShape(parsed);
-              if (errors.length > 0) {
-                setMessage(`Not a constituency results file: ${errors.slice(0, 3).join("; ")}`);
-                return;
-              }
+              const preview = readLocalPreview(JSON.parse(await file.text()), geojson);
               setMessage(`Showing ${file.name} from this computer. It is not published anywhere.`);
-              onLoad(parsed);
-            } catch (error) {
-              setMessage(`Could not read ${file.name}: ${error.message}`);
+              onLoad(preview);
+            } catch {
+              setMessage("Could not open this file. Choose a valid local land preview.");
             }
           }}
         />
       </label>
-      {message ? <p role="status" className="mt-2 text-xs text-slate-500">{message}</p> : null}
+      {message ? <p role="status" className="mt-2 text-xs break-all text-slate-600">{message}</p> : null}
     </div>
   );
 }
 
-export default function ConstituencyTab() {
+export default function ConstituencyTab({ searchParams, onNavigate } = {}) {
   const [state, setState] = useState({ status: "loading" });
-  const [localData, setLocalData] = useState(null);
-  const [localLoads, setLocalLoads] = useState(0);
+  const [local, setLocal] = useState(null);
 
   useEffect(() => {
-    let cancelled = false;
-    Promise.all([fetchJson(RESULTS_URL), fetchJson(GEOMETRY_URL)])
-      .then(([data, geojson]) => {
-        const errors = checkContractShape(data);
-        if (errors.length > 0) {
-          throw new Error(`constituency_results.json is not valid: ${errors.slice(0, 3).join("; ")}`);
-        }
-        if (!cancelled) setState({ status: "ready", data, geojson });
+    const controller = new AbortController();
+    loadConstituencies(controller.signal)
+      .then((result) => {
+        if (!controller.signal.aborted) setState({ status: "ready", ...result });
       })
-      .catch((error) => {
-        if (!cancelled) setState({ status: "error", message: error.message });
+      .catch(() => {
+        if (!controller.signal.aborted) setState({ status: "error" });
       });
-    return () => {
-      cancelled = true;
-    };
+    return () => controller.abort();
   }, []);
 
   if (state.status === "loading") {
     return (
-      <p className="rounded-2xl border border-slate-200 bg-white p-6 text-sm text-slate-500">
+      <p role="status" className="rounded-2xl border border-slate-200 bg-white p-6 text-sm text-slate-500">
         Loading constituency results...
       </p>
     );
   }
   if (state.status === "error") {
     return (
-      <p className="rounded-2xl border border-red-200 bg-red-50 p-6 text-sm text-red-700">
-        Error: {state.message}
+      <p role="alert" className="rounded-2xl border border-red-200 bg-red-50 p-6 text-sm text-red-700">
+        Could not show constituency results. The data is missing or does not match the expected format.
       </p>
     );
   }
 
-  const picker =
-    process.env.NODE_ENV === "development" ? (
-      <LocalPreviewPicker
-        onLoad={(parsed) => {
-          setLocalData(parsed);
-          setLocalLoads((count) => count + 1);
-        }}
-      />
-    ) : null;
-
   return (
     <>
-      {picker}
+      {process.env.NODE_ENV === "development" ? (
+        <LocalPreviewPicker
+          geojson={state.geojson}
+          onLoad={(preview) => setLocal((old) => ({ preview, key: (old?.key ?? 0) + 1 }))}
+        />
+      ) : null}
       <ConstituencyView
-        key={localData ? `local-${localLoads}` : "published"}
-        data={localData ?? state.data}
-        geojson={state.geojson}
+        key={local?.key ?? "published"}
+        preview={local?.preview}
+        data={local ? null : state.data}
+        map={state.map}
+        searchParams={searchParams}
+        onNavigate={onNavigate}
       />
     </>
   );

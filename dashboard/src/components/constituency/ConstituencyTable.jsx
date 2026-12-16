@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { TABLE_COLUMNS, WITHHELD_MESSAGE } from "../../lib/constituency/measures";
+import Figure from "./Figure";
 import { nextSortState, sortRows } from "../../lib/constituency/sortRows";
 
 const NAME_COLUMN = { id: "name", label: "Constituency" };
@@ -19,23 +19,7 @@ function SortButton({ column, sort, onSort }) {
   );
 }
 
-function Blank({ label }) {
-  return (
-    <>
-      <span aria-hidden="true">—</span>
-      <span className="sr-only">{label}</span>
-    </>
-  );
-}
-
-function cellContent(row, column) {
-  const value = row[column.id];
-  if (row.withheld) return <Blank label="Withheld" />;
-  if (typeof value !== "number" || !Number.isFinite(value)) return <Blank label="No data" />;
-  return column.format(value);
-}
-
-export default function ConstituencyTable({ rows, columns = TABLE_COLUMNS, selectedCode, onShowOnMap }) {
+export default function ConstituencyTable({ rows, columns, selectedCode, onShowOnMap }) {
   const [sort, setSort] = useState({ key: "name", direction: "asc" });
   const sorted = useMemo(() => sortRows(rows, sort.key, sort.direction), [rows, sort]);
 
@@ -43,7 +27,7 @@ export default function ConstituencyTable({ rows, columns = TABLE_COLUMNS, selec
     <div className="constituency-table-wrap" tabIndex={0} role="region" aria-label="Constituency results table">
       <table className="data-table constituency-table">
         <caption className="sr-only">
-          {`Results for ${rows.length} constituencies. Select a column heading to sort; rows without a figure always sort last.`}
+          {`Results for ${rows.length} constituencies. Select a column heading to sort. Rows without a figure always sort last.`}
         </caption>
         <thead>
           <tr>
@@ -70,26 +54,17 @@ export default function ConstituencyTable({ rows, columns = TABLE_COLUMNS, selec
             <tr
               key={row.code}
               data-code={row.code}
-              data-withheld={row.withheld ? "true" : undefined}
+              aria-current={row.code === selectedCode ? "true" : undefined}
               className={row.code === selectedCode ? "selected" : ""}
             >
               <th scope="row" className="font-medium">
                 <button type="button" className="table-name-button" onClick={() => onShowOnMap(row.code)}>
                   {row.name}
                 </button>
-                {row.withheld ? (
-                  <span className="withheld-badge" title={WITHHELD_MESSAGE}>
-                    Withheld
-                  </span>
-                ) : null}
               </th>
               {columns.map((column) => (
-                <td
-                  key={column.id}
-                  className={`text-right tabular-nums ${row.withheld ? "text-slate-400" : ""}`}
-                  title={row.withheld ? WITHHELD_MESSAGE : undefined}
-                >
-                  {cellContent(row, column)}
+                <td key={column.id} className="text-right align-top tabular-nums">
+                  <Figure figure={row[column.id]} measure={column} />
                 </td>
               ))}
             </tr>

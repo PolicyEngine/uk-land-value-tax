@@ -423,9 +423,14 @@
     padding: 10px 12px;
   }
 
+  .constituency-table th {
+    text-transform: none;
+    letter-spacing: normal;
+  }
+
   .constituency-table td {
+    min-width: 168px;
     padding: 10px 12px;
-    white-space: nowrap;
   }
 
   .constituency-table tbody th {
@@ -454,16 +459,6 @@
   .table-name-button:hover {
     color: var(--pe-color-primary-700);
     text-decoration: underline;
-  }
-
-  .withheld-badge {
-    margin-left: 8px;
-    border-radius: 999px;
-    background: var(--pe-color-gray-100);
-    padding: 2px 8px;
-    font-size: 0.7rem;
-    font-weight: var(--pe-font-weight-medium);
-    color: var(--pe-color-gray-600);
   }
 }
 

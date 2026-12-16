@@ -1,46 +1,35 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import path from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { buildLocalPreview, loadNames } from "../scripts/local_land_preview.js";
-import ConstituencyView from "../src/components/constituency/ConstituencyView.jsx";
-import { BOUNDARY_ATTRIBUTION } from "../src/lib/constituency/attribution.js";
-import { WITHHELD_FILL } from "../src/lib/constituency/colorScale.js";
-import { WITHHELD_MESSAGE } from "../src/lib/constituency/measures.js";
+import ConstituencyView from "../src/components/constituency/ConstituencyView";
+import { describeRow } from "../src/components/constituency/ConstituencyMap";
+import SelectedDetails, { AboutData } from "../src/components/constituency/SelectedDetails";
+import { BOUNDARY_ATTRIBUTION } from "../src/lib/constituency/attribution";
+import { WITHHELD_FILL } from "../src/lib/constituency/colorScale";
+import { prepareMapFeatures } from "../src/lib/constituency/geometry";
+import { getMeasure, MAP_MEASURES, WITHHELD_MESSAGE } from "../src/lib/constituency/measures";
+import { first, geojson, meta, results } from "./fixtures/illustrativeResults";
 import households from "./fixtures/synthetic_constituency_households.json";
 import landTotals from "./fixtures/synthetic_constituency_land_totals.json";
 
-const ROOT = path.resolve(import.meta.dir, "..");
-const fixture = JSON.parse(readFileSync(path.join(ROOT, "public/data/constituency_results.json"), "utf8"));
-const geojson = JSON.parse(
-  readFileSync(path.join(ROOT, "public/data/geo/westminster_2024_buc.geo.json"), "utf8"),
-);
-const geoReadme = readFileSync(path.join(ROOT, "public/data/geo/README.md"), "utf8");
+const map = prepareMapFeatures(geojson);
+const average = getMeasure("average_change");
+const [scenario, second] = meta.scenarios;
 
 function render(props) {
-  return renderToStaticMarkup(<ConstituencyView data={fixture} geojson={geojson} {...props} />);
+  return renderToStaticMarkup(<ConstituencyView data={results} map={map} {...props} />);
+}
+
+function details(props) {
+  return renderToStaticMarkup(
+    <SelectedDetails data={results} code="E14001063" scenario={scenario} measure={average} {...props} />,
+  );
 }
 
 function count(html, needle) {
   return html.split(needle).length - 1;
 }
-
-describe("illustrative banner", () => {
-  test("shows on illustrative data", () => {
-    const html = render();
-    expect(html).toContain('aria-label="Illustrative data"');
-    expect(html).toContain("Illustrative data</p>");
-  });
-
-  test("does not show when illustrative is false", () => {
-    const html = render({ data: { ...fixture, illustrative: false } });
-    expect(html).not.toContain("Illustrative data");
-  });
-
-  test("shows in the table view too", () => {
-    expect(render({ initialView: "table" })).toContain('aria-label="Illustrative data"');
-  });
-});
 
 describe("synthetic land preview", () => {
   const preview = buildLocalPreview({
@@ -50,110 +39,157 @@ describe("synthetic land preview", () => {
     microcosmCommit: "abcdef1",
   });
 
-  test("older previews use the current land-only heading in place of their scenario label", () => {
-    const scenario = { ...preview.scenario, label: "Local preview: land values only, no reform modelled" };
-    const html = render({ data: { ...preview, scenario }, initialView: "table" });
-    expect(html).toContain("Local preview of land values");
-    expect(html).not.toContain(scenario.label);
-  });
-
   for (const initialView of ["map", "table"]) {
-    test(`the ${initialView} shows only land values and hides the required scenario placeholders`, () => {
-      const html = render({ data: preview, initialView });
+    test(`the ${initialView} shows only local land values`, () => {
+      const html = render({ data: null, preview, initialView });
       expect(html).toContain("Local preview of land values");
       expect(html).toContain("Mean land value");
-      expect(html).toContain("microcosm@abcdef1");
-      expect(html).not.toMatch(/scenario|reform|replaces|council tax|land value tax/i);
-      expect(html).not.toMatch(/net change|better off|worse off/i);
+      expect(html).toContain("Microcosm commit");
+      expect(html).toContain("abcdef1");
+      expect(html).not.toMatch(/scenario|reform|replaces|council tax|land value tax|90% interval|Illustrative data/i);
       if (initialView === "table") expect(count(html, 'scope="col"')).toBe(2);
+      else expect(count(html, 'data-status="missing"')).toBe(647);
     });
   }
 });
 
-describe("map", () => {
-  const html = render();
-  const withheldRows = fixture.rows.filter((row) => row.withheld).length;
+describe("published map and table", () => {
+  const mapHtml = render();
+  const tableHtml = render({ initialView: "table" });
+  const withheld = [...first.constituency.values()].filter((row) => row.average_change.tier === "withheld");
 
-  test("draws one focusable path per constituency, one in the tab order", () => {
-    expect(count(html, 'class="constituency-path"')).toBe(650);
-    expect(count(html, 'tabindex="0"')).toBeGreaterThanOrEqual(1);
-    expect(count(html, 'class="constituency-path" role="button" aria-label=')).toBe(650);
+  test("labels both views illustrative only when the metadata says so", () => {
+    expect(mapHtml).toContain('aria-label="Illustrative data"');
+    expect(tableHtml).toContain("Illustrative data</p>");
+    const data = { ...results, meta: { ...meta, illustrative: false } };
+    expect(render({ data })).not.toContain("Illustrative data");
   });
 
-  test("hatches withheld constituencies and says why", () => {
-    expect(count(html, 'data-status="withheld"')).toBe(withheldRows);
-    expect(count(html, `fill="${WITHHELD_FILL}"`)).toBe(withheldRows);
-    expect(count(html, `${WITHHELD_MESSAGE}"`)).toBe(withheldRows);
-    expect(html).toContain(WITHHELD_MESSAGE);
+  test("draws one labelled path per constituency and one tab stop", () => {
+    expect(count(mapHtml, 'class="constituency-path" role="button" aria-label=')).toBe(650);
+    expect(count(mapHtml, 'tabindex="0"')).toBe(1);
+    expect(mapHtml).toContain("Aldershot. Average change (£ a year). −£333. 90% interval from −£355 to −£311");
   });
 
-  test("shows the scenario and replacements for published data", () => {
-    expect(html).toContain("Scenario");
-    expect(html).toContain("Replaces");
-    expect(html).toContain("council tax");
-  });
-
-  test("offers the five measures, starting with the mean net change", () => {
-    for (const label of [
-      "Mean net change",
-      "Share better off",
-      "Share worse off",
-      "Mean land value tax",
-      "Mean land value",
-    ]) {
-      expect(html).toContain(`>${label}</button>`);
+  test("offers both scenarios and all five published measures in each view", () => {
+    for (const html of [mapHtml, tableHtml]) {
+      for (const option of [...meta.scenarios, ...MAP_MEASURES]) {
+        expect(html).toContain(`>${option.label}</button>`);
+      }
+      expect(html).toContain('aria-pressed="true">Average change (£ a year)</button>');
+      expect(html).not.toContain("Mean land value");
     }
-    expect(html).toContain('aria-pressed="true">Mean net change</button>');
   });
 
-  test("labels paths with the measure for screen readers", () => {
-    expect(html).toContain('aria-label="Aldershot. Mean net change: −£999"');
-  });
-
-  test("shows the boundary attribution in the footer, matching the README", () => {
+  test("keeps attribution and the disclosure explanations visible without relying on colour", () => {
+    const readme = readFileSync(new URL("../public/data/geo/README.md", import.meta.url), "utf8");
     for (const line of BOUNDARY_ATTRIBUTION) {
-      expect(html).toContain(line);
-      expect(geoReadme).toContain(line);
+      expect(mapHtml).toContain(line);
+      expect(readme).toContain(line);
     }
+    for (const html of [mapHtml, tableHtml]) {
+      expect(html).toContain(WITHHELD_MESSAGE);
+      expect(html).toContain("few households in the survey");
+      expect(html).toContain("The interval crosses zero");
+      expect(html).toContain("whether households gain or lose on average");
+      expect(html).not.toMatch(/disclosure_control|thin_support|30\+|10–29|direct|10 to 29 survey households/);
+    }
+    expect(count(mapHtml, `fill="${WITHHELD_FILL}"`)).toBe(withheld.length);
+    expect(count(mapHtml, 'data-status="withheld"')).toBe(withheld.length);
+    expect(count(mapHtml, `${WITHHELD_MESSAGE}"`)).toBe(withheld.length);
   });
 
-  test("opens a land-values-only file on the mean land value", () => {
-    const landOnly = {
-      ...fixture,
-      illustrative: false,
-      rows: fixture.rows.map((row) => ({
-        ...row,
-        mean_net_change_gbp: null,
-        share_better_off: null,
-        share_worse_off: null,
-        mean_lvt_gbp: null,
-      })),
-    };
-    const landHtml = render({ data: landOnly });
-    expect(landHtml).toContain('aria-pressed="true">Mean land value</button>');
-    expect(landHtml).not.toContain("no figures for this measure");
+  test("the table sorts by name or any outcome and shows intervals and caveats per cell", () => {
+    expect(count(tableHtml, "<tr data-code=")).toBe(650);
+    expect(tableHtml).toContain('aria-sort="ascending"');
+    expect(count(tableHtml, 'aria-sort="none"')).toBe(5);
+    expect(tableHtml).toContain("90% interval from −3.55% to −3.11%");
+    const mixed = tableHtml.split('data-code="E14001068"')[1].split("</tr>")[0];
+    expect(mixed).toContain("90% interval");
+    expect(count(mixed, WITHHELD_MESSAGE)).toBe(2);
   });
 
-  test("colours constituencies without a row as no data", () => {
-    const partial = { ...fixture, rows: fixture.rows.slice(0, 10) };
-    const partialHtml = render({ data: partial });
-    expect(count(partialHtml, 'data-status="missing"')).toBe(640);
-    expect(partialHtml).toContain("No data");
+  test("the tooltip and accessible path label share interval and marker wording", () => {
+    const approximate = first.constituency.get("E14001065");
+    const text = describeRow(approximate, average);
+    expect(text).toContain("−£111. 90% interval from −£133 to −£89");
+    expect(text).toContain("Approximate — few households in the survey");
+    expect(mapHtml).toContain(text);
+    expect(describeRow(withheld[0], average)).toBe(WITHHELD_MESSAGE);
+    expect(describeRow(first.constituency.get("E14001066"), average)).toContain("No change");
+    expect(describeRow(first.constituency.get("E14001073"), average)).toContain("interval crosses zero");
   });
 });
 
-describe("table view", () => {
-  const html = render({ initialView: "table" });
-
-  test("lists every row with sortable headers", () => {
-    expect(count(html, "<tr data-code=")).toBe(650);
-    expect(html).toContain('aria-sort="ascending"');
-    expect(count(html, 'aria-sort="none"')).toBe(7);
+describe("selected constituency", () => {
+  test("compares both scenarios beside the region and UK with a withheld component and visible total", () => {
+    const html = details();
+    expect(html).toContain(scenario.label);
+    expect(html).toContain(second.label);
+    expect(html).toContain("Aldershot");
+    expect(html).toContain("South East");
+    expect(html).toContain(">UK<");
+    expect(html).toContain("−£333");
+    expect(html).toContain("Land value tax");
+    expect(html).not.toContain("Council tax removed");
+    expect(html).not.toContain("Other changes");
+    expect(html).toContain("Some parts are withheld");
+    expect(html).toContain("withholding or rounding");
   });
 
-  test("marks withheld rows", () => {
-    const withheldRows = fixture.rows.filter((row) => row.withheld).length;
-    expect(count(html, 'data-withheld="true"')).toBe(withheldRows);
-    expect(count(html, ">Withheld</span>")).toBeGreaterThanOrEqual(withheldRows);
+  test("includes stamp duty only in the second scenario and explains a rounding difference", () => {
+    const html = details({ scenario: second, measure: getMeasure("relative_change") });
+    expect(html).toContain("Change as a share of income");
+    for (const part of ["Council tax removed", "Residential stamp duty land tax removed", "Land value tax", "Other changes"]) {
+      expect(html).toContain(part);
+    }
+    expect(details({ code: "E14001067" })).toContain("because of rounding");
+    expect(details()).not.toContain("Residential stamp duty land tax removed");
+  });
+
+  test("explains income and wealth groups and points a withheld or missing group to its region", () => {
+    const html = details({ measure: getMeasure("share_gaining") });
+    const income = html.split("Income groups")[1].split("Wealth groups")[0];
+    expect(income).toContain("Share gaining");
+    expect(income).toContain("UK-wide tenths 1 to 3, 4 to 7 and 8 to 10, ranked before the reform");
+    for (const label of ["Lower", "Middle", "Upper"]) expect(income).toContain(label);
+    const lower = income.split("Lower")[1].split("Middle")[0];
+    expect(lower).toContain(WITHHELD_MESSAGE);
+    expect(lower).toContain("South East");
+    expect(lower).toContain("Use this regional figure");
+    expect(lower).toContain(">UK<");
+    const wealth = details({ code: "E14001064" }).split("Wealth groups")[1].split("Upper")[1];
+    expect(wealth).toContain("No data");
+    expect(wealth).toContain("West Midlands");
+    expect(wealth).toContain("Use this regional figure");
+  });
+
+  test("region and UK groups survive an absent constituency level, and absent breakdowns disappear", () => {
+    const data = { ...results, byReform: new Map(results.byReform) };
+    const { constituency, region, national, region_by_income, national_by_income } = first;
+    const core = { constituency, region, national };
+    data.byReform.set(scenario.reform, { ...core, region_by_income, national_by_income });
+    const partial = details({ data });
+    expect(partial).toContain("Income groups");
+    expect(count(partial, "Use this regional figure")).toBe(3);
+    expect(partial).not.toContain("Wealth groups");
+    expect(partial).toContain("Tenth 10");
+    data.byReform.set(scenario.reform, core);
+    const plain = details({ data });
+    expect(plain).not.toMatch(/Income groups|Wealth groups|Tenth|regional figure/);
+    expect(partial.startsWith(plain)).toBe(true);
+  });
+
+  test("explains the selected range, noise and direct estimation only under About this data", () => {
+    const figure = first.constituency.get("E14001065").average_change;
+    const html = renderToStaticMarkup(<AboutData meta={meta} scenario={scenario} figure={figure} />);
+    expect(html).toContain("About this data");
+    expect(html).toContain("survey households from the area itself");
+    expect(html).toContain("No random adjustments");
+    expect(html).toContain("10 to 29 survey households");
+    const noisy = { ...meta, disclosure: { ...meta.disclosure, noise: true } };
+    const hidden = renderToStaticMarkup(<AboutData meta={noisy} scenario={scenario} figure={{ tier: "withheld" }} />);
+    expect(hidden).toContain("Small random adjustments");
+    expect(hidden).not.toContain("selected figure is based on");
   });
 });

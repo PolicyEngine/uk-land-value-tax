@@ -64,7 +64,11 @@ bun run test
 
 ### Constituency map
 
-The **Constituencies** tab reads `dashboard/public/data/constituency_results.json`, which follows `schemas/constituency_results.v1.json`, and draws the July 2024 boundaries in `dashboard/public/data/geo/` (see the README there for their source and attribution). The committed results file is a synthetic fixture with `"illustrative": true`, so the tab shows an "Illustrative data" banner. Regenerate it with:
+The **Constituencies** tab reads the v2 public table in `dashboard/public/data/constituency/results.csv` and the scenarios and source information in `results.meta.json` alongside it. The map uses [July 2024 boundaries](dashboard/public/data/geo/README.md) and a [constituency to region lookup](dashboard/src/lib/constituency/README.md). The selected scenario and measure are part of the link, for example `?tab=constituencies&scenario=council_tax_swap&measure=share_gaining`.
+
+The committed files contain synthetic examples. The metadata sets `"illustrative": true` to show the banner in both views. Bun tests verify the CSV checksum and coverage. The reader validates the complete table before drawing the map. It uses the published intervals and withholding decisions for each figure. Income and wealth breakdowns appear only when the corresponding levels are present.
+
+Regenerate the illustrative files with the following command.
 
 ```bash
 cd dashboard
@@ -80,7 +84,9 @@ bun scripts/local_land_preview.js \
   --households households.json
 ```
 
-Microcosm's file holds total land value under homes per constituency (England and Wales), so the script needs household counts to turn totals into means: `households.json` is `{"households": {"<constituency code>": <households>, ...}}` from a source you choose. The script fills only `mean_land_value_gbp`, names the Microcosm commit in its provenance and writes `dashboard/.local-preview/constituency_results.json`, which git ignores. Never commit that file or copy it into `public/`; open it with the development-only file picker on the Constituencies tab under `bun run dev`.
+Microcosm’s file holds total land value under homes per constituency in England and Wales. Supply positive household counts in `households.json` as `{"households": {"<constituency code>": <households>, ...}}`. A missing count leaves that constituency’s mean blank. If you use a copy of the land file, pass `--microcosm-commit <sha>`.
+
+The script writes `dashboard/.local-preview/local_land_preview.json`, which git ignores. It contains `microcosm_commit` and `rows` with just `code`, `name` and `mean_land_value_gbp`. Open it with the development-only file picker on the Constituencies tab under `bun run dev`. Never commit the preview or copy it into `public/`.
 
 ### Simulation
 

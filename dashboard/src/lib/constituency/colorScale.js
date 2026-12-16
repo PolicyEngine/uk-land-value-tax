@@ -37,20 +37,10 @@ export function niceCeiling(x) {
   return Math.round(step * magnitude * 1e12) / 1e12;
 }
 
-export function measureValues(rows, measureId) {
+function measureValues(rows, measureId) {
   return rows
-    .filter((row) => !row.withheld)
-    .map((row) => row[measureId])
-    .filter((value) => typeof value === "number" && Number.isFinite(value));
-}
-
-// The measure the map opens on: the preferred one, or, when the file has no
-// figures for it (a local land value preview, say), the first that has some.
-export function initialMeasureId(rows, measures, preferredId) {
-  const preferred = measures.find((measure) => measure.id === preferredId) ?? measures[0];
-  const hasFigures = (measure) => measureValues(rows, measure.id).length > 0;
-  if (hasFigures(preferred)) return preferred.id;
-  return (measures.find(hasFigures) ?? preferred).id;
+    .filter((row) => classifyRow(row, measureId) === "value")
+    .map((row) => row[measureId].value);
 }
 
 export function computeDomain(values, kind) {
@@ -98,14 +88,9 @@ export function buildColorScale(rows, measure) {
 // How a row is drawn for a measure: withheld rows get the hatch, rows with no
 // figure get the no-data dots, and the rest get a colour from the scale.
 export function classifyRow(row, measureId) {
-  if (!row) {
-    return "missing";
-  }
-  if (row.withheld) {
-    return "withheld";
-  }
-  const value = row[measureId];
-  return typeof value === "number" && Number.isFinite(value) ? "value" : "missing";
+  const figure = row?.[measureId];
+  if (figure?.tier === "withheld") return "withheld";
+  return Number.isFinite(figure?.value) ? "value" : "missing";
 }
 
 export function fillForRow(row, measureId, scale) {
@@ -116,5 +101,5 @@ export function fillForRow(row, measureId, scale) {
   if (status === "missing") {
     return NO_DATA_FILL;
   }
-  return scale.colorFor(row[measureId]);
+  return scale.colorFor(row[measureId].value);
 }

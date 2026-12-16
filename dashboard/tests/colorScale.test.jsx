@@ -11,7 +11,6 @@ import {
   computeDomain,
   DIVERGING_COLORS,
   fillForRow,
-  initialMeasureId,
   NO_DATA_DOTS,
   NO_DATA_FILL,
   NO_DATA_PATTERN_ID,
@@ -22,7 +21,7 @@ import {
   WITHHELD_PATTERN_ID,
 } from "../src/lib/constituency/colorScale.js";
 import { FALLBACK_MAP_HEIGHT_PX, unitsPerPixel } from "../src/lib/constituency/geometry.js";
-import { getMeasure, MAP_MEASURES } from "../src/lib/constituency/measures.js";
+import { getMeasure, LAND_MEASURE, MAP_MEASURES } from "../src/lib/constituency/measures.js";
 
 const lower = (hex) => hex.toLowerCase();
 
@@ -42,7 +41,11 @@ function scaleSamples(stops) {
 }
 
 function row(code, values = {}, withheld = false) {
-  return { code, name: code, withheld, ...values };
+  const area = { code, name: code };
+  for (const [key, value] of Object.entries(values)) {
+    area[key] = { value, tier: withheld ? "withheld" : "reported" };
+  }
+  return area;
 }
 
 describe("palette", () => {
@@ -59,16 +62,17 @@ describe("palette", () => {
     expect(gray).toContain(lower(WITHHELD_HATCH.stroke));
   });
 
-  test("the toggle offers the five measures, one diverging", () => {
+  test("the toggle offers the five published measures, two diverging", () => {
     expect(MAP_MEASURES.map((m) => m.id)).toEqual([
-      "mean_net_change_gbp",
-      "share_better_off",
-      "share_worse_off",
-      "mean_lvt_gbp",
-      "mean_land_value_gbp",
+      "average_change",
+      "relative_change",
+      "share_gaining",
+      "share_losing",
+      "share_no_change",
     ]);
     expect(MAP_MEASURES.filter((m) => m.scale === "diverging").map((m) => m.id)).toEqual([
-      "mean_net_change_gbp",
+      "average_change",
+      "relative_change",
     ]);
   });
 });
@@ -134,14 +138,14 @@ describe("domains", () => {
 
 describe("colour assignment", () => {
   const rows = [
-    row("A", { mean_net_change_gbp: -500, mean_land_value_gbp: 0 }),
-    row("B", { mean_net_change_gbp: 0, mean_land_value_gbp: 250000 }),
-    row("C", { mean_net_change_gbp: 500, mean_land_value_gbp: 500000 }),
-    row("D", { mean_net_change_gbp: null, mean_land_value_gbp: null }, true),
+    row("A", { average_change: -500, mean_land_value_gbp: 0 }),
+    row("B", { average_change: 0, mean_land_value_gbp: 250000 }),
+    row("C", { average_change: 500, mean_land_value_gbp: 500000 }),
+    row("D", { average_change: null, mean_land_value_gbp: null }, true),
   ];
 
   test("changes use the diverging scale: losses grey, zero neutral, gains teal", () => {
-    const scale = buildColorScale(rows, getMeasure("mean_net_change_gbp"));
+    const scale = buildColorScale(rows, getMeasure("average_change"));
     expect(scale.kind).toBe("diverging");
     expect(scale.domain).toEqual([-500, 500]);
     expect(scale.ticks).toEqual([-500, -250, 0, 250, 500]);
@@ -151,7 +155,7 @@ describe("colour assignment", () => {
   });
 
   test("levels use the sequential scale from light to dark teal", () => {
-    const scale = buildColorScale(rows, getMeasure("mean_land_value_gbp"));
+    const scale = buildColorScale(rows, LAND_MEASURE);
     expect(scale.kind).toBe("sequential");
     expect(scale.domain).toEqual([0, 500000]);
     expect(scale.ticks).toEqual([0, 250000, 500000]);
@@ -160,7 +164,7 @@ describe("colour assignment", () => {
   });
 
   test("values beyond the domain clamp to the end colours", () => {
-    const scale = buildColorScale(rows, getMeasure("mean_net_change_gbp"));
+    const scale = buildColorScale(rows, getMeasure("average_change"));
     expect(scale.colorFor(-9999)).toBe(scale.colorFor(-500));
     expect(scale.colorFor(9999)).toBe(scale.colorFor(500));
   });
@@ -168,30 +172,32 @@ describe("colour assignment", () => {
   test("withheld rows are left out of the domain", () => {
     const withExtreme = [
       ...rows,
-      { code: "E", name: "E", withheld: true, mean_net_change_gbp: 100000 },
+      row("E", { average_change: 100000 }, true),
     ];
-    expect(buildColorScale(withExtreme, getMeasure("mean_net_change_gbp")).domain).toEqual([-500, 500]);
+    expect(buildColorScale(withExtreme, getMeasure("average_change")).domain).toEqual([-500, 500]);
   });
 });
 
 describe("withheld and missing rows", () => {
-  const scale = buildColorScale([row("A", { share_worse_off: 0.2 })], getMeasure("share_worse_off"));
+  const scale = buildColorScale([row("A", { share_losing: 0.2 })], getMeasure("share_losing"));
 
-  test("withheld rows get the hatch whatever the measure", () => {
-    const withheld = row("W", { share_worse_off: null }, true);
-    expect(classifyRow(withheld, "share_worse_off")).toBe("withheld");
-    expect(fillForRow(withheld, "share_worse_off", scale)).toBe(WITHHELD_FILL);
-    expect(fillForRow(withheld, "mean_lvt_gbp", scale)).toBe(WITHHELD_FILL);
+  test("withholding applies to just the affected measure", () => {
+    const withheld = row("W", { share_losing: null }, true);
+    expect(classifyRow(withheld, "share_losing")).toBe("withheld");
+    expect(fillForRow(withheld, "share_losing", scale)).toBe(WITHHELD_FILL);
+    expect(fillForRow(withheld, "share_gaining", scale)).toBe(NO_DATA_FILL);
+    withheld.share_gaining = { tier: "reported", value: 0.2 };
+    expect(fillForRow(withheld, "share_gaining", scale)).toBe(scale.colorFor(0.2));
   });
 
   test("a row with no figure, or no row at all, gets the no-data dots", () => {
-    expect(fillForRow(row("N", { share_worse_off: null }), "share_worse_off", scale)).toBe(NO_DATA_FILL);
-    expect(fillForRow(undefined, "share_worse_off", scale)).toBe(NO_DATA_FILL);
-    expect(classifyRow(row("N", { share_worse_off: Number.NaN }), "share_worse_off")).toBe("missing");
+    expect(fillForRow(row("N", { share_losing: null }), "share_losing", scale)).toBe(NO_DATA_FILL);
+    expect(fillForRow(undefined, "share_losing", scale)).toBe(NO_DATA_FILL);
+    expect(classifyRow(row("N", { share_losing: Number.NaN }), "share_losing")).toBe("missing");
   });
 
   test("a row with a figure gets a scale colour", () => {
-    const fill = fillForRow(row("A", { share_worse_off: 0.2 }), "share_worse_off", scale);
+    const fill = fillForRow(row("A", { share_losing: 0.2 }), "share_losing", scale);
     expect(fill).toMatch(/^#[0-9a-f]{6}$/i);
     expect(fill).not.toBe(NO_DATA_FILL);
   });
@@ -199,8 +205,8 @@ describe("withheld and missing rows", () => {
 
 describe("legend precision", () => {
   test("small shares have distinct labels and matching screen-reader limits", () => {
-    const measure = getMeasure("share_better_off");
-    const rows = [0, 0.001].map((value, i) => row(String(i), { share_better_off: value }));
+    const measure = getMeasure("share_gaining");
+    const rows = [0, 0.001].map((value, i) => row(String(i), { share_gaining: value }));
     const scale = buildColorScale(rows, measure);
     const html = renderToStaticMarkup(<MapLegend measure={measure} scale={scale} />);
     expect(scale.ticks.map(measure.formatTick)).toEqual(["0%", "0.05%", "0.1%"]);
@@ -209,18 +215,18 @@ describe("legend precision", () => {
   });
 
   test("sub-pound steps retain their signs and precision", () => {
-    const measure = getMeasure("mean_net_change_gbp");
-    const rows = [0, 0.25].map((value, i) => row(String(i), { mean_net_change_gbp: value }));
+    const measure = getMeasure("average_change");
+    const rows = [0, 0.25].map((value, i) => row(String(i), { average_change: value }));
     const scale = buildColorScale(rows, measure);
     expect(scale.ticks.map(measure.formatTick)).toEqual(["−£0.25", "−£0.125", "£0", "+£0.125", "+£0.25"]);
-    const level = getMeasure("mean_land_value_gbp");
+    const level = LAND_MEASURE;
     const land = [0, 0.01].map((value, i) => row(String(i), { mean_land_value_gbp: value }));
     expect(buildColorScale(land, level).ticks.map(level.formatTick)).toEqual(["£0", "£0.005", "£0.01"]);
   });
 
   test.each([
-    ["mean_net_change_gbp", 0, "£0"],
-    ["share_better_off", 0.001, "0.1%"],
+    ["average_change", 0, "£0"],
+    ["share_gaining", 0.001, "0.1%"],
   ])("constant %s has one tick in the map colour", (id, value, label) => {
     const measure = getMeasure(id);
     const rows = [row("A", { [id]: value }), row("B", { [id]: value }), row("C"), row("D", { [id]: 1 }, true)];
@@ -236,21 +242,11 @@ describe("legend precision", () => {
 
 describe("measures without figures", () => {
   const landOnly = [
-    row("A", { mean_net_change_gbp: null, mean_land_value_gbp: 120000 }),
-    row("B", { mean_net_change_gbp: null, mean_land_value_gbp: null }),
+    row("A", { average_change: null, mean_land_value_gbp: 120000 }),
+    row("B", { average_change: null, mean_land_value_gbp: null }),
   ];
-  const ids = ["mean_net_change_gbp", "share_better_off", "mean_land_value_gbp"].map(getMeasure);
-
-  test("the map opens on the first measure with figures", () => {
-    expect(initialMeasureId(landOnly, ids, "mean_net_change_gbp")).toBe("mean_land_value_gbp");
-    expect(initialMeasureId([row("C", { share_better_off: 0.1 })], ids, "share_better_off")).toBe(
-      "share_better_off",
-    );
-    expect(initialMeasureId([], ids, "share_better_off")).toBe("share_better_off");
-  });
-
   test("the legend says so instead of drawing a ramp from -£1 to +£1", () => {
-    const measure = getMeasure("mean_net_change_gbp");
+    const measure = getMeasure("average_change");
     const scale = buildColorScale(landOnly, measure);
     expect(scale.hasValues).toBe(false);
     const html = renderToStaticMarkup(
@@ -263,7 +259,7 @@ describe("measures without figures", () => {
   });
 
   test("the legend draws the ramp when figures vary", () => {
-    const measure = getMeasure("mean_land_value_gbp");
+    const measure = LAND_MEASURE;
     const rows = [...landOnly, row("C", { mean_land_value_gbp: 100000 })];
     const html = renderToStaticMarkup(
       <MapLegend measure={measure} scale={buildColorScale(rows, measure)} showWithheld showMissing />,
