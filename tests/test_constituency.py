@@ -1,12 +1,9 @@
 """Tests for the constituency tables, on illustrative synthetic households."""
 
-import json
 import math
 import time
 from collections import defaultdict
-from pathlib import Path
 
-import jsonschema
 import numpy as np
 import pytest
 from hypothesis import given, settings
@@ -19,15 +16,11 @@ from uk_land_value_tax.constituency import (
     UK_CODE,
     _shares,
     build_internal_table,
-    build_tables_and_cells,
-    disclosure_cells,
     validate_table_arrays,
 )
 
 SETTINGS = settings(max_examples=100, deadline=None)
-SCHEMA_PATH = Path(__file__).resolve().parents[1] / "schemas" / "constituency_results.v1.json"
 CONSTITUENCY_PREFIX = {"E": "E14", "W": "W07", "S": "S14", "N": "N05"}
-NATION_BY_LETTER = {"E": "E92000001", "W": "W92000004", "S": "S92000003", "N": "N92000002"}
 MEAN_SOURCES = {
     "mean_lvt_gbp": "land_value_tax",
     "mean_council_tax_gbp": "council_tax",
@@ -88,7 +81,6 @@ def brute_force(arrays):
         keys = [
             ("constituency", arrays["constituency"][i]),
             ("region", arrays["region"][i]),
-            ("nation", NATION_BY_LETTER[arrays["constituency"][i][0]]),
             ("uk", UK_CODE),
         ]
         for key in keys:
@@ -162,14 +154,7 @@ def test_parent_totals_equal_the_sum_of_their_constituencies(arrays):
         if row["table"] == "region":
             children = [c for c in constituencies if region_of[c["code"]] == row["code"]]
             parents.append((row, children))
-        elif row["table"] == "nation":
-            letter = row["code"][0]
-            parents.append((row, [c for c in constituencies if c["code"][0] == letter]))
-            # A nation is also the sum of its regions.
-            parents.append((row, [r for r in regions if r["code"][0] == letter]))
-    assert {row["code"] for row in rows if row["table"] == "nation"} == {
-        NATION_BY_LETTER[code[0]] for code in arrays["constituency"]
-    }
+    parents.append((uk, regions))
     for parent, children in parents:
         total = sum(child["households"] for child in children)
         assert close(parent["households"], total, total)
@@ -214,58 +199,6 @@ def test_relabelling_clones_of_one_survey_household_keeps_distinct_counts(arrays
         key: row["distinct_survey_households"]
         for key, row in by_key(build_internal_table(shuffled)).items()
     } == counts
-
-
-@SETTINGS
-@given(arrays=synthetic_population())
-def test_cells_match_the_table_and_name_their_parents(arrays):
-    rows, cells = build_tables_and_cells(arrays)
-    _, members = brute_force(arrays)
-    rows_by_key = by_key(rows)
-    cells_by_key = {(cell["table"], cell["key"]): cell for cell in cells}
-    region_of = dict(zip(arrays["constituency"], arrays["region"]))
-
-    assert [(cell["table"], cell["key"]) for cell in cells] == [
-        (row["table"], row["code"]) for row in rows
-    ]
-    for cell in cells:
-        key = (cell["table"], cell["key"])
-        assert isinstance(cell["members"], frozenset)
-        assert cell["members"] == frozenset(members[key])
-        assert len(cell["members"]) == rows_by_key[key]["distinct_survey_households"]
-        if cell["table"] == "constituency":
-            nation = NATION_BY_LETTER[cell["key"][0]]
-            assert cell["parents"] == [["region", region_of[cell["key"]]], ["nation", nation]]
-        elif cell["table"] == "region":
-            assert cell["parents"] == [["nation", NATION_BY_LETTER[cell["key"][0]]]]
-        elif cell["table"] == "nation":
-            assert cell["parents"] == [["uk", UK_CODE]]
-        else:
-            assert cell["parents"] == []
-        # Every parent is itself a cell and holds every member of its child.
-        for table, parent_key in cell["parents"]:
-            assert cell["members"] <= cells_by_key[(table, parent_key)]["members"]
-    assert disclosure_cells(arrays) == cells
-
-
-@SETTINGS
-@given(arrays=synthetic_population())
-def test_constituency_rows_carry_every_published_field_and_validate(arrays):
-    schema = json.loads(SCHEMA_PATH.read_text())
-    row_schema = schema["properties"]["rows"]["items"]
-    for row in build_internal_table(arrays):
-        assert set(row) == {
-            "table", "code", "name", *NUMERIC_FIELDS, "withheld", "withheld_reason",
-            "distinct_survey_households",
-        }
-        assert row["withheld"] is False and row["withheld_reason"] is None
-        if row["table"] == "constituency":
-            published = {
-                key: value
-                for key, value in row.items()
-                if key not in {"table", "distinct_survey_households"}
-            }
-            jsonschema.validate(published, row_schema)
 
 
 def small_population():
@@ -325,54 +258,14 @@ def test_a_fixed_population_gives_hand_computed_rows():
     assert uk["distinct_survey_households"] == 2  # "a" counted once across clones
     assert uk["mean_net_change_gbp"] == pytest.approx((3 * 500 - 1.5 + 4 * 500) / 10)
 
-    england = rows[("nation", "E92000001")]
-    assert england["name"] == "England"
-    assert england["households"] == 6.0
-    assert england["distinct_survey_households"] == 2
-    wales = rows[("nation", "W92000004")]
-    assert wales["households"] == 4.0 and wales["distinct_survey_households"] == 1
-    # The listed Scottish constituency has no households, so Scotland's region
-    # and nation rows are empty but present.
-    assert rows[("nation", "S92000003")]["households"] == 0.0
-    assert [key for key in rows if key[0] == "nation"] == [
-        ("nation", "E92000001"),
-        ("nation", "W92000004"),
-        ("nation", "S92000003"),
-    ]
+    assert {key[0] for key in rows} == {"constituency", "region", "uk"}
+    assert rows[("region", "S92000003")]["households"] == 0.0
     assert [key for key in rows if key[0] == "region"] == [
         ("region", "E12000007"),
         ("region", "E12000008"),
         ("region", "W92000004"),
         ("region", "S92000003"),
     ]
-
-
-def test_a_listed_constituency_with_no_households_gets_an_empty_cell():
-    cells = disclosure_cells(
-        small_population(),
-        constituency_names={
-            "E14000001": "Synthetic North",
-            "E14000002": "Synthetic South",
-            "W07000001": "Synthetic West",
-            "S14000001": "Synthetic Empty",
-            "E14000009": "Synthetic Empty English",
-        },
-    )
-    by_cell = {(cell["table"], cell["key"]): cell for cell in cells}
-    # Outside England the code fixes the region as well as the nation.
-    assert by_cell[("constituency", "S14000001")] == {
-        "table": "constituency",
-        "key": "S14000001",
-        "members": frozenset(),
-        "parents": [["region", "S92000003"], ["nation", "S92000003"]],
-    }
-    # An English constituency's region needs data, so only its nation is known.
-    assert by_cell[("constituency", "E14000009")]["parents"] == [["nation", "E92000001"]]
-    for cell in cells:
-        for table, key in cell["parents"]:
-            assert (table, key) in by_cell
-    assert by_cell[("nation", "S92000003")]["parents"] == [["uk", UK_CODE]]
-    assert by_cell[("uk", UK_CODE)]["parents"] == []
 
 
 def test_a_malformed_listed_constituency_is_refused():
@@ -419,23 +312,22 @@ def test_direct_aggregation_refuses_missing_survey_ids(missing):
     arrays = small_population()
     arrays["source_household_id"][0] = missing
     with pytest.raises(ValueError, match="source_household_id"):
-        build_tables_and_cells(arrays)
+        build_internal_table(arrays)
 
 
 def test_direct_aggregation_reports_region_conflicts_without_codes():
     arrays = small_population()
     arrays["region"][4] = "E12000001"
     with pytest.raises(ValueError) as error:
-        build_tables_and_cells(arrays)
+        build_internal_table(arrays)
     assert str(error.value) == "constituency nation differs from region in 1 row"
 
 
 def test_padding_and_numeric_storage_cannot_inflate_disclosure_counts():
     arrays = small_population()
     arrays["source_household_id"] = ["7", " 7", b"7 ", 7, 7.0]
-    rows, cells = build_tables_and_cells(arrays)
+    rows = build_internal_table(arrays)
     assert all(row["distinct_survey_households"] == 1 for row in rows)
-    assert all(cell["members"] == {"7"} for cell in cells)
 
 
 @pytest.mark.parametrize("column", ["household_id", "clone_index"])
@@ -444,7 +336,7 @@ def test_direct_aggregation_checks_optional_lineage_columns(column, invalid):
     arrays = small_population()
     arrays[column] = [0, 1, 2, 3, invalid]
     with pytest.raises(ValueError, match=column):
-        build_tables_and_cells(arrays)
+        build_internal_table(arrays)
 
 
 # Illustrative synthetic weights (hex floats, exact) for 35 households in one

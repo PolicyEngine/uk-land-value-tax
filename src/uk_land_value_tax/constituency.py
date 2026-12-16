@@ -1,4 +1,4 @@
-"""Constituency, region, nation and UK tables from household arrays.
+"""Internal constituency, region and UK checks from household arrays.
 
 Input is one dict of equal-length arrays, one entry per household (Microcosm
 UK clones included):
@@ -13,19 +13,8 @@ UK clones included):
 ``land_value_tax``         land value tax under the reform, £ a year
 ``land_value``             £
 
-``build_internal_table`` returns the internal table of the shared interface:
-every published field plus ``table`` and ``distinct_survey_households``.
-``disclosure_cells`` returns the cells the disclosure pass reads. Both stay
-internal: they go to the gitignored ``.internal/`` folder, never to a
-published file.
-
-Four tables nest: constituency -> region -> nation -> uk. The region table
-holds the twelve ONS regions (nine English regions plus Wales, Scotland and
-Northern Ireland). The nation table holds England, Wales, Scotland and
-Northern Ireland, taken from each constituency code's prefix (``E14`` England,
-``W07`` Wales, ``S14`` Scotland, ``N05`` Northern Ireland). The uk table holds
-one row for the United Kingdom. A constituency's cell names its region and
-nation as parents, a region's its nation, a nation's the United Kingdom.
+These summaries stay in .internal/. Publication reads the household
+arrays directly and uses policyengine.disclosure for all estimates.
 
 Weighted sums use microdf's ``MicroDataFrame``. Means are weighted sums
 divided by the summed weight, so a group whose weights sum to zero gets
@@ -37,7 +26,7 @@ behind a cell.
 from __future__ import annotations
 
 import re
-from typing import Iterable, Mapping
+from collections.abc import Iterable, Mapping
 
 import numpy as np
 import pandas as pd
@@ -45,9 +34,8 @@ from microdf import MicroDataFrame
 
 CONSTITUENCY = "constituency"
 REGION = "region"
-NATION = "nation"
 UK = "uk"
-TABLES = (CONSTITUENCY, REGION, NATION, UK)
+TABLES = (CONSTITUENCY, REGION, UK)
 
 UK_CODE = "K02000001"
 UK_NAME = "United Kingdom"
@@ -60,13 +48,6 @@ NATION_CODES = {
     "S": "S92000003",
     "N": "N92000002",
 }
-NATION_NAMES = {
-    "E92000001": "England",
-    "W92000004": "Wales",
-    "S92000003": "Scotland",
-    "N92000002": "Northern Ireland",
-}
-
 # ONS codes for the nine English regions and the three other nations, which
 # together make the twelve UK regions.
 REGION_NAMES = {
@@ -143,7 +124,7 @@ NUMERIC_FIELDS = (
     "mean_land_value_gbp",
 )
 
-# Weighted sums behind each published mean or share.
+# Weighted sums for the internal checks.
 _SUMMED = {
     "one": "households",
     "net_change": "mean_net_change_gbp",
@@ -247,7 +228,6 @@ def _household_frame(arrays: Mapping[str, Iterable]) -> pd.DataFrame:
         {
             CONSTITUENCY: checked["constituency"],
             REGION: checked["region"],
-            NATION: np.array([nation_of(code) for code in checked["constituency"]], dtype=object),
             UK: np.full(len(net_change), UK_CODE, dtype=object),
             "source_household_id": checked["source_household_id"],
             "weight": checked["weight"],
@@ -271,12 +251,6 @@ def _weighted_sums(frame: pd.DataFrame, key: str) -> pd.DataFrame:
     return pd.DataFrame(sums)
 
 
-def _members(frame: pd.DataFrame, key: str) -> dict[str, frozenset[str]]:
-    contributing = frame.loc[frame["weight"] > 0, [key, "source_household_id"]]
-    grouped = contributing.groupby(key)["source_household_id"]
-    return {str(code): frozenset(ids) for code, ids in grouped}
-
-
 def _shares(better: float, worse: float, total: float) -> tuple[float, float]:
     """Shares better and worse off, each in [0, 1] and summing to at most 1.
 
@@ -296,7 +270,7 @@ def _shares(better: float, worse: float, total: float) -> tuple[float, float]:
     return share_better, share_worse
 
 
-def _row(table: str, code: str, name: str, sums, members: frozenset[str]) -> dict:
+def _row(table: str, code: str, name: str, sums, sources: int) -> dict:
     row: dict = {"table": table, "code": code, "name": name}
     total = 0.0 if sums is None else float(sums["one"])
     row["households"] = total
@@ -313,9 +287,7 @@ def _row(table: str, code: str, name: str, sums, members: frozenset[str]) -> dic
     else:
         for field in NUMERIC_FIELDS[1:]:
             row[field] = None
-    row["withheld"] = False
-    row["withheld_reason"] = None
-    row["distinct_survey_households"] = len(members)
+    row["distinct_survey_households"] = sources
     return row
 
 
@@ -332,32 +304,19 @@ def _table_codes(
         if unknown:
             raise ValueError(f"{len(unknown)} constituencies missing from the names lookup")
         constituencies = [(str(code), str(name)) for code, name in constituency_names.items()]
-    # Every region and nation a listed constituency sits in gets a row, so
-    # every parent a cell names is itself a cell.
     regions_needed = {region_of[code] for code, _ in constituencies if code in region_of}
-    nations_needed = {nation_of(code) for code, _ in constituencies}
     return {
         CONSTITUENCY: constituencies,
         REGION: [(code, name) for code, name in REGION_NAMES.items() if code in regions_needed],
-        NATION: [(code, name) for code, name in NATION_NAMES.items() if code in nations_needed],
         UK: [(UK_CODE, UK_NAME)],
     }
 
 
-def _parents(table: str, code: str, region_of: Mapping[str, str]) -> list[list[str]]:
-    if table == CONSTITUENCY:
-        parents = [[NATION, nation_of(code)]]
-        if code in region_of:
-            parents.insert(0, [REGION, region_of[code]])
-        return parents
-    if table == REGION:
-        return [[NATION, nation_of(code)]]
-    if table == NATION:
-        return [[UK, UK_CODE]]
-    return []
-
-
-def _build(arrays, constituency_names):
+def build_internal_table(
+    arrays: Mapping[str, Iterable],
+    constituency_names: Mapping[str, str] | None = None,
+) -> list[dict]:
+    """Internal checks include named empty seats and count each source once."""
     frame = _household_frame(arrays)
     region_of = (
         frame[[CONSTITUENCY, REGION]].drop_duplicates().set_index(CONSTITUENCY)[REGION].to_dict()
@@ -374,62 +333,11 @@ def _build(arrays, constituency_names):
                 region_of.setdefault(str(code), region)
     codes = _table_codes(frame, constituency_names, region_of)
     rows: list[dict] = []
-    cells: list[dict] = []
+    contributing = frame.loc[frame["weight"] > 0]
     for table in TABLES:
         sums = _weighted_sums(frame, table)
-        members = _members(frame, table)
+        sources = contributing.groupby(table)["source_household_id"].nunique()
         for code, name in codes[table]:
             group_sums = sums.loc[code] if code in sums.index else None
-            group_members = members.get(code, frozenset())
-            rows.append(_row(table, code, name, group_sums, group_members))
-            cells.append(
-                {
-                    "table": table,
-                    "key": code,
-                    "members": group_members,
-                    "parents": _parents(table, code, region_of),
-                }
-            )
-    return rows, cells
-
-
-def build_internal_table(
-    arrays: Mapping[str, Iterable],
-    constituency_names: Mapping[str, str] | None = None,
-) -> list[dict]:
-    """Rows for the constituency, region, nation and uk tables (internal only).
-
-    With ``constituency_names`` (code -> name), every listed constituency gets
-    a row, including any with no households in the data, and a household in
-    an unlisted constituency is refused. Without it, rows cover the
-    constituencies present and use the code as the name. Region and nation
-    rows cover every region and nation those constituencies sit in; an empty
-    listed constituency outside England takes its region from its code, and
-    an empty English one has no known region.
-    """
-    rows, _ = _build(arrays, constituency_names)
+            rows.append(_row(table, code, name, group_sums, int(sources.get(code, 0))))
     return rows
-
-
-def disclosure_cells(
-    arrays: Mapping[str, Iterable],
-    constituency_names: Mapping[str, str] | None = None,
-) -> list[dict]:
-    """Disclosure cells for the same tables, in the shared interface's shape.
-
-    ``{"table", "key", "members", "parents"}``: ``members`` is the frozenset
-    of source survey household ids behind the cell (clones counted once,
-    zero-weight households left out) and ``parents`` lists the cells it sums
-    into: a constituency's region and nation, a region's nation, a nation's
-    the United Kingdom.
-    """
-    _, cells = _build(arrays, constituency_names)
-    return cells
-
-
-def build_tables_and_cells(
-    arrays: Mapping[str, Iterable],
-    constituency_names: Mapping[str, str] | None = None,
-) -> tuple[list[dict], list[dict]]:
-    """Both outputs from one grouping pass."""
-    return _build(arrays, constituency_names)

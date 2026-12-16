@@ -1,29 +1,19 @@
-"""verify -> simulate -> constituency tables -> internal files.
-
-The ``constituencies`` CLI subcommand runs this. It writes only internal
-files, inside a ``.internal/`` folder that sits beside a ``.gitignore`` listing
-it, as the repository root's does: the internal table and the disclosure
-cells. Neither is a published file; the disclosure pass reads them later and
-writes what may be published.
-
-Not yet run on real data: the simulate step it calls has only run against a
-mocked engine.
-"""
+"""Build internal checks in a gitignored .internal directory."""
 
 from __future__ import annotations
 
 import json
 import re
-from datetime import datetime, timezone
+from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Callable
 
 import pandas as pd
 
 from . import release as release_module
-from .constituency import build_tables_and_cells
+from .constituency import build_internal_table
 from .release import CONSTITUENCY_NAMES_ROLE, VerifiedRelease, load_manifest, verify
-from .simulate import Engine, PolicyEngineUKEngine, simulate
+from .simulate import DEFAULT_NORTHERN_IRELAND, Engine, PolicyEngineUKEngine, simulate
 from .swap import DEFAULT_LAND_VARIABLE, LAND_BASE_DESCRIPTIONS, get_scenario
 
 INTERNAL_DIR_NAME = ".internal"
@@ -101,11 +91,12 @@ def run(
     year: int,
     output_dir: Path = DEFAULT_OUTPUT_DIR,
     land_variable: str = DEFAULT_LAND_VARIABLE,
+    northern_ireland: str = DEFAULT_NORTHERN_IRELAND,
     engine: Engine | None = None,
     version_lookup: Callable[[str], str | None] | None = None,
     built_at: str | None = None,
 ) -> dict[str, Path]:
-    """Run every step and write the internal table and cells; return their paths."""
+    """Write the internal table and return its path."""
     output_dir = ensure_internal_dir(output_dir)
     swap_scenario = get_scenario(scenario)
     manifest = load_manifest(manifest_path)
@@ -122,10 +113,13 @@ def run(
         year=year,
         engine=engine or default_engine(),
         land_variable=land_variable,
+        northern_ireland=northern_ireland,
     )
-    rows, cells = build_tables_and_cells(result.arrays, constituency_names=names)
+    if names is not None and northern_ireland == "exclude":
+        names = {code: name for code, name in names.items() if not code.startswith("N05")}
+    rows = build_internal_table(result.arrays, constituency_names=names)
 
-    built_at = built_at or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    built_at = built_at or datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     header = {
         "internal": True,
         "note": INTERNAL_NOTE,
@@ -133,18 +127,13 @@ def run(
         "provenance": manifest.provenance(built_at),
         "scenario": result.swap.scenario_block(year),
         "land_variable": land_variable,
+        "company_land_share": result.company_land_share,
+        "northern_ireland": northern_ireland,
         "land_base_description": LAND_BASE_DESCRIPTIONS[land_variable],
         "closed_form_check": result.closed_form_check,
     }
     output_dir.mkdir(parents=True, exist_ok=True)
     stem = _stem(manifest.release, swap_scenario.id, year, land_variable)
     table_path = output_dir / f"{stem}.table.json"
-    cells_path = output_dir / f"{stem}.cells.json"
     table_path.write_text(json.dumps({**header, "rows": rows}, indent=2) + "\n")
-    serialisable_cells = [
-        {**cell, "members": sorted(cell["members"])} for cell in cells
-    ]
-    cells_path.write_text(
-        json.dumps({**header, "cells": serialisable_cells}, indent=2) + "\n"
-    )
-    return {"table": table_path, "cells": cells_path}
+    return {"table": table_path}

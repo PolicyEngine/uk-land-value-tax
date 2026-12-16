@@ -8,10 +8,13 @@ import hashlib
 import json
 from pathlib import Path
 
-import jsonschema
 import numpy as np
 import pytest
-from synthetic_engine import SYNTHETIC_CLONE_ID_MULTIPLIER, SyntheticEngine, SyntheticRun
+from synthetic_engine import (
+    SYNTHETIC_CLONE_ID_MULTIPLIER,
+    SyntheticEngine,
+    SyntheticRun,
+)
 
 from uk_land_value_tax import cli, constituency_pipeline, release
 
@@ -80,7 +83,7 @@ def cli_args(manifest_path, data_dir, output_dir, *extra):
     ]
 
 
-def test_cli_writes_the_internal_table_and_cells(
+def test_cli_writes_the_internal_table(
     tmp_path, internal_root, mocked_engine, pinned_engine_versions, capsys
 ):
     manifest_path, data_dir = write_synthetic_release(tmp_path)
@@ -91,10 +94,10 @@ def test_cli_writes_the_internal_table_and_cells(
     assert code == 0
     assert "internal" in capsys.readouterr().out
     written = sorted(path.name for path in output_dir.iterdir())
-    stem = "synthetic-release-1_lvt_replaces_council_tax_and_sdlt_2026_household_land_value"
-    assert written == [f"{stem}.cells.json", f"{stem}.table.json"]
-    table = json.loads((output_dir / written[1]).read_text())
-    cells = json.loads((output_dir / written[0]).read_text())
+    stem = "synthetic-release-1_council_tax_sdlt_swap_2026_land_value"
+    assert written == [f"{stem}.table.json"]
+    table = json.loads((output_dir / written[0]).read_text())
+    assert "source_household_id" not in json.dumps(table)
 
     assert table["internal"] is True and table["illustrative"] is True
     assert table["scenario"]["replaces"] == ["council_tax", "stamp_duty_land_tax"]
@@ -105,15 +108,8 @@ def test_cli_writes_the_internal_table_and_cells(
     assert rows[("constituency", "E14000001")]["name"] == "Synthetic North"
     assert rows[("constituency", "S14000001")]["distinct_survey_households"] == 0
     assert rows[("uk", "K02000001")]["distinct_survey_households"] == 3
-    assert [cell["key"] for cell in cells["cells"]] == [row["code"] for row in table["rows"]]
-    assert cells["cells"][0]["members"] == sorted(cells["cells"][0]["members"])
-
-    # The header carries the published provenance and scenario objects as is.
-    schema = json.loads((ROOT / "schemas" / "constituency_results.v1.json").read_text())
-    jsonschema.validate(
-        table["provenance"], schema["properties"]["provenance"]
-    )
-    jsonschema.validate(table["scenario"], schema["properties"]["scenario"])
+    assert table["company_land_share"] > 0
+    assert table["northern_ireland"] == "exclude"
 
 
 @pytest.mark.parametrize(
@@ -132,9 +128,8 @@ def test_cli_uses_the_same_year_for_both_runs_and_files(
     assert cli.main(before + cli_args(manifest, data, output) + after) == 0
 
     assert [call["year"] for call in mocked_engine.calls] == [year, year]
-    for kind in ("table", "cells"):
-        (path,) = output.glob(f"*_{year}_household_land_value.{kind}.json")
-        assert json.loads(path.read_text())["scenario"]["year"] == year
+    (path,) = output.glob(f"*_{year}_land_value.table.json")
+    assert json.loads(path.read_text())["scenario"]["year"] == year
 
 
 def test_cli_preserves_both_land_bases_in_the_same_directory(
@@ -150,15 +145,14 @@ def test_cli_preserves_both_land_bases_in_the_same_directory(
         assert cli.main(cli_args(manifest, data, output, "--land-variable", variable)) == 0
 
     for variable, terms in bases.items():
-        for kind in ("table", "cells"):
-            (path,) = output.glob(f"*_2026_{variable}.{kind}.json")
-            header = json.loads(path.read_text())
-            assert header["land_variable"] == variable
-            for term in terms:
-                assert term in header["land_base_description"]
+        (path,) = output.glob(f"*_2026_{variable}.table.json")
+        header = json.loads(path.read_text())
+        assert header["land_variable"] == variable
+        for term in terms:
+            assert term in header["land_base_description"]
 
 
-def test_cli_records_the_measured_float32_gap_in_both_files(
+def test_cli_records_the_measured_float32_gap(
     internal_root, mocked_engine, pinned_engine_versions, monkeypatch
 ):
     manifest, data = write_synthetic_release(internal_root)
@@ -171,14 +165,13 @@ def test_cli_records_the_measured_float32_gap_in_both_files(
     target = weights @ (
         households["council_tax_less_benefit"] + households["high_value_council_tax_surcharge"]
     )
-    for kind in ("table", "cells"):
-        (path,) = output.glob(f"*.{kind}.json")
-        scenario = json.loads(path.read_text())["scenario"]
-        lvt = (households["household_land_value"] * scenario["lvt_rate"]).astype(np.float32)
-        expected = abs(weights @ lvt - target) / target
-        assert 0 < expected < scenario["revenue_relative_tolerance"]
-        assert scenario["revenue_relative_gap"] == pytest.approx(expected)
-        assert scenario["revenue_neutral"] is True
+    (path,) = output.glob("*.table.json")
+    scenario = json.loads(path.read_text())["scenario"]
+    lvt = (households["land_value"] * scenario["lvt_rate"]).astype(np.float32)
+    expected = abs(weights @ lvt - target) / target
+    assert 0 < expected < scenario["revenue_relative_tolerance"]
+    assert scenario["revenue_relative_gap"] == pytest.approx(expected)
+    assert scenario["revenue_neutral"] is True
 
 
 def test_cli_writes_nothing_if_the_engine_ignores_the_lvt_rate(
@@ -264,3 +257,41 @@ def test_default_output_dir_is_internal():
     assert cli.build_parser().parse_args(
         ["constituencies", "--manifest", "m.json", "--data-dir", "d"]
     ).output_dir == constituency_pipeline.DEFAULT_OUTPUT_DIR
+
+
+def test_publish_checks_confirmation_and_pins_before_running(
+    tmp_path, mocked_engine, pinned_engine_versions, capsys
+):
+    manifest, data = write_synthetic_release(tmp_path)
+    raw = json.loads(manifest.read_text())
+    raw["illustrative"] = False
+    manifest.write_text(json.dumps(raw))
+    out = tmp_path / "public"
+    args = ["publish", *cli_args(manifest, data, out)[1:]]
+    assert cli.main(args) == 2
+    assert "--confirm-public" in capsys.readouterr().err
+    (data / "synthetic_households.h5").write_bytes(b"changed")
+    assert cli.main([*args, "--confirm-public"]) == 2
+    assert "hash mismatch" in capsys.readouterr().err
+    assert not out.exists() and not mocked_engine.calls
+    with pytest.raises(SystemExit):
+        cli.main(["publish", "--manifest", str(manifest), "--data-dir", str(data)])
+
+
+def test_publish_cli_runs_both_swaps_and_omits_ni(tmp_path, mocked_engine, pinned_engine_versions):
+    disclosure = pytest.importorskip("policyengine.disclosure")
+    manifest, data = write_synthetic_release(tmp_path)
+    mocked_engine.households.loc[0, ["region", "constituency_code_oa"]] = [
+        "NORTHERN_IRELAND", "N05000001",
+    ]
+    out = tmp_path / "public"
+    args = ["publish", *cli_args(manifest, data, out)[1:]]
+    assert cli.main([*args, "--northern-ireland", "replace_domestic_rates"]) == 2
+    assert not out.exists() and not mocked_engine.calls
+    assert cli.main([*args, "--northern-ireland", "exclude"]) == 0
+    assert [call["reform"] is None for call in mocked_engine.calls] == [True, False, False]
+    assert disclosure.validate_public(out / "results.csv") == []
+    assert "N05000001" not in (out / "results.csv").read_text()
+    assert "N92000002" not in (out / "results.csv").read_text()
+    assert not (tmp_path / ".internal").exists()
+    assert json.loads((out / "results.meta.json").read_text())["illustrative"]

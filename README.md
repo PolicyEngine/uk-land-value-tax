@@ -37,7 +37,10 @@ The comparison figures in this repo should come from two sources only: upstream 
 │   ├── release.py      # Pinned release manifest and its verification
 │   ├── swap.py         # Revenue-neutral rate and closed-form household change
 │   ├── simulate.py     # Baseline and reform runs (not yet run on real data)
-│   ├── constituency.py # Constituency, region, nation and UK tables; disclosure cells
+│   ├── sdlt.py         # Residential household and corporate stamp duty
+│   ├── constituency.py # Internal constituency, region and UK checks
+│   ├── publish.py      # Joint release, public CSV and metadata
+│   ├── release_checks.py  # Resolve shared disclosure findings
 │   ├── constituency_pipeline.py  # verify -> simulate -> tables -> .internal/
 │   └── cli.py          # CLI entrypoint
 ├── tests/
@@ -81,24 +84,45 @@ The Python pipeline writes `data/lvt_results.json`, and `--sync-dashboard` also 
 
 ### Constituency results (in development)
 
-The `constituencies` subcommand builds constituency, region, nation (England, Wales, Scotland, Northern Ireland) and UK tables from Microcosm UK's local-area household data. It has run only against a mocked engine on synthetic households; it has not yet run on real data.
+Both commands use a pinned Microcosm UK local-area release. Tests use a synthetic engine and illustrative households. This pipeline has yet to run on real data.
+
+**Dependency blocker.** Publication needs `policyengine` 6.6.0 or later for the shared disclosure checks on prior areas. Version 6.6.0 requires `microdf-python>=1.3.0,<1.4`. This project requires `microdf-python>=1.5`. The simulation extra cannot currently install the two together. The release manifest also needs `policyengine-uk>=2.147.0` for separate household and company stamp duty. Keep the pins in place pending an upstream resolution.
+
+Once the dependencies are compatible, run both scenarios together with an explicit output directory.
 
 ```bash
-uv run uk-land-value-tax-build constituencies \
+uv run uk-land-value-tax-build publish \
   --manifest path/to/release_manifest.json \
   --data-dir path/to/release_files \
-  --scenario A
+  --output-dir dashboard/public/data/constituency \
+  --audit-dir /private/path/outside/git \
+  --year 2026 --northern-ireland exclude
 ```
 
-`--year` works before or after `constituencies` and defaults to 2026. The command verifies the manifest's file hashes and exact installed engine versions before running the baseline and reform. It rejects a mismatch between the engine's `region` and the assigned area's `region_code_oa`, after mapping the area codes for Wales, Scotland and Northern Ireland to their nation codes.
+The command refuses real results unless you add `--confirm-public`. A synthetic manifest must specify `"illustrative": true`. The command verifies each file hash and both installed engine versions against the manifest. For an earlier release on the same records, pass `--prior-public path/to/results.csv`. Withheld rows in that file carry no published value. Previously public cells stay public or the release stops.
 
-The default base, `household_land_value`, covers all land the household owns directly. It includes the land share of its residential and non-residential property plus separately owned land. Use `--land-variable land_value` to include land held through companies as well. The rate calculation and the reform use the same base.
+The public directory receives only `results.csv` and `results.meta.json`. The command stages the CSV, runs the shared `validate_public` check on it and records its SHA-256 in the metadata alongside the scenario rates, provenance, disclosure settings, Northern Ireland setting, company land share and illustrative flag. An optional `--audit-dir` receives the layer's private audit and numbers withheld by level and reform. It must be separate from public output and outside any Git repository. Keep these files private.
 
-Scenario A replaces council tax net of reduction, including the high value council tax surcharge from 2028. Scenario B also replaces stamp duty land tax (SDLT). The manifest must pin `policyengine-uk` **2.147.0 or later**. The dataset draws an annual purchaser indicator, so `expected_sdlt` must equal `stamp_duty_land_tax` with no further scaling. The shared `sdlt_annualised` array holds this household liability. The abolition switch also removes `corporate_sdlt`, so scenario B counts that separate component once in the revenue target and household change. Welsh land transaction tax and Scottish land and buildings transaction tax remain in place.
+To check one scenario internally, run `uv run uk-land-value-tax-build constituencies --manifest path/to/release_manifest.json --data-dir path/to/release_files --scenario A`. This writes an internal table under `.internal/constituency/` with constituency, region and UK summaries. The directory must sit under a `.internal/` folder beside a `.gitignore` listing it. Neither command publishes these internal tables.
 
-Before writing files, the pipeline checks that the reform removes the replaced taxes. It compares weighted modelled LVT with the baseline revenue replaced. The absolute difference divided by the revenue replaced must be at most `1e-6` to allow for float32 rounding in the engine. A zero target requires zero receipts. Both files record the measured `scenario.revenue_relative_gap` and tolerance. The pipeline reports the gap between modelled and closed-form household income changes separately.
+#### What the swaps cover
 
-The command writes internal tables and disclosure cells under `.internal/constituency/`. Both filenames include the release, scenario, year and land variable. The directory must sit inside a `.internal/` folder beside a `.gitignore` listing it. Clones count once per source survey household in each cell. A separate disclosure pass produces the published files.
+- The default `--land-variable land_value` includes land owned directly by households and company land allocated through shareholdings. `--land-variable household_land_value` covers only direct holdings, including land in residential and non-residential property and separately owned land. Both bases exclude government and NPISH land (non-profit institutions serving households). `direct_land_value` always holds direct land for calculations such as deferral. The weighted company share divides the weighted difference between the selected and direct bases by the weighted selected base.
+- Scenario A (`council_tax_swap`) replaces council tax net of reduction, including the high value council tax surcharge from 2028. Scenario B (`council_tax_sdlt_swap`) also replaces residential stamp duty land tax (SDLT). It zeroes every residential purchase, additional-home and lease bracket and residential corporate revenue for the analysis year. The pipeline checks that residential charges disappear for every household and that non-residential charges remain unchanged. Welsh land transaction tax and Scottish land and buildings transaction tax stay in place.
+- The annual buyer draw in `expected_sdlt` stands in for each owner's yearly chance of buying multiplied by the tax on their home. Microcosm will supply that measure. The `sdlt_annualised` function checks the draw against the household liability and takes its liable residential part. Scenario B adds the household's share of residential corporate SDLT once.
+- Northern Ireland's treatment remains open. The default `--northern-ireland exclude` removes its households from both the land base and replaced revenue and omits its areas from the tables. `replace_domestic_rates` raises a “not built yet” error.
+
+The pipeline checks that modelled LVT raises the replaced revenue to a relative tolerance of `1e-6` for engine rounding. A zero target requires zero receipts. The internal table records the measured gap and the difference between the modelled and closed-form household changes.
+
+#### Groups and release checks
+
+The baseline ranks all UK households once by `equiv_household_net_income` and by gross `total_wealth`, before exclusions. Each tied value goes to the tenth containing the midpoint of its combined household weight. An exact boundary goes to the higher tenth. Tenths 1–3 form the lower group, 4–7 the middle and 8–10 the upper. The constituency tables show income groups only. The synthetic review of both breakdowns found a withheld constituency wealth group recoverable by subtraction. Regional tables retain income and wealth groups. National tables show both tenths and groups for each measure. The pipeline checks model regions against the assigned area's region and translates Microcosm's pseudo codes to ONS region codes.
+
+The [shared disclosure layer](https://github.com/PolicyEngine/policyengine.py/blob/main/docs/disclosure.md) computes changes, shares, intervals and rounding. The release nests seats in regions and regions in the UK. Each local group nests in its own area and the matching group above it. UK tenths nest in UK groups. Each scenario is a package of the taxes removed, negative LVT and any other net income change. A second package expresses B as A plus residential SDLT and the differences in LVT and other effects.
+
+The only reviewed overlaps are income against wealth at the specified levels, geography against broader groups and tenths, and local groups against national tenths. These are margins on the same labelled households with the same weights. The layer checks contained and intersecting areas. A synthetic test also checks whether linear combinations of the visible margins and totals can reconstruct a withheld value, even with denominators known. This test covers the fixture and cannot guarantee safety for every joint distribution. An unexpected overlap blocks publication.
+
+The pipeline applies the layer's suggestions in a fixed order and checks again. For grouped changes in packages and outcomes where income and wealth cross, it applies a suggestion to the whole breakdown for that area and outcome. Otherwise the remaining groups and the total can give the suggested cell back. Constituency shares have one grouping and no additive package, so they use the individual suggestion. Where no suggestion is available the pipeline withholds the parent. If the parent is already withheld and the children reveal it by addition, it withholds an eligible child. The release stops on an unresolved finding after 32 rounds. To check the CSV separately, run `python -m policyengine.disclosure validate path/to/results.csv`.
 
 ## Deployment
 
