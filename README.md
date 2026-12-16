@@ -86,7 +86,7 @@ The Python pipeline writes `data/lvt_results.json`, and `--sync-dashboard` also 
 
 Both commands use a pinned Microcosm UK local-area release. Tests use a synthetic engine and illustrative households. This pipeline has yet to run on real data.
 
-**Dependency blocker.** Publication needs `policyengine` 6.6.0 or later for the shared disclosure checks on prior areas. Version 6.6.0 requires `microdf-python>=1.3.0,<1.4`. This project requires `microdf-python>=1.5`. The simulation extra cannot currently install the two together. The release manifest also needs `policyengine-uk>=2.147.0` for separate household and company stamp duty. Keep the pins in place pending an upstream resolution.
+**Dependencies.** Publication needs `policyengine` 6.6.0 or later for the shared disclosure checks on prior areas, and the release manifest needs `policyengine-uk` 2.147.0 or later for separate household and company stamp duty. Both are in the `simulation` extra, and `policyengine` is in `dev` so CI runs the publication tests. `policyengine` requires `microdf-python` below 1.4, which this project supports.
 
 Once the dependencies are compatible, run both scenarios together with an explicit output directory.
 
