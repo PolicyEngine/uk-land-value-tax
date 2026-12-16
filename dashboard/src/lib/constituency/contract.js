@@ -1,139 +1,168 @@
-// Checks for files that follow schemas/constituency_results.v1.json.
-//
-// `validateAgainstSchema` implements the JSON Schema keywords that schema
-// uses, and throws on any other keyword so a schema change cannot slip past
-// it unchecked. Tests and the local preview script run it against the real
-// schema file. The page itself runs the lighter `checkContractShape`, because
-// the schema lives outside the dashboard folder that gets deployed.
+import { readCsv } from "./csv";
+import { regionFor, REGION_NAMES } from "./regions";
 
-const ANNOTATION_KEYWORDS = new Set(["$schema", "$id", "title", "description"]);
-const SUPPORTED_KEYWORDS = new Set([
-  ...ANNOTATION_KEYWORDS,
-  "type",
-  "const",
-  "enum",
-  "required",
-  "properties",
-  "additionalProperties",
-  "items",
-  "minItems",
-  "uniqueItems",
-  "minimum",
-  "maximum",
-  "pattern",
-]);
+// PublicRow from policyengine.disclosure plus the public area label.
+const COLUMNS = [
+  "level", "area_code", "reform", "year", "outcome", "value", "lo", "hi",
+  "direction", "tier", "reason", "support_band", "noise", "estimator", "area_name",
+];
+const OUTCOMES = ["average_change", "relative_change", "share_gaining", "share_losing", "share_no_change"];
+export const GROUP_OUTCOMES = ["average_change", "share_gaining", "share_losing"];
+export const GROUPS = ["lower", "middle", "upper"];
+export const UK_CODE = "K02000001";
+const BASE_LEVELS = ["constituency", "region", "national"];
+const GROUP_LEVEL = /^(constituency|region|national)_by_(income|wealth)(_group)?$/;
+const SCENARIOS = ["council_tax_swap", "council_tax_sdlt_swap"];
+const COMPONENTS = ["council_tax", "stamp_duty", "land_value_tax", "other"];
 
-function typeOf(value) {
-  if (value === null) return "null";
-  if (Array.isArray(value)) return "array";
-  if (typeof value === "number") return Number.isInteger(value) ? "integer" : "number";
-  return typeof value;
+function check(condition, message) {
+  if (!condition) throw new Error(message);
 }
 
-function matchesType(value, type) {
-  const actual = typeOf(value);
-  if (type === "number") return actual === "number" || actual === "integer";
-  return actual === type;
+function isText(value) {
+  return typeof value === "string" && value.trim() !== "";
 }
 
-function deepEqual(a, b) {
-  return JSON.stringify(a) === JSON.stringify(b);
+function uniqueList(values) {
+  return Array.isArray(values) && values.length > 0 && new Set(values).size === values.length;
 }
 
-export function validateAgainstSchema(value, schema, path = "$") {
-  const errors = [];
-  for (const keyword of Object.keys(schema)) {
-    if (!SUPPORTED_KEYWORDS.has(keyword)) {
-      throw new Error(`Unsupported JSON Schema keyword "${keyword}" at ${path}`);
-    }
-  }
+function readMetadata(meta) {
+  check(meta?.schema_version === "2", "Expected schema version 2");
+  check(typeof meta.illustrative === "boolean", "Missing illustrative flag");
+  check(typeof meta.results_sha256 === "string" && /^[a-f0-9]{64}$/.test(meta.results_sha256), "Invalid checksum field");
+  check([meta.built_at, meta.microcosm_release, meta.engine?.policyengine,
+    meta.engine?.policyengine_uk, meta.land_dataset_commit].every(isText), "Missing source information");
+  const settings = meta.disclosure;
+  check(settings?.interval === 0.9 && typeof settings.noise === "boolean" &&
+    Number.isInteger(settings.min_sources) && Number.isFinite(settings.max_top_share) &&
+    Number.isFinite(settings.min_rest_share), "Invalid disclosure settings");
 
-  if (schema.type !== undefined) {
-    const types = Array.isArray(schema.type) ? schema.type : [schema.type];
-    if (!types.some((type) => matchesType(value, type))) {
-      errors.push(`${path}: expected ${types.join(" or ")}, got ${typeOf(value)}`);
-      return errors;
-    }
+  check(Array.isArray(meta.scenarios) && meta.scenarios.length > 0, "Missing scenarios");
+  const years = new Map();
+  for (const scenario of meta.scenarios) {
+    const { reform, label, year, lvt_rate, replaces, components } = scenario ?? {};
+    check(SCENARIOS.includes(reform) && !years.has(reform) && isText(label) &&
+      Number.isInteger(year) && Number.isFinite(lvt_rate), "Invalid scenario");
+    const stampDuty = reform === "council_tax_sdlt_swap";
+    check(
+      uniqueList(replaces) && replaces.includes("council_tax") && replaces.length === (stampDuty ? 2 : 1) &&
+        replaces.every((tax) => ["council_tax", "stamp_duty", "sdlt", "stamp_duty_land_tax"].includes(tax)),
+      "Invalid replaced tax",
+    );
+    const allowed = COMPONENTS.filter((tax) => stampDuty || tax !== "stamp_duty").map((tax) => `${reform}.${tax}`);
+    check(uniqueList(components) && components.every((part) => allowed.includes(part)), "Invalid scenario component");
+    for (const id of [reform, ...components]) years.set(id, String(year));
   }
-  if ("const" in schema && !deepEqual(value, schema.const)) {
-    errors.push(`${path}: expected ${JSON.stringify(schema.const)}`);
-  }
-  if (schema.enum && !schema.enum.some((option) => deepEqual(option, value))) {
-    errors.push(`${path}: ${JSON.stringify(value)} is not one of ${JSON.stringify(schema.enum)}`);
-  }
-  if (typeof value === "number") {
-    if (schema.minimum !== undefined && value < schema.minimum) {
-      errors.push(`${path}: ${value} is below the minimum ${schema.minimum}`);
-    }
-    if (schema.maximum !== undefined && value > schema.maximum) {
-      errors.push(`${path}: ${value} is above the maximum ${schema.maximum}`);
-    }
-  }
-  if (typeof value === "string" && schema.pattern && !new RegExp(schema.pattern, "u").test(value)) {
-    errors.push(`${path}: "${value}" does not match ${schema.pattern}`);
-  }
-  if (Array.isArray(value)) {
-    if (schema.minItems !== undefined && value.length < schema.minItems) {
-      errors.push(`${path}: needs at least ${schema.minItems} items`);
-    }
-    if (schema.uniqueItems) {
-      const seen = new Set(value.map((item) => JSON.stringify(item)));
-      if (seen.size !== value.length) {
-        errors.push(`${path}: items are not unique`);
-      }
-    }
-    if (schema.items) {
-      value.forEach((item, index) => {
-        errors.push(...validateAgainstSchema(item, schema.items, `${path}[${index}]`));
-      });
-    }
-  }
-  if (typeOf(value) === "object") {
-    for (const key of schema.required ?? []) {
-      if (!(key in value)) {
-        errors.push(`${path}: missing required "${key}"`);
-      }
-    }
-    const properties = schema.properties ?? {};
-    for (const [key, child] of Object.entries(value)) {
-      if (key in properties) {
-        errors.push(...validateAgainstSchema(child, properties[key], `${path}.${key}`));
-      } else if (schema.additionalProperties === false) {
-        errors.push(`${path}: unexpected property "${key}"`);
-      } else if (typeof schema.additionalProperties === "object") {
-        errors.push(...validateAgainstSchema(child, schema.additionalProperties, `${path}.${key}`));
-      }
-    }
-  }
-  return errors;
+  return years;
 }
 
-export const CODE_PATTERN = /^(E14|W07|S14|N05)[0-9]{6}$/;
+function checkArea({ level, area_code, area_name, reform, outcome }, codes) {
+  const group = GROUP_LEVEL.exec(level);
+  const base = group ? group[1] : level;
+  const [code, ...suffix] = area_code.split("|");
+  check(BASE_LEVELS.includes(base) && codes[base].has(code) && isText(area_name), "Unknown area or level");
+  if (!group) {
+    check(!suffix.length && (OUTCOMES.includes(outcome) || outcome === "total_change"), "Invalid area or outcome");
+    return;
+  }
+  const tenths = base === "national" && !group[3];
+  check((!group[3] || base === "national") && suffix.length === 1 &&
+    (tenths ? /^([1-9]|10)$/.test(suffix[0]) : GROUPS.includes(suffix[0])), "Invalid household group");
+  check(!reform.includes(".") && GROUP_OUTCOMES.includes(outcome), "Invalid group result");
+}
 
-// A light check the page runs before drawing a file: enough to fail loudly on
-// the wrong file, not a substitute for schema validation in tests.
-export function checkContractShape(data) {
-  const errors = [];
-  if (typeOf(data) !== "object") {
-    return ["The file is not a JSON object"];
+function directionFor(value, lo, hi) {
+  if (lo > 0) return "gain";
+  if (hi < 0) return "loss";
+  if (lo === 0 && value === 0 && hi === 0) return "no_change";
+  return "too_close_to_call";
+}
+
+function readFigure(row, noise) {
+  const { tier, reason, support_band, direction } = row;
+  check(row.estimator === "direct" && row.noise === (noise ? "True" : "False"), "Invalid estimation method");
+  if (tier === "withheld") {
+    check(
+      reason === "disclosure_control" && [row.value, row.lo, row.hi, direction, support_band].every((field) => field === ""),
+      "Invalid withheld figure",
+    );
+    return { tier };
   }
-  if (data.schema_version !== "1") errors.push('schema_version is not "1"');
-  if (data.geography !== "westminster_2024") errors.push('geography is not "westminster_2024"');
-  if (typeof data.illustrative !== "boolean") errors.push("illustrative is not true or false");
-  if (!Array.isArray(data.rows)) {
-    errors.push("rows is not a list");
-    return errors;
-  }
-  data.rows.forEach((row, index) => {
-    if (typeOf(row) !== "object" || !CODE_PATTERN.test(row.code ?? "") || typeof row.name !== "string") {
-      errors.push(`row ${index} has no valid code and name`);
-    } else if (typeof row.withheld !== "boolean") {
-      errors.push(`row ${index} (${row.code}) has no withheld flag`);
-    }
+
+  check((tier === "reported" && reason === "") || (tier === "approximate" && reason === "thin_support"),
+    "Invalid reporting tier or reason");
+  const [value, lo, hi] = [row.value, row.lo, row.hi].map((field) => {
+    check(/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(field) &&
+      Number.isFinite(Number(field)), "Expected a number");
+    return Number(field);
   });
-  return errors;
+  check(lo <= value && value <= hi, "Figure outside its interval");
+  check(["10–29", "30+"].includes(support_band) || (support_band === "<10" && value === 0),
+    "Invalid survey household range");
+  if (row.outcome.startsWith("share_")) {
+    check(direction === "" && lo >= 0 && hi <= 1, "Invalid share");
+  } else {
+    check(direction === directionFor(value, lo, hi), "Invalid direction");
+  }
+  return { tier, value, lo, hi, direction, support_band };
 }
 
-export function isIllustrative(data) {
-  return data?.illustrative === true;
+// Each metadata reform (including each component) fixes one year. Index by
+// reform, level and area, then by outcome so withholding stays per figure.
+export async function readResults(meta, geojson, chunks) {
+  const years = readMetadata(meta);
+  const codes = {
+    constituency: new Set(geojson.features.map((feature) => feature.properties.code)),
+    region: new Set(Object.keys(REGION_NAMES)),
+    national: new Set([UK_CODE]),
+  };
+  check(codes.constituency.size && codes.constituency.size === geojson.features.length, "Invalid boundaries");
+  for (const code of codes.constituency) check(regionFor(code), "Unknown constituency");
+  const names = new Map();
+  const byReform = new Map();
+  let header;
+  await readCsv(chunks, (fields) => {
+    if (!header) {
+      check(fields.length === COLUMNS.length && COLUMNS.every((key) => fields.includes(key)), "Invalid columns");
+      header = fields;
+      return;
+    }
+    check(fields.length === header.length, "Incomplete CSV record");
+    const row = {};
+    header.forEach((key, i) => { row[key] = fields[i]; });
+    const { reform, level, area_code: code, outcome } = row;
+    check(years.get(reform) === row.year, "Unknown reform or year");
+    checkArea(row, codes);
+    if (level === "constituency") {
+      if (!names.has(code)) names.set(code, row.area_name);
+      check(names.get(code) === row.area_name, "Inconsistent constituency name");
+    }
+    if (!byReform.has(reform)) byReform.set(reform, {});
+    const levels = byReform.get(reform);
+    levels[level] ??= new Map();
+    const areas = levels[level];
+    if (!areas.has(code)) areas.set(code, { code, name: row.area_name });
+    const area = areas.get(code);
+    check(!area[outcome] && area.name === row.area_name, "Duplicate result or inconsistent area name");
+    area[outcome] = readFigure(row, meta.disclosure.noise);
+  });
+
+  // Missing group levels are allowed. A truncated main table must never
+  // look like a valid map with blank areas.
+  for (const reform of years.keys()) {
+    const outcomes = reform.includes(".") ? ["average_change"] : OUTCOMES;
+    for (const level of BASE_LEVELS) {
+      const areas = byReform.get(reform)?.[level];
+      for (const code of codes[level]) {
+        const area = areas?.get(code);
+        check(outcomes.every((outcome) => area?.[outcome]), "Incomplete results");
+        if (area.share_no_change?.value !== undefined) {
+          const sum = area.share_gaining?.value + area.share_losing?.value + area.share_no_change.value;
+          check(Math.abs(sum - 1) < 1e-9, "Inconsistent household shares");
+        }
+      }
+    }
+  }
+  return { meta, byReform };
 }
