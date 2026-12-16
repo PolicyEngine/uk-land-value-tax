@@ -37,8 +37,10 @@ def synthetic_small_households() -> dict:
         ),
         "baseline_net_income": np.array([20000.0, 50000.0, 30000.0, 12000.0, 9000.0]),
         "council_tax": np.array([1000.0, 1500.0, 2000.0, 400.0, 1200.0]),
-        "sdlt_annualised": np.array([0.0, 300.0, 0.0, 0.0, 100.0]),
+        "sdlt_annualised": np.array([0.0, 200.0, 0.0, 0.0, 50.0]),
+        "residential_corporate_sdlt": np.array([0.0, 100.0, 0.0, 0.0, 50.0]),
         "land_value": np.array([100000.0, 150000.0, 300000.0, 0.0, 100000.0]),
+        "direct_land_value": np.array([100000.0, 150000.0, 300000.0, 0.0, 100000.0]),
         "household_income": np.array([15000.0, 60000.0, 30000.0, 10000.0, -500.0]),
         "head_age": np.array([70, 45, 68, 30, 52]),
         "tenure": np.array(
@@ -64,9 +66,11 @@ def synthetic_threshold_households(weights, council_tax=1300, income=26000) -> d
         "tenure": np.full(n, "owner_outright"),
         "is_pension_age": np.ones(n, dtype=bool),
         "land_value": np.full(n, 100000.0),
+        "direct_land_value": np.full(n, 100000.0),
         "council_tax": np.full(n, council_tax, dtype=float),
         "household_income": np.full(n, income, dtype=float),
         "sdlt_annualised": np.full(n, 100.0),
+        "residential_corporate_sdlt": np.full(n, 50.0),
     }
 
 
@@ -82,8 +86,9 @@ def synthetic_households(draw, max_size: int = 25) -> dict:
     """Hypothesis strategy for synthetic household arrays.
 
     Some rows have zero weight or no land, and repeated survey ids stand for
-    clones. The first row always has weight, land and council tax, so the land
-    base and council tax revenue are positive.
+    clones. The directly held share ranges from none to all of the land.
+    The first row always has weight, land and council tax, so the land base
+    and council tax revenue are positive.
     """
     n = draw(st.integers(1, max_size))
 
@@ -94,12 +99,14 @@ def synthetic_households(draw, max_size: int = 25) -> dict:
     land = column(_zero_or(1.0, 3e6))
     council_tax = column(_zero_or(1.0, 8000.0))
     sdlt = column(_zero_or(1.0, 5000.0))
+    corporate_sdlt = column(_zero_or(1.0, 5000.0))
     income = column(st.floats(-20000.0, 300000.0, **_FLOATS))
     tenure = column(st.sampled_from(TENURE_VALUES))
     pension = column(st.booleans())
     survey_ids = column(st.integers(0, max(0, n - 1)))
     weight[0] = max(weight[0], 1.0)
     land[0] = max(land[0], 1000.0)
+    direct_share = np.array(column(st.integers(0, 4))) / 4
     council_tax[0] = max(council_tax[0], 100.0)
     return {
         "illustrative": True,
@@ -107,7 +114,9 @@ def synthetic_households(draw, max_size: int = 25) -> dict:
         "source_household_id": np.array([f"synthetic-{i}" for i in survey_ids]),
         "council_tax": np.array(council_tax, dtype=float),
         "sdlt_annualised": np.array(sdlt, dtype=float),
+        "residential_corporate_sdlt": np.array(corporate_sdlt, dtype=float),
         "land_value": np.array(land, dtype=float),
+        "direct_land_value": np.array(land, dtype=float) * direct_share,
         "household_income": np.array(income, dtype=float),
         "tenure": np.array(tenure),
         "is_pension_age": np.array(pension, dtype=bool),

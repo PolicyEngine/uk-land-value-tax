@@ -12,17 +12,15 @@ from synthetic_transition_households import (
     synthetic_threshold_households,
 )
 
+from uk_land_value_tax.swap import SwapResult, get_scenario, revenue_neutral_swap
 from uk_land_value_tax.transition import (
     AgeOrIncomeTest,
     AlternativeRatesParams,
     DeferralEligibility,
     DeferralParams,
     PhaseInParams,
-    build_swap,
     deferral_eligibility,
-    distinct_survey_households,
     params_from_dict,
-    revenue_neutral_rate,
     run_alternative_rates,
     run_deferral,
     run_phase_in,
@@ -39,27 +37,27 @@ def households():
 
 
 def test_revenue_neutral_rate_replaces_council_tax(households):
-    swap = build_swap(households)
+    swap = run_deferral(households, DeferralParams()).swap
+    assert isinstance(swap, SwapResult)
+    assert swap.scenario == get_scenario("council_tax_swap")
     assert swap.rate == pytest.approx(0.01)
-    assert swap.replaced_revenue == pytest.approx(10000.0)
+    assert swap.revenue_replaced == pytest.approx(10000.0)
     assert swap.land_base == pytest.approx(1_000_000.0)
     np.testing.assert_allclose(swap.land_value_tax, [1000, 1500, 3000, 0, 1000])
     np.testing.assert_allclose(swap.net_change, [0, 0, -1000, 400, 200], atol=1e-9)
 
 
-def test_revenue_neutral_rate_with_stamp_duty(households):
-    swap = build_swap(households, replaces="council_tax_and_sdlt")
+def test_swap_includes_both_household_and_corporate_residential_sdlt(households):
+    params = PhaseInParams(scenario="council_tax_sdlt_swap")
+    swap = run_phase_in(households, params).swap
+    assert swap.scenario == get_scenario("council_tax_sdlt_swap")
     assert swap.rate == pytest.approx(0.0109)
-    assert swap.replaced_revenue == pytest.approx(10900.0)
-    assert swap.council_tax_revenue == pytest.approx(10000.0)
+    assert swap.revenue_replaced == pytest.approx(10900.0)
     np.testing.assert_allclose(swap.net_change, [-90, 165, -1270, 400, 210], atol=1e-9)
-    assert revenue_neutral_rate(households, "council_tax_and_sdlt") == pytest.approx(
-        0.0109
-    )
 
 
 def test_explicit_rate_is_used_as_given(households):
-    swap = build_swap(households, rate=0.02)
+    swap = run_deferral(households, DeferralParams(rate=0.02)).swap
     assert swap.rate == 0.02
     np.testing.assert_allclose(swap.land_value_tax, [2000, 3000, 6000, 0, 2000])
 
@@ -67,17 +65,19 @@ def test_explicit_rate_is_used_as_given(households):
 # --- Validation -------------------------------------------------------------
 
 
-def test_validator_reports_missing_fields(households):
-    del households["land_value"]
-    with pytest.raises(ValueError, match="missing fields: land_value"):
+@pytest.mark.parametrize("field", ["land_value", "direct_land_value"])
+def test_validator_reports_missing_fields(households, field):
+    del households[field]
+    with pytest.raises(ValueError, match=f"missing fields: {field}"):
         validate_households(households)
 
 
-def test_validator_needs_stamp_duty_only_when_replacing_it(households):
-    del households["sdlt_annualised"]
-    validate_households(households, "council_tax")
-    with pytest.raises(ValueError, match="sdlt_annualised"):
-        validate_households(households, "council_tax_and_sdlt")
+@pytest.mark.parametrize("field", ["sdlt_annualised", "residential_corporate_sdlt"])
+def test_validator_needs_stamp_duty_only_when_replacing_it(households, field):
+    del households[field]
+    validate_households(households, "council_tax_swap")
+    with pytest.raises(ValueError, match=field):
+        validate_households(households, "council_tax_sdlt_swap")
 
 
 @pytest.mark.parametrize(
@@ -86,6 +86,9 @@ def test_validator_needs_stamp_duty_only_when_replacing_it(households):
         ("weight", [1.0, 2.0, 1.0, 1.0], "unequal lengths"),
         ("weight", [1.0, -2.0, 1.0, 1.0, 3.0], "negative"),
         ("land_value", [1.0, np.nan, 1.0, 1.0, 1.0], "non-finite"),
+        ("direct_land_value", [np.inf, 0, 0, 0, 0], "non-finite"),
+        ("direct_land_value", [-1, 0, 0, 0, 0], "negative"),
+        ("direct_land_value", [100000.000001, 0, 0, 0, 0], "direct_land_value"),
         ("council_tax", [1.0, -1.0, 1.0, 1.0, 1.0], "negative"),
         ("tenure", ["owner_outright"] * 4 + ["houseboat"], "unknown tenure"),
         ("is_pension_age", [0, 1, 2, 0, 0], "boolean"),
@@ -107,6 +110,15 @@ def test_validator_rejects_empty_arrays(households):
         validate_households(households)
 
 
+def test_direct_land_within_roundoff_of_total_land_is_accepted(households):
+    households["direct_land_value"][0] += 5e-8
+    households["direct_land_value"][1] = -1e-13
+    result = run_deferral(households, DeferralParams())
+    assert result.tax_due_now[0] == 0
+    assert result.amount_deferred[0] == result.tax_due_before_deferral[0]
+    assert result.amount_deferred[1] == 0
+
+
 def test_validator_accepts_lists_and_zero_one_flags(households):
     households = {
         name: value.tolist() if isinstance(value, np.ndarray) else value
@@ -120,38 +132,29 @@ def test_validator_accepts_lists_and_zero_one_flags(households):
 
 def test_zero_land_base_has_no_revenue_neutral_rate(households):
     households["land_value"] = np.zeros(5)
-    with pytest.raises(ValueError, match="land base is zero"):
-        build_swap(households)
+    households["direct_land_value"] = np.zeros(5)
+    with pytest.raises(ValueError, match="land base must be positive"):
+        run_deferral(households, DeferralParams())
+    explicit = run_deferral(households, DeferralParams(rate=0.02))
+    assert not explicit.eligible.any()
+    assert not explicit.tax_due_now.any()
 
 
-def test_unknown_scenario_is_refused(households):
-    with pytest.raises(ValueError, match="replaces must be one of"):
-        build_swap(households, replaces="business_rates")
+def test_unknown_scenario_is_refused():
+    with pytest.raises(ValueError, match="unknown scenario"):
+        DeferralParams(scenario="business_rates")
 
 
-def test_distinct_survey_households_counts_clones_once_and_skips_zero_weight():
-    ids = np.array(["a", "a", "b", "c", "c"])
-    weight = np.array([1.0, 2.0, 0.0, 1.0, 1.0])
-    assert distinct_survey_households(ids, np.ones(5, dtype=bool), weight) == 2
-    assert (
-        distinct_survey_households(ids, np.array([1, 1, 1, 0, 0], dtype=bool), weight)
-        == 1
-    )
-
-
-def test_disclosure_excludes_zero_weight_without_changing_household_results():
+def test_zero_weight_households_keep_results_but_do_not_contribute_to_totals():
     households = synthetic_threshold_households([1, 1, 0])
     result = run_deferral(households, DeferralParams())
     assert result.eligible.all()
     assert (result.amount_deferred > 0).all()
-    assert result.internal == {
-        "distinct_survey_households": 2,
-        "distinct_survey_households_eligible": 2,
-        "distinct_survey_households_deferring": 2,
-    }
+    assert result.totals["weighted_eligible_households"] == 2
+    assert result.totals["weighted_deferring_households"] == 2
 
 
-def test_disclosure_counts_distinct_ids_in_each_positive_weight_group():
+def test_deferral_totals_use_the_weight_of_each_clone():
     households = synthetic_threshold_households([1, 1, 1, 0])
     ids = households["source_household_id"]
     ids[2] = ids[1]
@@ -161,13 +164,8 @@ def test_disclosure_counts_distinct_ids_in_each_positive_weight_group():
         deferred_amount_share_of_income=0.05,
     )
     result = run_deferral(households, params)
-    weight = households["weight"]
-    eligible = set(ids[(weight > 0) & result.eligible])
-    deferring = set(ids[(weight > 0) & (result.amount_deferred > 0)])
-    assert eligible == {ids[0], ids[1]}
-    assert deferring == {ids[0]}
-    assert result.internal["distinct_survey_households_eligible"] == len(eligible)
-    assert result.internal["distinct_survey_households_deferring"] == len(deferring)
+    assert result.totals["weighted_eligible_households"] == 3
+    assert result.totals["weighted_deferring_households"] == 1
 
 
 # --- Deferral ---------------------------------------------------------------
@@ -203,12 +201,6 @@ def test_deferral_with_illustrative_defaults(households):
     assert totals["land_value_tax_collected_year_one"] == pytest.approx(8250.0)
     assert totals["interest_accrued_year_one"] == pytest.approx(35.0)
     assert totals["deferred_balance_end_of_year_one"] == pytest.approx(1785.0)
-    assert result.internal == {
-        "distinct_survey_households": 4,
-        "distinct_survey_households_eligible": 2,
-        "distinct_survey_households_deferring": 2,
-    }
-    assert "distinct_survey_households" not in str(sorted(totals))
 
 
 def test_deferral_with_no_tests_lets_everyone_with_tax_defer_it_all(households):
@@ -218,8 +210,35 @@ def test_deferral_with_no_tests_lets_everyone_with_tax_defer_it_all(households):
     assert result.totals["weighted_eligible_households"] == pytest.approx(7.0)
     assert result.totals["first_year_revenue_effect"] == pytest.approx(-10000.0)
     assert result.totals["interest_accrued_year_one"] == 0.0
-    # Rows 1 and 2 are clones of one survey household.
-    assert result.internal["distinct_survey_households_eligible"] == 3
+
+
+@pytest.mark.parametrize(
+    "mode, expected",
+    [
+        ("all", [0, 1000, 500, 0, 1000]),
+        ("above_share_of_income", [0, 900, 500, 0, 1000]),
+    ],
+)
+def test_deferral_caps_the_full_tax_or_its_excess_at_direct_tax(
+    households, mode, expected
+):
+    households["direct_land_value"] = np.array([0, 100000, 50000, 0, 100000])
+    params = DeferralParams(
+        deferred_amount_mode=mode, deferred_amount_share_of_income=0.01
+    )
+    result = run_deferral(households, params)
+    assert result.eligible.tolist() == [False, True, True, False, True]
+    np.testing.assert_array_equal(result.amount_deferred, expected)
+    np.testing.assert_array_equal(
+        result.tax_due_now, np.array([1000, 1500, 3000, 0, 1000]) - expected
+    )
+
+
+def test_company_land_does_not_count_towards_the_floor(households):
+    households["direct_land_value"][2] = 149999
+    params = DeferralParams(eligibility=DeferralEligibility(land_value_floor=150000))
+    result = run_deferral(households, params)
+    assert result.eligible.tolist() == [False, True, False, False, False]
 
 
 @pytest.mark.parametrize(
@@ -272,12 +291,11 @@ def test_deferring_only_the_part_above_a_share_of_income(households):
     assert result.totals["weighted_eligible_households"] == pytest.approx(7.0)
     assert result.totals["weighted_deferring_households"] == pytest.approx(3.0)
     assert result.totals["first_year_revenue_effect"] == pytest.approx(-3000.0)
-    assert result.internal["distinct_survey_households_deferring"] == 1
 
 
 def test_deferral_with_stamp_duty_replaced(households):
     params = DeferralParams(
-        replaces="council_tax_and_sdlt",
+        scenario="council_tax_sdlt_swap",
         eligibility=DeferralEligibility(land_value_floor=300000),
     )
     result = run_deferral(households, params)
@@ -296,6 +314,7 @@ def _synthetic_boundary_households(income, land):
         "is_pension_age": np.zeros(4, dtype=bool),
         "household_income": np.array(income, dtype=float),
         "land_value": np.array(land, dtype=float),
+        "direct_land_value": np.array(land, dtype=float),
     }
 
 
@@ -336,7 +355,8 @@ def _synthetic_boundary_households(income, land):
 def test_eligibility_boundaries(eligibility, income, land, expected):
     households = _synthetic_boundary_households(income, land)
     tax_due = np.full(4, 1000.0)
-    assert deferral_eligibility(households, eligibility, tax_due).tolist() == expected
+    eligible = deferral_eligibility(households, eligibility, tax_due, tax_due)
+    assert eligible.tolist() == expected
 
 
 def test_roundoff_counts_as_a_tie_at_strict_and_inclusive_thresholds():
@@ -347,8 +367,9 @@ def test_roundoff_counts_as_a_tie_at_strict_and_inclusive_thresholds():
         age_or_income=AgeOrIncomeTest(income_below=0.1 + 0.2),
         land_value_floor=0.1 + 0.2,
     )
-    tax_due = np.array([1.0, 1.0, 1.0, 1e-13])
-    eligible = deferral_eligibility(households, eligibility, tax_due)
+    tax_due = np.ones(4)
+    direct_tax = np.array([1.0, 1.0, 1.0, 1e-13])
+    eligible = deferral_eligibility(households, eligibility, tax_due, direct_tax)
     assert eligible.tolist() == [False, True, False, False]
 
 
@@ -373,7 +394,7 @@ def test_separate_amount_share_only_defers_a_real_excess(council_tax, excess):
     )
     result = run_deferral(households, params)
     assert result.eligible[0]
-    assert result.internal["distinct_survey_households_deferring"] == int(excess > 0)
+    assert result.totals["weighted_deferring_households"] == (1.1 if excess else 0)
     if excess == 0:
         assert result.amount_deferred[0] == 0
         assert result.tax_due_now[0] == result.tax_due_before_deferral[0]
@@ -400,7 +421,8 @@ def test_tax_equal_to_the_share_of_income_fails_end_to_end(households):
     households["household_income"] = np.array(
         [15000.0, 60000.0, 12000.0, 10000.0, -500.0]
     )
-    assert build_swap(households).land_value_tax[2] == 0.25 * 12000.0
+    swap = revenue_neutral_swap(households, get_scenario("council_tax_swap"))
+    assert swap.land_value_tax[2] == 0.25 * 12000.0
     params = DeferralParams(
         eligibility=DeferralEligibility(tax_above_share_of_income=0.25)
     )
@@ -478,20 +500,20 @@ def test_alternative_rates(households):
 
 
 def test_alternative_rates_with_stamp_duty_replaced(households):
-    params = AlternativeRatesParams(replaces="council_tax_and_sdlt", factors=[1.0])
+    params = AlternativeRatesParams(scenario="council_tax_sdlt_swap", factors=[1.0])
     result = run_alternative_rates(households, params)
     assert result.revenue[0] == pytest.approx(10900.0)
     assert result.revenue_relative_to_council_tax[0] == pytest.approx(1.09)
     assert result.revenue_relative_to_replaced[0] == pytest.approx(1.0)
 
 
-@pytest.mark.parametrize("replaces", ["council_tax", "council_tax_and_sdlt"])
-def test_zero_council_tax_gives_undefined_revenue_ratios(replaces):
+@pytest.mark.parametrize("scenario", ["council_tax_swap", "council_tax_sdlt_swap"])
+def test_zero_council_tax_gives_undefined_revenue_ratios(scenario):
     households = synthetic_threshold_households([1, 2, 0], council_tax=0)
-    params = AlternativeRatesParams(replaces=replaces, factors=(0, 1, 2))
+    params = AlternativeRatesParams(scenario=scenario, factors=(0, 1, 2))
     result = run_alternative_rates(households, params)
     assert np.all(np.isnan(result.revenue_relative_to_council_tax))
-    if replaces == "council_tax_and_sdlt":
+    if scenario == "council_tax_sdlt_swap":
         np.testing.assert_allclose(result.revenue_relative_to_replaced, params.factors)
     else:
         assert np.all(np.isnan(result.revenue_relative_to_replaced))
@@ -633,8 +655,8 @@ def test_false_does_not_switch_a_threshold_off(eligibility):
     [
         ({"design": ["deferral"]}, "design must be one of"),
         (
-            {"design": "deferral", "replaces": ["council_tax"]},
-            "replaces must be one of",
+            {"design": "deferral", "scenario": ["council_tax_swap"]},
+            "unknown scenario",
         ),
         ({"design": "phase_in", "schedule": 5}, "schedule must be"),
         ({"design": "phase_in", "schedule": None}, "schedule must be"),

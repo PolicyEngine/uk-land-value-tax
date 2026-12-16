@@ -1,8 +1,7 @@
 {
   "design": "phase_in",
   "illustrative": true,
-  "description": "Illustrative defaults for testing the code, not a proposal. Council tax gives way to the revenue-neutral land value tax in equal steps over five years.",
-  "replaces": "council_tax",
+  "description": "Illustrative phase-in of the revenue-neutral swap in equal steps.",
   "rate": "revenue_neutral",
   "years": 5,
   "schedule": "linear"

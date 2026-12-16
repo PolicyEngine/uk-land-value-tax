@@ -14,13 +14,13 @@ from synthetic_transition_households import (
     with_weights,
 )
 
+from uk_land_value_tax.swap import get_scenario, replaced_revenue, revenue_neutral_swap
 from uk_land_value_tax.transition import (
     AgeOrIncomeTest,
     AlternativeRatesParams,
     DeferralEligibility,
     DeferralParams,
     PhaseInParams,
-    build_swap,
     run_alternative_rates,
     run_deferral,
     run_phase_in,
@@ -28,7 +28,7 @@ from uk_land_value_tax.transition import (
 
 PROPERTY_SETTINGS = settings(max_examples=150, deadline=None)
 _FLOATS = {"allow_nan": False, "allow_infinity": False, "allow_subnormal": False}
-SCENARIOS = st.sampled_from(("council_tax", "council_tax_and_sdlt"))
+SCENARIOS = st.sampled_from(("council_tax_swap", "council_tax_sdlt_swap"))
 # Factors of zero or at least 0.001 keep every scaled rate out of float underflow.
 FACTORS = st.one_of(st.just(0.0), st.floats(1e-3, 3.0, **_FLOATS))
 
@@ -45,7 +45,7 @@ def deferral_params(draw) -> DeferralParams:
     if mode == "above_share_of_income" and share is None and amount_share is None:
         amount_share = draw(st.floats(0.0, 0.5, **_FLOATS))
     return DeferralParams(
-        replaces=draw(SCENARIOS),
+        scenario=draw(SCENARIOS),
         eligibility=DeferralEligibility(
             owner_occupier=draw(st.booleans()),
             age_or_income=AgeOrIncomeTest(
@@ -75,7 +75,7 @@ def phase_in_params(draw) -> PhaseInParams:
             )
         )
         schedule = (*sorted(early), 1.0)
-    return PhaseInParams(replaces=draw(SCENARIOS), years=years, schedule=schedule)
+    return PhaseInParams(scenario=draw(SCENARIOS), years=years, schedule=schedule)
 
 
 @st.composite
@@ -102,14 +102,53 @@ def _subset(smaller: np.ndarray, larger: np.ndarray) -> bool:
 @given(households=synthetic_households(), params=deferral_params())
 def test_deferral_never_raises_a_first_year_payment(households, params):
     result = run_deferral(households, params)
-    full = build_swap(households, params.replaces)
+    full = revenue_neutral_swap(households, get_scenario(params.scenario))
     assert np.all(result.tax_due_now <= full.land_value_tax)
     assert np.all(result.tax_due_now >= 0)
     assert np.all(result.amount_deferred >= 0)
     assert np.all(result.amount_deferred <= full.land_value_tax)
+    assert np.all(result.amount_deferred <= full.rate * households["direct_land_value"])
     assert np.all(result.amount_deferred[~result.eligible] == 0)
     assert np.all(result.net_change_first_year >= full.net_change)
     assert np.all(result.interest_year_one >= 0)
+
+
+@PROPERTY_SETTINGS
+@given(
+    households=synthetic_households(),
+    scenario=SCENARIOS,
+    amount_share=_optional(st.floats(0.0, 0.5, **_FLOATS)),
+    floor=st.floats(0.0, 2e6, **_FLOATS),
+)
+def test_without_company_land_deferral_matches_uncapped_payments_exactly(
+    households, scenario, amount_share, floor
+):
+    households["direct_land_value"] = households["land_value"].copy()
+    params = DeferralParams(
+        scenario=scenario,
+        eligibility=DeferralEligibility(land_value_floor=floor),
+        deferred_amount_mode="all" if amount_share is None else "above_share_of_income",
+        deferred_amount_share_of_income=amount_share,
+        annual_interest_rate=0.04,
+        year_one_accrual_fraction=0.5,
+    )
+    result = run_deferral(households, params)
+    full = revenue_neutral_swap(households, get_scenario(scenario))
+    tax = full.land_value_tax
+    land = households["land_value"]
+    at_floor = (land > floor) | np.isclose(land, floor, rtol=1e-12, atol=1e-12)
+    eligible = at_floor & (tax > 1e-12)
+    kept = (amount_share or 0.0) * np.maximum(households["household_income"], 0)
+    excess = (tax > kept) & ~np.isclose(tax, kept, rtol=1e-12, atol=1e-12)
+    due = np.where(eligible & excess, kept, tax)
+    deferred = tax - due
+    np.testing.assert_array_equal(result.eligible, eligible)
+    np.testing.assert_array_equal(result.tax_due_now, due)
+    np.testing.assert_array_equal(result.amount_deferred, deferred)
+    np.testing.assert_array_equal(result.interest_year_one, deferred * 0.04 * 0.5)
+    np.testing.assert_array_equal(
+        result.net_change_first_year, replaced_revenue(households, full.scenario) - due
+    )
 
 
 @PROPERTY_SETTINGS
@@ -260,7 +299,8 @@ def test_a_second_age_or_income_part_widens_under_or_and_narrows_under_and(
 @given(households=synthetic_households(), data=st.data())
 def test_a_household_on_a_threshold_falls_on_the_documented_side(households, data):
     i = data.draw(st.integers(0, len(households["weight"]) - 1))
-    tax = build_swap(households).land_value_tax
+    swap = revenue_neutral_swap(households, get_scenario("council_tax_swap"))
+    tax = swap.land_value_tax
     income = households["household_income"]
 
     def eligible(eligibility, arrays=households):
@@ -273,9 +313,9 @@ def test_a_household_on_a_threshold_falls_on_the_documented_side(households, dat
     assert np.all(income[at_income] < income[i])
 
     # Land value equal to the floor passes: the floor is inclusive.
-    floor = float(households["land_value"][i])
+    floor = float(households["direct_land_value"][i])
     at_floor = eligible(DeferralEligibility(land_value_floor=floor))
-    assert at_floor[i] == (tax[i] > 0)
+    assert at_floor[i] == (swap.rate * floor > 1e-12)
 
     # Tax equal to the share of income fails: the share test is strict. An
     # income of four times the tax makes a quarter of it equal the tax exactly.
@@ -293,10 +333,12 @@ def test_a_household_on_a_threshold_falls_on_the_documented_side(households, dat
 @given(households=synthetic_households(), params=phase_in_params())
 def test_phase_in_runs_from_baseline_to_the_full_swap_monotonically(households, params):
     result = run_phase_in(households, params)
-    full = build_swap(households, params.replaces)
+    full = revenue_neutral_swap(households, get_scenario(params.scenario))
     # Year 0 is the baseline: no change, and everyone pays the tax replaced.
     assert np.all(result.net_change[0] == 0)
-    np.testing.assert_array_equal(result.payment[0], full.replaced)
+    np.testing.assert_array_equal(
+        result.payment[0], replaced_revenue(households, full.scenario)
+    )
     # A linear schedule moves the same share every year.
     if isinstance(params.schedule, str):
         np.testing.assert_allclose(np.diff(result.shares), 1 / params.years)
@@ -312,7 +354,7 @@ def test_phase_in_runs_from_baseline_to_the_full_swap_monotonically(households, 
     assert np.all(steps[:, ~gainers] <= 0)
     # At the revenue-neutral rate every year raises the revenue replaced.
     np.testing.assert_allclose(
-        result.revenue, full.replaced_revenue, rtol=1e-9, atol=1e-6
+        result.revenue, full.revenue_replaced, rtol=1e-9, atol=1e-6
     )
 
 
@@ -323,22 +365,22 @@ def test_phase_in_runs_from_baseline_to_the_full_swap_monotonically(households, 
 @given(
     households=synthetic_households(),
     factors=factor_lists_with_one(),
-    replaces=SCENARIOS,
+    scenario=SCENARIOS,
 )
-def test_factor_one_is_the_revenue_neutral_swap(households, factors, replaces):
+def test_factor_one_is_the_revenue_neutral_swap(households, factors, scenario):
     result = run_alternative_rates(
-        households, AlternativeRatesParams(replaces=replaces, factors=factors)
+        households, AlternativeRatesParams(scenario=scenario, factors=factors)
     )
-    full = build_swap(households, replaces)
+    full = revenue_neutral_swap(households, get_scenario(scenario))
     one = factors.index(1.0)
     assert result.rates[one] == full.rate
     np.testing.assert_array_equal(result.land_value_tax[one], full.land_value_tax)
     np.testing.assert_array_equal(result.net_change[one], full.net_change)
     assert math.isclose(
-        result.revenue[one], full.replaced_revenue, rel_tol=1e-9, abs_tol=1e-6
+        result.revenue[one], full.revenue_replaced, rel_tol=1e-9, abs_tol=1e-6
     )
     assert math.isclose(result.revenue_relative_to_replaced[one], 1.0, rel_tol=1e-9)
-    if replaces == "council_tax":
+    if scenario == "council_tax_swap":
         np.testing.assert_allclose(
             result.revenue_relative_to_council_tax, result.factors, rtol=1e-9
         )
@@ -402,7 +444,6 @@ def test_deferral_is_invariant_to_scaling_weights(households, params, scale):
         assert math.isclose(
             scaled.totals[key], expected, rel_tol=1e-12, abs_tol=tolerance
         )
-    assert scaled.internal == base.internal
 
 
 @PROPERTY_SETTINGS
@@ -427,7 +468,7 @@ def test_decimal_share_tie_survives_weight_scaling(council_tax, hundredths):
     excess = run_deferral(households, params)
     assert excess.eligible[0]
     assert excess.amount_deferred[0] == 0
-    assert excess.internal["distinct_survey_households_deferring"] == 0
+    assert excess.totals["weighted_deferring_households"] == 0
 
 
 @PROPERTY_SETTINGS
@@ -450,7 +491,7 @@ def test_phase_in_and_alternative_rates_are_invariant_to_scaling_weights(
         scaled.revenue, base.revenue * scale, rtol=1e-9, atol=1e-6
     )
 
-    params = AlternativeRatesParams(replaces=phase_in.replaces, factors=factors)
+    params = AlternativeRatesParams(scenario=phase_in.scenario, factors=factors)
     base_rates = run_alternative_rates(households, params)
     scaled_rates = run_alternative_rates(scaled_households, params)
     np.testing.assert_allclose(scaled_rates.rates, base_rates.rates, rtol=1e-12)

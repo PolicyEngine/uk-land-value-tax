@@ -1,8 +1,7 @@
 {
   "design": "deferral",
   "illustrative": true,
-  "description": "Illustrative defaults for testing the code, not a proposal or an existing scheme. Owner occupiers who are over pension age or have gross household income below the threshold, and whose first-year land value tax is above the given share of income, defer the part of the tax above that share. Interest on deferred sums is recorded for year one only.",
-  "replaces": "council_tax",
+  "description": "Illustrative deferral for owner occupiers who meet the pension age or income test. They defer the excess of first-year tax over the specified share of income, capped at the tax on directly owned land. Interest accrues for year one only.",
   "rate": "revenue_neutral",
   "eligibility": {
     "owner_occupier": true,

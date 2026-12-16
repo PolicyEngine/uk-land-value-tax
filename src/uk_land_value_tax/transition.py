@@ -1,54 +1,36 @@
 """Transition designs for replacing council tax with a land value tax.
 
-Every design starts from the same static swap. Council tax (net of council
-tax reduction), and in the second scenario stamp duty land tax annualised as
-well, is abolished and replaced by a flat annual tax on land value:
+Every design starts from the shared static swap in ``swap.py``. Both scenarios
+replace council tax net of council tax reduction. The second also replaces
+residential stamp duty land tax paid by households and companies. The tax base
+includes land a household owns directly and its share of company land.
 
-    revenue-neutral rate = weighted revenue replaced / weighted land value
-    household land value tax = rate x land value
-    household net change = tax replaced - land value tax   (positive: better off)
+Each JSON file under ``params/transition/`` describes one design.
 
-Three transition designs adjust that swap, each driven by one JSON parameter
-file under ``params/transition/``:
+1. Deferral. Eligible households may defer all the tax on directly owned
+   land, or the excess of total tax over a share of income up to that same
+   cap. The land value floor uses directly owned land alone.
+2. Phase-in. The swap takes effect over N years, on a linear or a given
+   schedule. The design returns each year's household net change.
+3. Alternative rates. Each factor scales the revenue-neutral rate. The design
+   returns household net changes and revenue relative to the taxes replaced.
 
-1. Deferral. Households that pass every enabled eligibility test (owner
-   occupier; pension age or income below a threshold; tax above a share of
-   income; land value at or above a floor) may defer all of their first-year
-   land value tax, or the part above a share of income. Interest on deferred
-   sums is a parameter and is recorded for year one only.
-2. Phase-in. Council tax gives way to the land value tax over N years, on a
-   linear or a given schedule; each year's household net change is reported.
-3. Alternative rates. The revenue-neutral rate is scaled by given factors;
-   revenue is reported relative to council tax, with household net changes.
-
-Inputs are the household arrays the simulate step returns: one dict of
-equal-length arrays, one entry per household (survey clones included). This
-module reads only the fields it needs and checks them with
-:func:`validate_households`; it does not import the pipeline.
-
-Assumptions, stated plainly:
+The simulate step supplies one dict of equal-length arrays per scenario,
+with one entry per household (survey clones included). It excludes Northern
+Ireland before solving the swap. The shared release handles publication.
 
 * The analysis is static. Nobody moves, sells, rebuilds or changes behaviour,
   and land prices do not respond to the tax.
-* The rate is set once from the full swap. Deferral lowers first-year revenue
-  rather than raising the rate, and a phase-in keeps the same rate every year.
-* Deferral is modelled for year one only. Deferred sums are a cash shortfall in
-  year one; interest accrues to the deferred balance and is not cash received.
+* The full swap sets the rate once. Deferral lowers first-year revenue, and a
+  phase-in keeps the same underlying rate every year.
+* The model records deferral and accrued interest for year one only. Interest
+  increases the deferred balance and stays out of first-year receipts.
 * Negative household incomes count as zero in every share-of-income test and
   in the deferred amount.
 * Deferral treats amounts within 1e-12 plus 1e-12 times the absolute threshold
   as equal. This keeps rounding in the weighted rate from creating an excess
   when tax equals a share of income.
-* Every household that passes the tests and has tax to defer is treated as
-  deferring; the module does not model take-up.
-
-Per-household arrays and weighted totals can be tabulated by the constituency
-aggregator. For disclosure, the aggregator takes distinct ``source_household_id``
-values in each cell. It uses ``(weight > 0) & eligible`` for eligible households
-and ``(weight > 0) & (amount_deferred > 0)`` for deferring households. The
-deferral result's ``internal`` counts apply the same masks across the whole
-input for cross-checks and a national row's ``distinct_survey_households``.
-Those counts are never published.
+* Every household that passes the tests defers the full eligible amount.
 
 This module has run only on synthetic data.
 """
@@ -66,16 +48,23 @@ from typing import Any
 
 import numpy as np
 
+from .swap import (
+    STAMP_DUTY_LAND_TAX,
+    SwapResult,
+    SwapScenario,
+    get_scenario,
+    land_value_tax,
+    replaced_revenue,
+    revenue_neutral_swap,
+    swap_at_rate,
+)
+
 TENURES = frozenset(
     {"owner_outright", "owner_mortgage", "private_rent", "social_rent", "other"}
 )
 OWNER_OCCUPIER_TENURES = frozenset({"owner_outright", "owner_mortgage"})
 
-# Each scenario names the household fields whose revenue the land value tax replaces.
-REPLACED_FIELDS: dict[str, tuple[str, ...]] = {
-    "council_tax": ("council_tax",),
-    "council_tax_and_sdlt": ("council_tax", "sdlt_annualised"),
-}
+DEFAULT_SCENARIO = get_scenario("A").id
 REVENUE_NEUTRAL = "revenue_neutral"
 DESIGNS = ("deferral", "phase_in", "alternative_rates")
 DEFERRED_AMOUNT_MODES = ("all", "above_share_of_income")
@@ -94,38 +83,51 @@ RateSpec = str | float
 # Household arrays
 # ---------------------------------------------------------------------------
 
-_NON_NEGATIVE_FIELDS = ("weight", "council_tax", "sdlt_annualised", "land_value")
-_FLOAT_FIELDS = (*_NON_NEGATIVE_FIELDS, "household_income")
+_NON_NEGATIVE_FIELDS = (
+    "weight",
+    "council_tax",
+    "sdlt_annualised",
+    "residential_corporate_sdlt",
+    "land_value",
+)
+_FLOAT_FIELDS = (*_NON_NEGATIVE_FIELDS, "direct_land_value", "household_income")
 
 
-def required_fields(replaces: str = "council_tax") -> tuple[str, ...]:
+def _checked_scenario(value: str) -> SwapScenario:
+    try:
+        return get_scenario(value)
+    except (KeyError, TypeError) as exc:
+        raise ValueError(f"unknown scenario {value!r}") from exc
+
+
+def required_fields(scenario: str = DEFAULT_SCENARIO) -> tuple[str, ...]:
     """Household fields the transition designs read for a given scenario."""
-    _check_replaces(replaces)
     fields = [
         "weight",
-        "source_household_id",
         "council_tax",
         "land_value",
+        "direct_land_value",
         "household_income",
         "tenure",
         "is_pension_age",
     ]
-    if "sdlt_annualised" in REPLACED_FIELDS[replaces]:
-        fields.append("sdlt_annualised")
+    if STAMP_DUTY_LAND_TAX in _checked_scenario(scenario).replaces:
+        fields.extend(("sdlt_annualised", "residential_corporate_sdlt"))
     return tuple(fields)
 
 
 def validate_households(
-    households: Mapping[str, Any], replaces: str = "council_tax"
+    households: Mapping[str, Any], scenario: str = DEFAULT_SCENARIO
 ) -> dict[str, np.ndarray]:
     """Check the household arrays this module needs and return clean copies.
 
     Raises ``ValueError`` on a missing field, unequal lengths, an empty input,
     a non-finite number, a negative weight, council tax, stamp duty or land
-    value, an unknown tenure, a non-boolean pension-age flag, or a total weight
-    of zero. Fields the module does not read are ignored.
+    value, direct land above the total, an unknown tenure, a non-boolean
+    pension-age flag, or a total weight of zero. Roundoff at either bound
+    on directly owned land is clipped to the bound.
     """
-    fields = required_fields(replaces)
+    fields = required_fields(scenario)
     missing = [name for name in fields if name not in households]
     if missing:
         raise ValueError(f"household arrays are missing fields: {', '.join(missing)}")
@@ -156,6 +158,13 @@ def validate_households(
             raise ValueError(f"household field {name!r} has negative values")
         arrays[name] = values
 
+    direct, total = arrays["direct_land_value"], arrays["land_value"]
+    if np.any(_threshold_difference(direct, 0.0) < 0):
+        raise ValueError("direct_land_value has negative values")
+    if np.any(_threshold_difference(direct, total) > 0):
+        raise ValueError("direct_land_value must not exceed land_value")
+    arrays["direct_land_value"] = np.clip(direct, 0.0, total)
+
     if float(np.sum(arrays["weight"])) <= 0:
         raise ValueError("household weights sum to zero")
 
@@ -172,7 +181,6 @@ def validate_households(
         pension = pension.astype(bool)
     arrays["is_pension_age"] = pension
 
-    arrays["source_household_id"] = arrays["source_household_id"].astype(str)
     return arrays
 
 
@@ -180,104 +188,18 @@ def _weighted_sum(values: np.ndarray, weight: np.ndarray) -> float:
     return float(np.sum(values * weight))
 
 
-def distinct_survey_households(
-    source_household_id: np.ndarray, mask: np.ndarray, weight: np.ndarray
-) -> int:
-    """Count distinct source survey households in ``(weight > 0) & mask``.
-
-    Clones of one survey household share a ``source_household_id`` and count
-    once. The count is for the disclosure pass only and is never published.
-    """
-    selected = (np.asarray(weight) > 0) & np.asarray(mask, dtype=bool)
-    return int(np.unique(np.asarray(source_household_id)[selected]).size)
-
-
-# ---------------------------------------------------------------------------
-# The static swap
-# ---------------------------------------------------------------------------
-
-
-@dataclass(frozen=True)
-class Swap:
-    """The static swap every transition design starts from.
-
-    ``net_change`` is positive for households that pay less after the swap.
-    """
-
-    replaces: str
-    rate: float
-    replaced: np.ndarray
-    land_value_tax: np.ndarray
-    net_change: np.ndarray
-    replaced_revenue: float
-    council_tax_revenue: float
-    land_base: float
-
-
-def _check_replaces(replaces: str) -> None:
-    if not isinstance(replaces, str) or replaces not in REPLACED_FIELDS:
-        raise ValueError(
-            f"replaces must be one of {sorted(REPLACED_FIELDS)}, got {replaces!r}"
-        )
-
-
-def _replaced_per_household(
-    arrays: Mapping[str, np.ndarray], replaces: str
-) -> np.ndarray:
-    _check_replaces(replaces)
-    total = np.zeros_like(arrays["council_tax"], dtype=float)
-    for name in REPLACED_FIELDS[replaces]:
-        total = total + arrays[name]
-    return total
-
-
-def revenue_neutral_rate(
-    households: Mapping[str, Any], replaces: str = "council_tax"
-) -> float:
-    """Annual rate on land value that raises exactly the revenue replaced."""
-    return build_swap(households, replaces=replaces).rate
-
-
-def build_swap(
-    households: Mapping[str, Any],
-    replaces: str = "council_tax",
-    rate: RateSpec = REVENUE_NEUTRAL,
-) -> Swap:
-    """Build the static swap from household arrays.
-
-    ``rate`` is ``"revenue_neutral"`` (revenue replaced divided by the land
-    base) or an explicit non-negative annual rate on land value.
-    """
-    return _build_swap(validate_households(households, replaces), replaces, rate)
-
-
-def _build_swap(
-    arrays: Mapping[str, np.ndarray], replaces: str, rate: RateSpec
-) -> Swap:
-    weight = arrays["weight"]
-    land = arrays["land_value"]
-    replaced = _replaced_per_household(arrays, replaces)
-    replaced_revenue = _weighted_sum(replaced, weight)
-    land_base = _weighted_sum(land, weight)
-    if _is_revenue_neutral(rate):
-        if land_base <= 0:
-            raise ValueError(
-                "the weighted land base is zero, so no rate can replace revenue"
-            )
-        resolved = replaced_revenue / land_base
-    else:
-        resolved = _non_negative_number(rate, "rate")
-    land_value_tax = resolved * land
-    return Swap(
-        replaces=replaces,
-        rate=float(resolved),
-        replaced=replaced,
-        land_value_tax=land_value_tax,
-        net_change=replaced - land_value_tax,
-        replaced_revenue=replaced_revenue,
-        council_tax_revenue=_weighted_sum(arrays["council_tax"], weight),
-        land_base=land_base,
+def _design_inputs(
+    households: Mapping[str, Any], scenario: str, rate: RateSpec = REVENUE_NEUTRAL
+) -> tuple[dict[str, np.ndarray], SwapResult, np.ndarray]:
+    """Use the pipeline's swap and apply any standalone rate override."""
+    arrays = validate_households(households, scenario)
+    selected = get_scenario(scenario)
+    swap = (
+        revenue_neutral_swap(arrays, selected)
+        if isinstance(rate, str)
+        else swap_at_rate(arrays, selected, rate)
     )
+    return arrays, swap, replaced_revenue(arrays, selected)
 
 
 # ---------------------------------------------------------------------------
@@ -336,12 +258,8 @@ def _switch(value: Any, name: str) -> bool:
     return False if value is None else _boolean(value, name)
 
 
-def _is_revenue_neutral(value: Any) -> bool:
-    return isinstance(value, str) and value == REVENUE_NEUTRAL
-
-
 def _rate_spec(value: Any) -> RateSpec:
-    if _is_revenue_neutral(value):
+    if isinstance(value, str) and value == REVENUE_NEUTRAL:
         return REVENUE_NEUTRAL
     return _non_negative_number(value, "rate")
 
@@ -380,9 +298,8 @@ class AgeOrIncomeTest:
     ``income_below`` by ``None``. With ``join="or"`` a household passes if any
     enabled part passes; with ``join="and"`` it must pass every enabled part.
     So once one part is on, enabling the other widens the test under ``"or"``
-    (it can add households) and narrows it under ``"and"``. Income is gross
-    household income in pounds a year and must be strictly below the
-    threshold: income equal to the threshold fails.
+    (it can add households) and narrows it under ``"and"``. Annual gross
+    household income must be strictly below the threshold.
     """
 
     pension_age: bool = False
@@ -428,14 +345,13 @@ class DeferralEligibility:
     * ``tax_above_share_of_income``: first-year land value tax is strictly
       above this share of gross household income (negative income counts as
       zero); tax exactly equal to the share fails.
-    * ``land_value_floor``: land value is at or above this many pounds; land
-      value exactly at the floor passes.
+    * ``land_value_floor``: directly owned land value meets or exceeds the
+      floor. Land held through shares does not count.
 
     ``None`` switches any test off; the yes-or-no tests (``owner_occupier``
     and ``age_or_income.pension_age``) are also switched off by ``False``.
-    With every test off, every household with land value tax to pay is
-    eligible. A household with no land value tax to pay is never eligible:
-    it has nothing to defer.
+    With every test off, every household with tax to pay on directly owned
+    land is eligible. A household with only company land has nothing to defer.
     """
 
     owner_occupier: bool = False
@@ -501,9 +417,10 @@ class DeferralEligibility:
 class DeferralParams:
     """Parameters for the deferral design.
 
-    * ``deferred_amount_mode``: ``"all"`` defers an eligible household's whole
-      first-year land value tax; ``"above_share_of_income"`` defers only the
-      part above a share of gross household income. That share is
+    * ``deferred_amount_mode``: ``"all"`` defers the tax on directly owned land.
+      ``"above_share_of_income"`` defers the excess of the full tax over a
+      share of gross household income, capped at the tax on directly owned
+      land. That share is
       ``deferred_amount_share_of_income`` when it is set; when it is ``None``
       it is the eligibility test's ``tax_above_share_of_income``, and one of
       the two must be set. :attr:`amount_share_of_income` gives the share in
@@ -516,7 +433,7 @@ class DeferralParams:
       due evenly through the year. Interest is recorded for year one only.
     """
 
-    replaces: str = "council_tax"
+    scenario: str = DEFAULT_SCENARIO
     rate: RateSpec = REVENUE_NEUTRAL
     eligibility: DeferralEligibility = field(default_factory=DeferralEligibility)
     deferred_amount_mode: str = "all"
@@ -525,7 +442,7 @@ class DeferralParams:
     year_one_accrual_fraction: float = 0.5
 
     def __post_init__(self) -> None:
-        _check_replaces(self.replaces)
+        object.__setattr__(self, "scenario", _checked_scenario(self.scenario).id)
         object.__setattr__(self, "rate", _rate_spec(self.rate))
         if not isinstance(self.eligibility, DeferralEligibility):
             raise ValueError("eligibility must be a DeferralEligibility")
@@ -577,7 +494,7 @@ class DeferralParams:
         _reject_unknown(
             data,
             _METADATA_KEYS
-            | {"replaces", "rate", "eligibility", "deferred_amount", "interest"},
+            | {"scenario", "rate", "eligibility", "deferred_amount", "interest"},
             "deferral",
         )
         amount = _mapping(data.get("deferred_amount", {}), "deferred_amount")
@@ -587,7 +504,7 @@ class DeferralParams:
             interest, {"annual_rate", "year_one_accrual_fraction"}, "interest"
         )
         return cls(
-            replaces=data.get("replaces", "council_tax"),
+            scenario=data.get("scenario", DEFAULT_SCENARIO),
             rate=data.get("rate", REVENUE_NEUTRAL),
             eligibility=DeferralEligibility.from_dict(data.get("eligibility")),
             deferred_amount_mode=amount.get("mode", "all"),
@@ -599,11 +516,9 @@ class DeferralParams:
 
 @dataclass(frozen=True)
 class DeferralResult:
-    """Per-household arrays, weighted totals and internal counts for deferral.
+    """Per-household arrays and weighted totals for deferral.
 
-    Per-household arrays (pounds a year unless noted):
-
-    * ``eligible``: passes every enabled test and has land value tax to pay.
+    * ``eligible``: passes every test and owes tax on directly owned land.
     * ``tax_due_before_deferral``: first-year land value tax under the swap.
     * ``tax_due_now``: what the household pays in year one after deferral.
     * ``amount_deferred``: ``tax_due_before_deferral - tax_due_now``.
@@ -611,17 +526,11 @@ class DeferralResult:
       of year one (added to the household's deferred balance, not paid).
     * ``net_change_first_year``: tax replaced minus ``tax_due_now``.
 
-    ``totals`` holds weighted totals that may be published once the
-    disclosure pass clears them. For each cell the aggregator takes distinct
-    ``source_household_id`` values using ``weight > 0`` for all contributors,
-    ``(weight > 0) & eligible`` for eligible households and
-    ``(weight > 0) & (amount_deferred > 0)`` for deferring households.
-    ``internal`` counts the same sets across the whole input for cross-checks
-    and is never published.
+    ``totals`` holds weighted totals for internal analysis.
     """
 
     params: DeferralParams
-    swap: Swap
+    swap: SwapResult
     eligible: np.ndarray
     tax_due_before_deferral: np.ndarray
     tax_due_now: np.ndarray
@@ -629,7 +538,6 @@ class DeferralResult:
     interest_year_one: np.ndarray
     net_change_first_year: np.ndarray
     totals: dict[str, float]
-    internal: dict[str, int]
 
 
 def _threshold_difference(
@@ -644,8 +552,12 @@ def deferral_eligibility(
     households: Mapping[str, Any],
     eligibility: DeferralEligibility,
     tax_due: np.ndarray,
+    direct_tax: np.ndarray,
 ) -> np.ndarray:
-    """Boolean array: households that pass every enabled test and owe tax.
+    """Households that pass every enabled test and owe tax on direct holdings.
+
+    The share-of-income test compares the full ``tax_due`` with income.
+    Only ``direct_tax``, the liability on directly owned land, can be deferred.
 
     Each test is monotone in its threshold: raising ``income_below`` never
     removes a household, and raising ``tax_above_share_of_income`` or
@@ -656,7 +568,7 @@ def deferral_eligibility(
     under ``join="and"``.
     """
     tax_due = np.asarray(tax_due, dtype=float)
-    eligible = _threshold_difference(tax_due, 0.0) > 0
+    eligible = _threshold_difference(np.asarray(direct_tax, dtype=float), 0.0) > 0
 
     if eligibility.owner_occupier:
         eligible &= np.isin(
@@ -685,7 +597,7 @@ def deferral_eligibility(
         eligible &= _threshold_difference(tax_due, threshold) > 0
 
     if eligibility.land_value_floor is not None:
-        land = np.asarray(households["land_value"], dtype=float)
+        land = np.asarray(households["direct_land_value"], dtype=float)
         eligible &= _threshold_difference(land, eligibility.land_value_floor) >= 0
 
     return eligible
@@ -695,10 +607,10 @@ def run_deferral(
     households: Mapping[str, Any], params: DeferralParams
 ) -> DeferralResult:
     """Model first-year deferral for eligible households."""
-    arrays = validate_households(households, params.replaces)
-    swap = _build_swap(arrays, params.replaces, params.rate)
+    arrays, swap, replaced = _design_inputs(households, params.scenario, params.rate)
     tax = swap.land_value_tax
-    eligible = deferral_eligibility(arrays, params.eligibility, tax)
+    direct_tax = land_value_tax(arrays["direct_land_value"], swap.rate)
+    eligible = deferral_eligibility(arrays, params.eligibility, tax, direct_tax)
 
     if params.deferred_amount_mode == "all":
         tax_now = np.where(eligible, 0.0, tax)
@@ -707,9 +619,10 @@ def run_deferral(
         kept = params.amount_share_of_income * income
         above_share = _threshold_difference(tax, kept) > 0
         tax_now = np.where(eligible & above_share, kept, tax)
-    # Computing the deferred amount as a difference keeps 0 <= deferred <= tax
-    # and tax_now <= tax exactly in floating point.
-    deferred = tax - tax_now
+    # Bound both amounts directly. Subtracting the capped amount back from
+    # tax would lose precision on an uncapped payment near zero.
+    deferred = np.minimum(tax - tax_now, direct_tax)
+    tax_now = np.maximum(tax_now, tax - direct_tax)
     interest = deferred * params.annual_interest_rate * params.year_one_accrual_fraction
 
     weight = arrays["weight"]
@@ -721,24 +634,13 @@ def run_deferral(
         "weighted_households": float(np.sum(weight)),
         "weighted_eligible_households": _weighted_sum(eligible.astype(float), weight),
         "weighted_deferring_households": _weighted_sum(deferring.astype(float), weight),
-        "revenue_replaced": swap.replaced_revenue,
+        "revenue_replaced": swap.revenue_replaced,
         "land_value_tax_before_deferral": _weighted_sum(tax, weight),
         "land_value_tax_collected_year_one": _weighted_sum(tax_now, weight),
         "total_deferred": total_deferred,
         "first_year_revenue_effect": -total_deferred,
         "interest_accrued_year_one": total_interest,
         "deferred_balance_end_of_year_one": total_deferred + total_interest,
-    }
-    internal = {
-        "distinct_survey_households": distinct_survey_households(
-            arrays["source_household_id"], np.ones_like(eligible), weight
-        ),
-        "distinct_survey_households_eligible": distinct_survey_households(
-            arrays["source_household_id"], eligible, weight
-        ),
-        "distinct_survey_households_deferring": distinct_survey_households(
-            arrays["source_household_id"], deferring, weight
-        ),
     }
     return DeferralResult(
         params=params,
@@ -748,9 +650,8 @@ def run_deferral(
         tax_due_now=tax_now,
         amount_deferred=deferred,
         interest_year_one=interest,
-        net_change_first_year=swap.replaced - tax_now,
+        net_change_first_year=replaced - tax_now,
         totals=totals,
-        internal=internal,
     )
 
 
@@ -771,13 +672,13 @@ class PhaseInParams:
     shares for years 1 to N that never fall, lie in [0, 1] and end at 1.
     """
 
-    replaces: str = "council_tax"
+    scenario: str = DEFAULT_SCENARIO
     rate: RateSpec = REVENUE_NEUTRAL
     years: int = 5
     schedule: str | tuple[float, ...] = "linear"
 
     def __post_init__(self) -> None:
-        _check_replaces(self.replaces)
+        object.__setattr__(self, "scenario", _checked_scenario(self.scenario).id)
         object.__setattr__(self, "rate", _rate_spec(self.rate))
         if (
             _is_boolean(self.years)
@@ -829,7 +730,7 @@ class PhaseInParams:
     def from_dict(cls, data: Mapping[str, Any]) -> PhaseInParams:
         data = _mapping(data, "phase_in parameters")
         _reject_unknown(
-            data, _METADATA_KEYS | {"replaces", "rate", "years", "schedule"}, "phase_in"
+            data, _METADATA_KEYS | {"scenario", "rate", "years", "schedule"}, "phase_in"
         )
         schedule = data.get("schedule", "linear")
         if isinstance(schedule, list):
@@ -838,7 +739,7 @@ class PhaseInParams:
         else:
             years = data.get("years", 5)
         return cls(
-            replaces=data.get("replaces", "council_tax"),
+            scenario=data.get("scenario", DEFAULT_SCENARIO),
             rate=data.get("rate", REVENUE_NEUTRAL),
             years=years,
             schedule=schedule,
@@ -850,13 +751,13 @@ class PhaseInResult:
     """Year-by-year results of a phase-in.
 
     ``net_change`` and ``payment`` have one row per year from 0 to N and one
-    column per household (pounds a year). ``revenue`` is weighted revenue from
+    column per household. ``revenue`` is weighted annual revenue from
     council tax (and stamp duty, where replaced) plus land value tax in each
     year, and ``revenue_change`` is that minus the baseline revenue replaced.
     """
 
     params: PhaseInParams
-    swap: Swap
+    swap: SwapResult
     years: np.ndarray
     shares: np.ndarray
     net_change: np.ndarray
@@ -867,13 +768,12 @@ class PhaseInResult:
 
 def run_phase_in(households: Mapping[str, Any], params: PhaseInParams) -> PhaseInResult:
     """Model each year of a phase-in from council tax to land value tax."""
-    arrays = validate_households(households, params.replaces)
-    swap = _build_swap(arrays, params.replaces, params.rate)
+    arrays, swap, replaced = _design_inputs(households, params.scenario, params.rate)
     shares = params.shares()
     # s_t x full change is exactly 0 at s = 0, exactly the full change at s = 1,
     # and monotone in s for every household.
     net_change = shares[:, None] * swap.net_change[None, :]
-    payment = swap.replaced[None, :] - net_change
+    payment = replaced[None, :] - net_change
     revenue = np.sum(payment * arrays["weight"][None, :], axis=1)
     return PhaseInResult(
         params=params,
@@ -883,7 +783,7 @@ def run_phase_in(households: Mapping[str, Any], params: PhaseInParams) -> PhaseI
         net_change=net_change,
         payment=payment,
         revenue=revenue,
-        revenue_change=revenue - swap.replaced_revenue,
+        revenue_change=revenue - swap.revenue_replaced,
     )
 
 
@@ -896,11 +796,11 @@ def run_phase_in(households: Mapping[str, Any], params: PhaseInParams) -> PhaseI
 class AlternativeRatesParams:
     """Factors that scale the revenue-neutral rate (1 is the revenue-neutral swap)."""
 
-    replaces: str = "council_tax"
+    scenario: str = DEFAULT_SCENARIO
     factors: tuple[float, ...] = (1.0,)
 
     def __post_init__(self) -> None:
-        _check_replaces(self.replaces)
+        object.__setattr__(self, "scenario", _checked_scenario(self.scenario).id)
         values = self.factors
         if isinstance(values, np.ndarray):
             values = values.tolist()
@@ -915,12 +815,14 @@ class AlternativeRatesParams:
     def from_dict(cls, data: Mapping[str, Any]) -> AlternativeRatesParams:
         data = _mapping(data, "alternative_rates parameters")
         _reject_unknown(
-            data, _METADATA_KEYS | {"replaces", "factors"}, "alternative_rates"
+            data, _METADATA_KEYS | {"scenario", "factors"}, "alternative_rates"
         )
         factors = data.get("factors", [1.0])
         if not isinstance(factors, list):
             raise ValueError("factors must be a list of numbers")
-        return cls(replaces=data.get("replaces", "council_tax"), factors=tuple(factors))
+        return cls(
+            scenario=data.get("scenario", DEFAULT_SCENARIO), factors=tuple(factors)
+        )
 
 
 @dataclass(frozen=True)
@@ -936,7 +838,7 @@ class AlternativeRatesResult:
     """
 
     params: AlternativeRatesParams
-    swap: Swap
+    swap: SwapResult
     factors: np.ndarray
     rates: np.ndarray
     land_value_tax: np.ndarray
@@ -957,12 +859,11 @@ def run_alternative_rates(
     households: Mapping[str, Any], params: AlternativeRatesParams
 ) -> AlternativeRatesResult:
     """Scale the revenue-neutral rate by each factor and report the results."""
-    arrays = validate_households(households, params.replaces)
-    swap = _build_swap(arrays, params.replaces, REVENUE_NEUTRAL)
+    arrays, swap, replaced = _design_inputs(households, params.scenario)
     factors = np.array(params.factors, dtype=float)
     rates = factors * swap.rate
     land_value_tax = rates[:, None] * arrays["land_value"][None, :]
-    net_change = swap.replaced[None, :] - land_value_tax
+    net_change = replaced[None, :] - land_value_tax
     revenue = np.sum(land_value_tax * arrays["weight"][None, :], axis=1)
     return AlternativeRatesResult(
         params=params,
@@ -972,9 +873,11 @@ def run_alternative_rates(
         land_value_tax=land_value_tax,
         net_change=net_change,
         revenue=revenue,
-        revenue_change=revenue - swap.replaced_revenue,
-        revenue_relative_to_council_tax=_ratio(revenue, swap.council_tax_revenue),
-        revenue_relative_to_replaced=_ratio(revenue, swap.replaced_revenue),
+        revenue_change=revenue - swap.revenue_replaced,
+        revenue_relative_to_council_tax=_ratio(
+            revenue, _weighted_sum(arrays["council_tax"], arrays["weight"])
+        ),
+        revenue_relative_to_replaced=_ratio(revenue, swap.revenue_replaced),
     )
 
 

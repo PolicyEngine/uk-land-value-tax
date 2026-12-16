@@ -75,7 +75,7 @@ def test_each_design_runs_from_its_parameter_file(path):
 
 def test_a_copied_file_with_changed_values_runs(tmp_path):
     data = json.loads((PARAMS_DIR / "phase_in.json").read_text())
-    data.update({"replaces": "council_tax_and_sdlt", "schedule": [0.1, 0.4, 1.0]})
+    data.update({"scenario": "council_tax_sdlt_swap", "schedule": [0.1, 0.4, 1.0]})
     del data["years"]
     path = tmp_path / "phase_in_front_loaded.json"
     path.write_text(json.dumps(data))
@@ -97,8 +97,8 @@ def test_decimal_tax_share_tie_is_ineligible_at_both_weights(mode):
         assert result.tax_due_now[0] == pytest.approx(1300)
         assert result.amount_deferred[0] == 0
         assert result.totals["first_year_revenue_effect"] == 0
-        assert result.internal["distinct_survey_households_eligible"] == 0
-        assert result.internal["distinct_survey_households_deferring"] == 0
+        assert result.totals["weighted_eligible_households"] == 0
+        assert result.totals["weighted_deferring_households"] == 0
 
 
 def test_disabling_the_eligibility_share_in_the_deferral_file():

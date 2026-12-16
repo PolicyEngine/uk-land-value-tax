@@ -126,6 +126,15 @@ def replaced_revenue(
     return np.sum(parts, axis=0)
 
 
+def _check_swap_inputs(replaced, land, weights) -> None:
+    if not (len(replaced) == len(land) == len(weights)):
+        raise ValueError("replaced, land and weights must have equal lengths")
+    if np.any(weights < 0):
+        raise ValueError("weights must be non-negative")
+    if np.any(land < 0):
+        raise ValueError("land values must be non-negative")
+
+
 def revenue_neutral_rate(replaced, land, weights) -> float:
     """Flat land value tax rate that raises the weighted replaced revenue.
 
@@ -139,12 +148,7 @@ def revenue_neutral_rate(replaced, land, weights) -> float:
     replaced = _as_float_array("replaced", replaced)
     land = _as_float_array("land", land)
     weights = _as_float_array("weights", weights)
-    if not (len(replaced) == len(land) == len(weights)):
-        raise ValueError("replaced, land and weights must have equal lengths")
-    if np.any(weights < 0):
-        raise ValueError("weights must be non-negative")
-    if np.any(land < 0):
-        raise ValueError("land values must be non-negative")
+    _check_swap_inputs(replaced, land, weights)
     # Overflow is checked just below, so numpy need not warn about it.
     try:
         with np.errstate(over="ignore"):
@@ -225,10 +229,22 @@ def revenue_neutral_swap(
     arrays: Mapping[str, np.ndarray], scenario: SwapScenario
 ) -> SwapResult:
     """Solve the revenue-neutral rate and every household's closed-form change."""
+    return swap_at_rate(arrays, scenario, rate=None)
+
+
+def swap_at_rate(
+    arrays: Mapping[str, np.ndarray], scenario: SwapScenario, rate: float | None
+) -> SwapResult:
+    """Apply a specified rate, solving for revenue neutrality only when it is absent."""
     weights = _as_float_array("weight", arrays["weight"])
     land = _as_float_array("land_value", arrays["land_value"])
     replaced = replaced_revenue(arrays, scenario)
-    rate = revenue_neutral_rate(replaced, land, weights)
+    if rate is None:
+        rate = revenue_neutral_rate(replaced, land, weights)
+    else:
+        _check_swap_inputs(replaced, land, weights)
+        if not (np.isfinite(rate) and rate >= 0):
+            raise ValueError("rate must be finite and non-negative")
     return SwapResult(
         scenario=scenario,
         rate=rate,
