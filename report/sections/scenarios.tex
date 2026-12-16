@@ -1,22 +1,28 @@
 \section{Scenarios}
 \label{sec:scenarios}
 
-The report models two scenarios. Both are revenue-neutral and static: the land value tax raises, before any change in behaviour or prices, the same revenue as the taxes it replaces, so the scenarios move tax between households without changing the total.
+We compare two swaps. For each, we divide the annual revenue to replace by the value of taxable land \citep{swaps}. This gives a single annual rate that keeps revenue unchanged at fixed land prices, ownership and behaviour.
 
-\subsection{Council tax replaced by a land value tax}
+\subsection{Replacing council tax}
 
-The first scenario abolishes council tax, and with it Council Tax Reduction, and levies a flat annual land value tax on the land each household holds, at the single rate that replaces council tax revenue of \resCtRevenue. On a land base of \resLandBase, that rate is \resCtRate of land value a year. A household's change in net income is the net council tax it no longer pays less the land value tax it now owes. Landlords pay the tax on the land under the homes they let, and rents do not change, so renters gain their net council tax and pay no land value tax on their homes.
+The first swap replaces council tax on main residences after Council Tax Reduction. Replacing \resCtRevenue of revenue on a land base of \resLandBase requires a rate of \resCtRate.
 
-\subsection{Council tax and stamp duty replaced}
+A household saves its net council tax and pays land value tax on the land it owns. Landlords pay the tax on the land under the homes they let. We hold rents fixed.
 
-The second scenario also abolishes residential stamp duty land tax, which raises \resSdltRevenue, and solves a single combined rate, \resCtSdltRate, that replaces both. Stamp duty land tax applies in England and Northern Ireland; Scotland and Wales have their own transaction taxes. Stamp duty is paid only by the households that buy a home in the year, so how its gain is counted decides who gains from abolishing it.
+\subsection{Replacing council tax and residential stamp duty land tax}
 
-\todo{OPEN: How stamp duty enters. One option gives the whole gain to the households that buy a home in the analysis year, drawn from the survey; the other gives each owner an annualised gain, the stamp duty on its home times its yearly chance of buying, which is the steady state of a permanent swap. Both can come from one purchase probability by age, region and price band.}
+The second swap also removes residential stamp duty land tax (SDLT). \href{https://www.gov.uk/stamp-duty-land-tax}{SDLT applies in England and Northern Ireland}. We keep non-residential SDLT, Scotland's land and buildings transaction tax and Wales's land transaction tax in place \citep{swaps}.
 
-\todo{OPEN: The transaction taxes covered. One option replaces residential stamp duty land tax only, and leaves Scotland's and Wales's transaction taxes in place; the other also replaces those taxes, which needs switches in PolicyEngine UK to abolish them.}
+Both households and \href{https://www.gov.uk/guidance/stamp-duty-land-tax-corporate-bodies}{companies} buy homes and pay residential SDLT. Households account for \resSdltHouseholdRevenue and companies for \resSdltCompanyRevenue. We include both amounts in the total SDLT revenue to replace, \resSdltRevenue. The combined swap requires a rate of \resCtSdltRate.
+
+For households, we plan to show the annualised gain to future buyers. We multiply the SDLT on each owner's home by that owner's yearly chance of buying. Until those probabilities are available, the model assigns the gain to the buyers the dataset draws for that year.
+
+\todo{OPEN: Who bears the SDLT that companies pay? We could allocate the gain by shareholding as for company land, or report it separately without assigning it to households.}
 
 \subsection{Northern Ireland}
 
-Northern Ireland has domestic rates rather than council tax, so abolishing council tax returns nothing to its households, and a UK-wide land value tax would be a pure rise in its seats.
+Northern Ireland uses domestic rates in place of council tax.
 
-\todo{OPEN: Northern Ireland. One option leaves Northern Ireland out of the swap and reports its seats as not modelled; the other brings domestic rates into the swap, so that they are abolished alongside council tax.}
+\todo{OPEN: We could replace domestic rates in Northern Ireland as well, or leave Northern Ireland outside both swaps and label its 18 constituencies \emph{not modelled}.}
+
+We use \emph{withheld} only when disclosure checks prevent us from publishing a modelled figure.

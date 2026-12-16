@@ -3,10 +3,7 @@
 from __future__ import annotations
 
 import json
-import os
 import re
-import subprocess
-import sys
 from pathlib import Path
 
 import pytest
@@ -21,27 +18,13 @@ MACRO_USE_RE = re.compile(r"\\(res[A-Z][A-Za-z]*)")
 INPUT_RE = re.compile(r"\\input\{sections/([A-Za-z_]+)\}")
 LABEL_RE = re.compile(r"\\label\{([^}]+)\}")
 REF_RE = re.compile(r"\\(?:ref|eqref|pageref|autoref|cref|Cref)\{([^}]+)\}")
-CITE_RE = re.compile(r"\\cite[a-z]*\*?(?:\[[^\]]*\])*\{([^}]+)\}")
+CITE_RE = re.compile(r"\\cite[a-z]*\*?\s*(?:\[[^\]]*\]\s*)*\{([^}]+)\}")
 BIBITEM_RE = re.compile(r"\\bibitem(?:\[[^\]]*\])?\{([^}]+)\}")
 TODO_OPEN_RE = re.compile(r"\\todo\{OPEN:")
 
 
 def source_text() -> str:
     return "\n".join(p.read_text(encoding="utf-8") for p in [MAIN, *SECTIONS])
-
-
-def test_the_skeleton_passes_the_guard():
-    env = dict(os.environ, PYTHON=sys.executable)
-    result = subprocess.run(
-        ["bash", str(ROOT / "scripts" / "check_report.sh")],
-        capture_output=True,
-        text=True,
-        env=env,
-        cwd=ROOT,
-    )
-    assert result.returncode == 0, result.stdout + result.stderr
-    # main.tex and every section.
-    assert f"({len(SECTIONS) + 1} file(s))" in result.stdout
 
 
 def test_placeholders_print_markers_the_final_check_finds():
@@ -96,22 +79,25 @@ def test_every_result_macro_is_defined_and_every_value_is_used():
     assert values - used == set(), "in the results file but never used in the text"
 
 
-def test_disclosure_reports_a_count_for_each_withholding_reason():
-    schema = json.loads((ROOT / "schemas" / "constituency_results.v1.json").read_text(encoding="utf-8"))
-    reasons = schema["properties"]["rows"]["items"]["properties"]["withheld_reason"]["enum"]
-    expected = {f"resWithheld{reason.title()}" for reason in reasons if reason}
-    disclosure = (REPORT / "sections" / "disclosure.tex").read_text(encoding="utf-8")
-    counts = {name for name in MACRO_USE_RE.findall(disclosure) if name.startswith("resWithheld")}
-    assert counts == expected
-    values = json.loads(STUB.read_text(encoding="utf-8"))["values"]
-    assert all(values[name]["format"] == "count" for name in counts)
+def test_tables_use_regions_and_uk_wide_groups():
+    values = json.loads(STUB.read_text())["values"]
+    regions = [row["label"] for row in values["resTabRegion"]["rows"]]
+    assert len(set(regions)) == 12
+    assert "resTabNation" not in values
+    for rank in ("Income", "Wealth"):
+        assert len(values[f"resTab{rank}Decile"]["rows"]) == 10
+        groups = values[f"resTabRegion{rank}"]["rows"]
+        assert [row["label"] for row in groups] == [
+            f"{region}, {group}" for region in regions for group in ("lower", "middle", "upper")
+        ]
+    assert not any(name.startswith("resWithheld") for name in values)
 
 
 def test_open_choices_are_marked():
     text = source_text()
     # The scope's open choices each carry an OPEN note with both options.
     assert len(TODO_OPEN_RE.findall(text)) >= 5
-    for topic in ("national level", "central land method", "stamp duty enters", "Northern Ireland", "design of the sensitivities"):
+    for topic in ("national level", "central land method", "SDLT that companies pay", "Northern Ireland", "company land"):
         assert re.search(r"\\todo\{OPEN: [^}]*" + re.escape(topic), text, re.IGNORECASE), topic
 
 

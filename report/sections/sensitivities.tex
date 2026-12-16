@@ -1,20 +1,22 @@
 \section{Sensitivities}
 \label{sec:sensitivities}
 
-The main analysis holds land prices fixed and uses one valuation method and one national rebuilding-cost level. Each proposed sensitivity varies one assumption and measures how the revenue-neutral rate and household outcomes change.
+The main analysis taxes capital values and holds prices fixed. We plan two tests of those assumptions \citep{sensitivities}. We will also check how the rebuilding cost affects the result.
 
-\subsection{Capitalisation of the tax into land prices}
+\subsection{Annual rental value or capital value}
 
-Buyers may offer less for land if they expect to pay a recurrent tax on it. A lower land price would reduce owners' wealth and shrink the tax base, raising the rate needed to replace the same revenue. In this sensitivity the revenue-neutral rate would be \resSensCapRate and \resSensCapShareBetter of households would be better off.
+We multiply land value by the regional rental yield to estimate annual rental value. We then solve for the rate on this base that replaces the same revenue. The rate on rental value is \resSensRentalRate.
 
-\todo{OPEN: The current scope excludes capitalisation into land prices. One option omits this sensitivity, while the other adds it and compares full capitalisation at a stated discount rate with partial capitalisation.}
+We compare each household's change in net income under the two bases. The rank correlation is \resSensRentalRankCorr and the mean absolute difference is \resSensRentalShift. Moving from capital to rental value, \resSensRentalGainToLoss of households switch from gain to loss and \resSensRentalLossToGain from loss to gain.
 
-\subsection{The valuation basis}
+\subsection{Capitalisation into land prices}
 
-The main analysis spreads land by the sales residual, pooled by small area and council tax band. The sensitivity spreads it instead by MHCLG's pattern across authorities (Section~\ref{sec:land}). Under that pattern the revenue-neutral rate is \resSensMhclgRate, and constituencies' mean changes have a rank correlation of \resSensMhclgSeatRankCorr with the main analysis.
+Buyers may offer less for land if they expect to pay a recurring tax. We let prices fall by a share of the present value of future payments. As the tax base falls, we solve again for the rate that replaces the same revenue on the reduced base.
 
-\subsection{The national rebuilding-cost level}
+We report the new rate (\resSensCapRate), the mean one-off change in land wealth (\resSensCapWealth) and the mean annual change in net income (\resSensCapAnnual) separately. The share of households gaining is \resSensCapShareBetter.
 
-Land is what remains of value after the cost of rebuilding, so a higher national cost level $\kappa$ means less land and a higher rate. At the low cost level the revenue-neutral rate is \resSensCostLowRate, and at the high level \resSensCostHighRate. Under the other target for the national level, it is \resSensLevelRate.
+\todo{Choose regional yields, a discount rate and the share of future tax payments that affects prices.}
 
-\todo{OPEN: The design of the sensitivities. For the valuation basis and the cost level, one option reports only national results under each variant and the other reports each variant by constituency, so the map can show how much a seat's result depends on it.}
+\subsection{The national rebuilding cost}
+
+Higher rebuilding costs leave less of the property value as land. The rates at the lower and higher cost levels are \resSensCostLowRate and \resSensCostHighRate. The alternative national benchmark in Section~\ref{sec:land} gives a rate of \resSensLevelRate.

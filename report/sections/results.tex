@@ -1,154 +1,61 @@
+\clearpage
 \section{Results}
 \label{sec:results}
 
-Table~\ref{tab:headline} summarises the two scenarios. A household is better off if its net income rises by more than a pound a year, and worse off if it falls by more than a pound a year. Unless stated, results are for the first scenario, in which a land value tax replaces council tax.
+We count a gain or loss when net income rises or falls by more than \pounds{}1 a year. We count smaller changes and ties as no change. Both swaps cover council tax on main residences after Council Tax Reduction.
 
-\begin{table}[htbp]
-\centering
-\caption{The two scenarios}
-\label{tab:headline}
-\begin{tabular}{lrr}
-\toprule
- & Council tax & Council tax and \\
- & replaced & stamp duty replaced \\
-\midrule
-Revenue-neutral rate (share of land value a year) & \resCtRate & \resCtSdltRate \\
-Households better off & \resCtShareBetter & \resCtSdltShareBetter \\
-Households worse off & \resCtShareWorse & \resCtSdltShareWorse \\
-Constituencies where most households are better off & \resSeatsMostBetter & \resSeatsMostBetterSdlt \\
-\bottomrule
-\end{tabular}
+The annual rates that replace the same revenue are \resCtRate for council tax alone and \resCtSdltRate with residential SDLT. Most households gain in \resSeatsMostBetter constituencies under the first swap and \resSeatsMostBetterSdlt under the second.
 
-\medskip
-{\footnotesize\emph{Note:} Fiscal year 2026--27. Council tax revenue replaced: \resCtRevenue; stamp duty land tax revenue replaced: \resSdltRevenue.}
-\end{table}
+{\small\resTabUK{Change in UK household net income in 2026--27}}
 
-Among households that are better off, the mean gain is \resCtMeanGain a year; among households that are worse off, the mean change is \resCtMeanLoss a year.
+Brackets give the interval and an asterisk marks an approximate estimate (Section~\ref{sec:disclosure}). The remaining tables show the first swap.
 
 \subsection{By constituency}
 \label{sec:geography}
 
-Figure~\ref{fig:map} maps the mean change in household net income in each constituency, and the downloadable tables give every constituency's figures: the mean change in net income, the shares of households better and worse off, and the mean council tax, land value tax and land value per household. Results are published for \resSeatsPublished constituencies; the rest are withheld under the disclosure rules in Section~\ref{sec:disclosure}. Constituency means range from \resSeatMeanChangeLow to \resSeatMeanChangeHigh a year. Table~\ref{tab:nation} counts the constituencies in each nation, and Table~\ref{tab:seatsextreme} lists those with the largest mean gains and losses.
+The map shows the mean annual change in household net income. We can report this for \resSeatsPublished constituencies. The range runs from \resSeatMeanChangeLow to \resSeatMeanChangeHigh. We count \resSeatsWithheld as \emph{withheld} and \resSeatsNotModelled as \emph{not modelled}. The former fail disclosure checks and the latter fall outside the analysis.
 
 \begin{figure}[htbp]
 \centering
 \safefig[0.8\linewidth]{figures/constituency_map.pdf}
-\caption{Mean change in household net income by constituency, council tax replaced}
+\caption{Mean change in household net income by constituency}
 \label{fig:map}
 \end{figure}
 
-\todo{OPEN: How constituency shares are published. One option publishes each constituency's shares better and worse off as points; the other publishes them in bands with rounded means, if the precision measurement shows a constituency's share cannot be estimated to within a few points.}
+For each swap, the downloadable tables will give the mean and relative changes and the shares gaining, losing and seeing no change. They will also show the average contribution of each tax and any other change in net income.
 
-\begin{table}[htbp]
-\centering
-\caption{Constituencies by nation}
-\label{tab:nation}
-\begin{tabular}{lrrrr}
-\toprule
-Nation & Constituencies & Most households & Withheld & Mean change \\
- & & better off & & (\pounds/year) \\
-\midrule
-\resTabNation
-\bottomrule
-\end{tabular}
-\end{table}
-
-\begin{table}[htbp]
-\centering
-\caption{Constituencies with the largest mean gains and losses}
-\label{tab:seatsextreme}
-\begin{tabular}{lrr}
-\toprule
-Constituency & Mean change (\pounds/year) & Better off (\%) \\
-\midrule
-\multicolumn{3}{l}{\emph{Largest mean gains}} \\
-\resTabSeatsGain
-\midrule
-Constituency & Mean change (\pounds/year) & Worse off (\%) \\
-\midrule
-\multicolumn{3}{l}{\emph{Largest mean losses}} \\
-\resTabSeatsLoss
-\bottomrule
-\end{tabular}
-\end{table}
-
-\subsection{By income and wealth decile}
-
-Tables~\ref{tab:incomedecile} and~\ref{tab:wealthdecile} give the mean change in net income and the shares better and worse off by decile of equivalised household net income and of household net wealth. Each decile holds a tenth of households, ranked under current law.
-
-\begin{table}[htbp]
-\centering
-\caption{Results by income decile}
-\label{tab:incomedecile}
-\begin{tabular}{lrrr}
-\toprule
-Income decile & Mean change (\pounds/year) & Better off (\%) & Worse off (\%) \\
-\midrule
-\resTabIncomeDecile
-\bottomrule
-\end{tabular}
-\end{table}
-
-\begin{table}[htbp]
-\centering
-\caption{Results by wealth decile}
-\label{tab:wealthdecile}
-\begin{tabular}{lrrr}
-\toprule
-Wealth decile & Mean change (\pounds/year) & Better off (\%) & Worse off (\%) \\
-\midrule
-\resTabWealthDecile
-\bottomrule
-\end{tabular}
-\end{table}
+\clearpage
+\begingroup
+\footnotesize
+\renewcommand{\arraystretch}{1.08}
+\resTabSeatsGain{Constituencies with the largest mean gains}
+\resTabSeatsLoss{Constituencies with the largest mean losses}
 
 \subsection{By region}
+\resTabRegion{Change in household net income by region}
 
-Table~\ref{tab:region} gives results by region of England and by nation.
+\clearpage
+\begingroup
+\renewcommand{\arraystretch}{1}
+\setlength{\LTpre}{3pt}
+\setlength{\LTpost}{3pt}
+\subsection{By UK income and wealth decile}
+We rank households across the UK before either reform, first by equivalised net income and then by household wealth. Each decile contains a tenth of households, starting with the lowest income or wealth.
+\resTabIncomeDecile{Households by equivalised net income}
+\resTabWealthDecile{Households by wealth}
 
-\begin{table}[htbp]
-\centering
-\caption{Results by region}
-\label{tab:region}
-\begin{tabular}{lrrr}
-\toprule
-Region & Mean change (\pounds/year) & Better off (\%) & Worse off (\%) \\
-\midrule
-\resTabRegion
-\bottomrule
-\end{tabular}
-\end{table}
+\subsection{By tenure and age}
+\resTabTenure{Households by tenure}
+\resTabAge{Households by age of the reference person}
+\endgroup
 
-\subsection{By tenure}
+\clearpage
+\subsection{Income and wealth groups within regions}
+Each region uses the same UK thresholds. The lower group covers tenths 1 to 3, the middle group covers 4 to 7 and the upper group covers 8 to 10. We will provide these breakdowns for both swaps.
 
-Owners pay the land value tax on the land under their homes, landlords on the land under the homes they let, and renters gain their net council tax without paying land value tax on their homes. Table~\ref{tab:tenure} gives results by tenure.
-
-\begin{table}[htbp]
-\centering
-\caption{Results by tenure}
-\label{tab:tenure}
-\begin{tabular}{lrrr}
-\toprule
-Tenure & Mean change (\pounds/year) & Better off (\%) & Worse off (\%) \\
-\midrule
-\resTabTenure
-\bottomrule
-\end{tabular}
-\end{table}
-
-\subsection{By age}
-
-Table~\ref{tab:age} gives results by the age of the household reference person.
-
-\begin{table}[htbp]
-\centering
-\caption{Results by age of the household reference person}
-\label{tab:age}
-\begin{tabular}{lrrr}
-\toprule
-Age & Mean change (\pounds/year) & Better off (\%) & Worse off (\%) \\
-\midrule
-\resTabAge
-\bottomrule
-\end{tabular}
-\end{table}
+\todo{OPEN: We could add the same groups for constituencies if the disclosure checks allow, or provide the breakdowns for regions and the UK only.}
+\resTabRegionIncome{Income groups by region}
+\clearpage
+\resTabRegionWealth{Wealth groups by region}
+\endgroup
+\clearpage

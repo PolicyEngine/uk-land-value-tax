@@ -1,66 +1,73 @@
 \section{Land values}
 \label{sec:land}
 
-The land values come from a table of the housing stock that Microcosm builds from public administrative data \citep{microcosm}. It covers every home in England and Wales. Its cells are small areas (middle layer super output areas, MSOAs) crossed with council tax bands. Each cell holds the number of homes, what they are worth, what their buildings would cost to rebuild after depreciation, and the land as the remainder. Local authority and constituency figures are sums of cells. The table reads no survey microdata, so its outputs need no disclosure floor; addresses stay inside the build, and the published files hold aggregates only.
+We estimate the value of the land under homes in England and Wales by subtracting the cost of rebuilding from the value of the whole property. Microcosm's stock table groups homes by small area (middle layer super output area, or MSOA) and council tax band \citep{stockcells}. The table uses administrative data and published statistics. It contains no survey household records.
 
-\subsection{Homes by small area and council tax band}
+\subsection{Counting private and social homes}
 
-A cell's count of homes is the Valuation Office Agency's (VOA's) count of dwellings in that MSOA and band at the end of March 2026, so homes that have never sold are counted. Sales carry no band, so the build assigns one: within each MSOA and property type, homes are ranked by value and take bands in order, against the number of private homes VOA records in each band and type.
+The \href{https://www.gov.uk/government/statistics/council-tax-stock-of-properties-2026}{Valuation Office's stock tables} count dwellings at 31 March 2026, including homes that have never sold. Microcosm substitutes the midpoint of the suppressed range for missing small counts in table \seriesid{CTSOP1.1}.
+
+We estimate the number of social rented homes in each authority by multiplying its dwelling count by the share of households renting from councils and other social landlords in \href{https://www.ons.gov.uk/datasets/TS054/editions/2021/versions/2}{Census 2021 table \seriesid{TS054}}. We distribute this estimate across MSOAs using their census shares, then remove the same proportion from each band within an MSOA. This gives \resHomesPrivate private homes and \resHomesSocial social rented homes \citep{stockcells}.
 
 \subsection{Sale prices at 2024 levels}
 
-Each home's value is its latest open-market sale in HM Land Registry's Price Paid data, excluding bulk transfers, moved to the calendar-2024 average for its local authority and property type by the UK House Price Index. Each sale is placed in its small area through its postcode. Each sold home is weighted so that a cell's mean is post-stratified by property type. Where a cell has too few sales, its mean and its value distribution come from its authority and band, then its region and band, then the nation and band, and the build records how many cells take each fallback. The table keeps each cell's mean value and a set of points on its value distribution.
+For each sold home we take the latest qualifying sale in \href{https://www.gov.uk/government/statistical-data-sets/price-paid-data-downloads}{HM Land Registry's Price Paid data}, excluding bulk transfers. We use the \href{https://www.gov.uk/government/collections/uk-house-price-index-reports-2026}{UK House Price Index} for its authority and property type to move the price to the 2024 average.
 
-\subsection{Social homes}
+Sales carry no council tax band. We estimate the private stock in each band and type from the remaining counts and grouped property type shares in table \seriesid{CTSOP3.1}. We rank sold homes by value within each MSOA and type, assign bands against these quotas and weight sales to represent the private stock. If a cell has too few sales, we pool values within the same band across the authority, then the region, then the country. The distribution needs more sales than the mean, so the two can draw on different pools \citep{stockcells}.
 
-Social rented homes rarely sell, so they form one cell per authority. An authority's count is VOA's count of its dwellings times the social rented share of households in the Census 2021 tenure table (\seriesid{TS054}), spread across its MSOAs by each MSOA's own census share. Their value is the regional mean for social rented homes in VOA's Market Value Survey 2024, moved to the calendar-2024 basis. Wales, which the survey does not cover, takes England's ratio of social to private means applied to its own sales-based private mean. The table holds \resHomesPrivate private homes and \resHomesSocial social rented homes.
+Social rented homes rarely sell. We value them in one cell per authority. For England we adjust regional means from the \href{https://www.gov.uk/government/publications/market-value-survey-2024}{Market Value Survey 2024} from July to annual average prices using the regional house price index. We estimate the Welsh mean by applying England's ratio of social to private values to the Welsh private mean \citep{stockcells}.
 
-\subsection{Depreciated rebuilding cost}
+\subsection{Rebuilding costs and depreciation}
 
-Each home's rebuilding cost is its floor area times a cost per square metre for its built form, times a regional cost factor, from Tax Policy Associates' land value tax model. Floor area, built form and age come from the energy performance certificates linked to sales in UCL's Price Paid--EPC file; a home with no linked certificate takes its cell's mean. Depreciation rises in a straight line with the building's age, up to a cap, and is scaled so that the cost-weighted mean depreciation of the stock equals one less the ratio of ONS's net to gross capital stock of dwellings (\seriesid{MJF8} and \seriesid{MJF7}). One national cost level, $\kappa$, then multiplies every building; the central case sets it at \resCostLevel.
+We take floor area and age from the energy performance certificates that UCL links to sales, and from its social rented certificates for social homes. For missing floor areas we use the cell mean or a wider pool in the same band. We multiply floor area by Tax Policy Associates' cost per square metre for the building type and a regional factor \citep{stockcells}.
 
-\todo{OPEN: The national level. One option sets $\kappa$ so that the buildings add up to ONS's net stock of dwellings (\seriesid{E46Y}) for England and Wales, and reports land under dwellings as a check; the other anchors land itself to ONS's land under dwellings, carried to a consistent date and basis, and keeps the buildings route as the diagnostic.}
+We assume that depreciation rises in a straight line with age up to a limit. We scale it so that the share of rebuilding cost left after depreciation matches the ratio of UK net to gross dwelling stocks (\seriesid{MJF8} and \seriesid{MJF7}) in 2024 \citep{capitalstocks}.
 
-\subsection{Land as the remainder}
+We apply one multiplier, $\kappa$, to all these costs. Microcosm sets the building total to the net value of UK dwellings at the end of 2024 (\href{https://www.ons.gov.uk/economy/grossdomesticproductgdp/timeseries/e46y/nbs}{\seriesid{E46Y}}) times England and Wales's share of UK dwellings \citep{ons2025,stockcells}. We estimate that share using Valuation Office counts, Scottish council tax dwelling counts and Northern Ireland's housing stock from Land \& Property Services.
 
-A cell's land per home is its mean value less $\kappa$ times its mean rebuilding cost, and never less than zero, so land never exceeds value. Under the central case, land under every home in England and Wales comes to \resLandHomesEW, out of a value of \resValueHomesEW, so land is \resLandValueRatio of value.
+A second calculation sets the land share of property value to the historical UK ratio. We divide the value of land under UK dwellings at the end of 2021 by the sum of that land and \seriesid{E46Y} for the same date \citep{onsland,ons2025}.
 
-\subsection{Sums to authorities and constituencies}
+\todo{OPEN: The national level. Use the apportioned building total for the main estimate and the historical land share as a check, or reverse their roles.}
 
-An authority's land is the sum of its cells and its social cell. Each cell is split across constituencies by where its sold homes are, and a cell with no sold home by its MSOA's households; an authority's social homes are split by its households. The constituencies are those in force since the general election of July 2024, and every variant uses the same split.
+\subsection{Land by authority and constituency}
 
-\subsection{Comparisons with ONS's national totals}
+For each cell we subtract the mean depreciated rebuilding cost, scaled by $\kappa$, from the mean property value. We set negative differences to zero. With $\kappa$ at \resCostLevel, we estimate land at \resLandHomesEW out of \resValueHomesEW for all homes in England and Wales. The ratio is \resLandValueRatio.
 
-ONS publishes land only for the whole UK, by institutional sector, in its national balance sheet \citep{ons2025}, and publishes no land estimates below that level. Table~\ref{tab:landons} sets the table's land beside three ONS figures. Owner-occupied land alone should fall below the households sector's land of every kind (\seriesid{E44N}), which also holds Scotland's and Northern Ireland's household land and households' land under other buildings and farms. The land under every home should fall below the UK's land of every kind and every sector (\seriesid{E44R}).
+We sum the private and social cells for each authority. We divide private cells among July 2024 constituencies by the locations of sold homes. Where no home sold, we use each constituency's share of the MSOA's households. We divide social homes by shares of the authority's households \citep{stockcells}.
+
+\subsection{Checks against UK totals}
+
+The Office for National Statistics (ONS) says it holds no separate estimates of residential land for small areas such as local authority districts in the national balance sheet \citep{onsareas}. Table~\ref{tab:landons} compares our estimates with broader UK totals. Both end-2024 land series include other uses such as farmland \citep{ons2025}.
+
+For the last comparison we update the end-2021 estimate of land under UK dwellings \citep[figure~1]{onsland}. We multiply it by the UK House Price Index for all dwellings averaged over 2024 and divide by the December 2021 index \citep{stockcells}. This gives our own estimate at 2024 prices. The historical ratio above uses the original values.
 
 \begin{table}[htbp]
 \centering
-\caption{The stock table's land against ONS's national totals}
+\caption{Land under homes in England and Wales compared with UK estimates}
 \label{tab:landons}
-\begin{tabular}{p{0.68\linewidth}r}
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.78\linewidth}r@{}}
 \toprule
-Comparison & Value \\
+Comparison & Estimate \\
 \midrule
-Land under owner-occupied homes, share of the households sector's land (\seriesid{E44N}) & \resLandOwnerPctHouseholdSector \\
-Land under every home, share of the UK's land of every kind (\seriesid{E44R}) & \resLandHomesPctAllLand \\
-Land under every home, against ONS's land under UK dwellings carried to calendar-2024 & \resLandHomesGapOnsDwellings \\
+Owner-occupied land as a share of all UK household land (\seriesid{E44N}) & \resLandOwnerPctHouseholdSector \\
+Land under all homes as a share of all UK land (\seriesid{E44R}) & \resLandHomesPctAllLand \\
+Percentage above or below our updated UK dwelling land estimate & \resLandHomesGapOnsDwellings \\
 \bottomrule
 \end{tabular}
-
-\medskip
-{\footnotesize\emph{Note:} England and Wales, calendar-2024 prices, central case. ONS's figures cover the whole UK.}
 \end{table}
 
-\subsection{Comparison with MHCLG-based estimates}
+\subsection{Comparison with appraisal values in England}
 
-The Ministry of Housing, Communities and Local Government publishes land value estimates for policy appraisal by local authority \citep{mhclg2023}, the only official land values below national level. They value a typical serviced development site, not the land under existing homes, and MHCLG states that the estimates do not represent the market value of land. Their pattern gives land per new home as MHCLG's value per hectare divided by its homes per hectare, and spreads England's central land total across its authorities in proportion to land per new home times dwellings. Across authorities, the residual's land shares and MHCLG's pattern have a rank correlation of \resLandMhclgRankCorr. Compared like for like, on new homes, the rank correlation is \resLandNewBuildRankCorr and the residual per new home is a median \resLandNewBuildRatio times MHCLG's land per new home.
+The Ministry of Housing, Communities and Local Government (MHCLG) estimates the value of a typical serviced development site for policy appraisal \citep{mhclg2023}. To compare the geographical pattern with our sales estimates, we divide MHCLG's value per hectare by homes per hectare for each English authority. We use the medium density and median new-build price assumptions and the values after MHCLG applies its floor.
 
-\todo{OPEN: One option uses the sales residual as the central land method and MHCLG's pattern as the comparison by constituency. The other reverses those roles for England and labels the residual in Wales as a separate method.}
+We allocate the same English land total in proportion to that value per new home times each authority's dwelling count. We use Cornwall's inputs for the Isles of Scilly. We cap each allocation at the authority's total home value and rescale to preserve the English total \citep{stockcells}. These are our estimates for existing homes.
 
-Under a rule proposed before the build, MHCLG's pattern would become the central case for England if the residual's authority shares proved unstable, its cost level implausible or its costs above new-build prices.
+The two rankings of authorities by land share have a correlation of \resLandMhclgRankCorr. For land per new home, the rank correlation is \resLandNewBuildRankCorr and the median ratio of the sales estimate to the appraisal estimate is \resLandNewBuildRatio.
+
+\todo{OPEN: The central land method. Use the sales estimates as the main case and the appraisal pattern as a comparison for England, or reverse their roles in England and keep the sales method for Wales.}
 
 \subsection{Scotland and Northern Ireland}
 
-Scotland has no Price Paid data, so it has no cells. Each Scottish owner instead gets a modelled residual from its own record: the value of its home less the cost of a home of its type and size, with floor area fitted on England and Wales. The maps and tables label these seats as modelled. Northern Ireland pays domestic rates, not council tax; Section~\ref{sec:scenarios} sets out how it enters.
+Price Paid covers England and Wales. For Scotland we plan to subtract a modelled rebuilding cost from each owner's home value. We would estimate floor area from the type of home and number of bedrooms using evidence from England and Wales \citep{landplan}. Section~\ref{sec:scenarios} sets out the options for Northern Ireland.
 
 \todo{Attribution lines for the land data to add.}

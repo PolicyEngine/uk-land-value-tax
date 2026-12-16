@@ -31,7 +31,7 @@ def _load(name: str, path: Path):
 
 mm = _load("make_macros", REPORT / "make_macros.py")
 
-NEWCOMMAND_RE = re.compile(r"^\\newcommand\{\\(res[A-Z][A-Za-z]*)\}\{(.*)$", re.MULTILINE)
+NEWCOMMAND_RE = re.compile(r"^\\newcommand\{\\(res[A-Z][A-Za-z]*)\}(?:\[1\])?\{(.*)$", re.MULTILINE)
 
 
 def synthetic_illustrative_results(**values) -> dict:
@@ -59,10 +59,10 @@ def synthetic_final_results(**values) -> dict:
     data = synthetic_illustrative_results(**values)
     data["illustrative"] = False
     data["stamp"] = {
-        "microcosm_release": "test-release-a",
-        "engine": {"policyengine": "test-engine-a", "policyengine_uk": "test-engine-b"},
-        "land_dataset_commit": "abcdef",
-        "built_at": "test-build-time",
+        "microcosm_release": "microcosm-uk-2000-01-dense",
+        "engine": {"policyengine": "1.2.3", "policyengine_uk": "4.5.6"},
+        "land_dataset_commit": "0123456789abcdef" * 2 + "01234567",
+        "built_at": "2001-02-03T04:05:06Z",
     }
     return data
 
@@ -208,7 +208,7 @@ def test_stub_generates_only_placeholders():
     printed = [
         line
         for line in text.splitlines()
-        if not line.startswith("%") and not line.startswith("\\newcommand{\\resultsStamp}")
+        if not line.startswith(("%", r"\newcommand", r"\caption"))
     ]
     table_labels = {
         row["label"]
@@ -271,20 +271,12 @@ def test_illustrative_file_renders_synthetic_numbers_with_the_flag_set():
 
 
 def test_final_file_renders_values_and_stamp():
-    text = build(
-        synthetic_final_results(
-            resA={"format": "percent", "decimals": 2, "value": 1.234},
-            resTabX={
-                "kind": "table",
-                "columns": [{"format": "count"}, {"format": "number", "decimals": 1}],
-                "rows": [{"label": "R&D", "values": [1234, 5.55]}],
-            },
-        )
-    )
-    assert "\\resultsillustrativefalse" in text
-    assert defined(text)["resA"] == "1.23 per cent\\xspace}"
-    assert "R\\&D & 1{,}234 & 5.6 \\\\" in text
-    assert "Microcosm release test-release-a; policyengine test-engine-a" in text
+    data = synthetic_final_results(resA={"format": "percent", "decimals": 2, "value": 1.234})
+    text = build(data)
+    assert r"\resultsillustrativefalse" in text
+    assert defined(text)["resA"] == r"1.23 per cent\xspace}"
+    assert "Microcosm release microcosm-uk-2000-01-dense, policyengine 1.2.3" in text
+    assert hashlib.sha256(json.dumps(data).encode()).hexdigest() in text.split(r"\resultsStamp")[1]
 
 
 @pytest.mark.parametrize(
@@ -306,21 +298,59 @@ def test_final_file_needs_a_complete_stamp(mutate):
         build(data)
 
 
+@pytest.mark.parametrize("field", mm.STAMP_FORMATS)
+@pytest.mark.parametrize("ellipsis", ["…", "..."])
+def test_final_stamp_refuses_ellipses_in_each_field(field, ellipsis):
+    data = synthetic_final_results(resA={"format": "gbp", "value": 1})
+    stamp = data["stamp"]
+    if field.startswith("engine."):
+        stamp = stamp["engine"]
+    stamp[field.removeprefix("engine.")] = ellipsis
+    with pytest.raises(mm.ResultsError, match=rf"stamp\.{field}"):
+        build(data)
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("microcosm_release", "latest"),
+        ("microcosm_release", "synthetic-123"),
+        ("microcosm_release", "release 123"),
+        ("policyengine", "latest"),
+        ("policyengine_uk", "0.0.0"),
+        ("policyengine_uk", "1.2.3invalid"),
+        ("land_dataset_commit", "abcdef"),
+        ("land_dataset_commit", "g" * 40),
+        ("land_dataset_commit", "0" * 40),
+        ("built_at", "2001-02-03"),
+        ("built_at", "2001-02-30T04:05:06Z"),
+        ("built_at", "2001-02-03T25:05:06Z"),
+    ],
+)
+def test_final_stamp_checks_formats(field, value):
+    data = synthetic_final_results(resA={"format": "gbp", "value": 1})
+    stamp = data["stamp"]
+    if field.startswith("policyengine"):
+        stamp = stamp["engine"]
+    stamp[field] = value
+    with pytest.raises(mm.ResultsError, match=field):
+        build(data)
+
+
+def test_final_stamp_accepts_an_offset_and_fractional_seconds():
+    data = synthetic_final_results(resA={"format": "gbp", "value": 1})
+    data["stamp"]["built_at"] = "2001-02-03T04:05:06.123456+01:00"
+    assert data["stamp"]["built_at"] in build(data)
+
+
 def test_final_file_refuses_missing_values():
-    data = synthetic_final_results(
-        resA={"format": "gbp", "value": 1},
-        resB={"format": "gbp"},
-        resTabX={
-            "kind": "table",
-            "columns": [{"format": "count"}],
-            "rows": [{"label": "a", "values": [None]}, {"label": None, "values": [1]}],
-        },
-    )
+    table = synthetic_table()
+    table["rows"][0].update(label=None, values=[None] * 3)
+    data = synthetic_final_results(resB={"format": "gbp"}, resTabIncomeDecile=table)
     with pytest.raises(mm.ResultsError) as excinfo:
         build(data)
     message = str(excinfo.value)
-    assert "resB" in message and "resTabX row 0 column 0" in message and "resTabX row 1 label" in message
-    assert "resA" not in message
+    assert "resB" in message and "row 0 column 0" in message and "row 0 label" in message
 
 
 @pytest.mark.parametrize("name", ["resa", "res1", "foo", "resA_B", "resA1", "Res", "res", "resÄb"])
@@ -333,7 +363,7 @@ def test_bad_macro_names_are_refused(name):
     "mutate",
     [
         lambda d: d.__setitem__("format", "other"),
-        lambda d: d.__setitem__("format_version", 2),
+        lambda d: d.__setitem__("format_version", 1),
         lambda d: d.__setitem__("illustrative", "yes"),
         lambda d: d.__setitem__("values", {}),
         lambda d: d["values"].__setitem__("resA", 5),
@@ -347,37 +377,80 @@ def test_malformed_files_are_refused(mutate):
         build(data)
 
 
-@pytest.mark.parametrize(
-    "table",
-    [
-        {"kind": "table", "columns": [], "rows": [{"label": "a", "values": []}]},
-        {"kind": "table", "columns": [{"format": "gbp"}], "rows": []},
-        {"kind": "table", "columns": [{"format": "gbp"}], "rows": [{"label": "a", "values": [1, 2]}]},
-        {"kind": "table", "columns": [{"format": "gbp"}], "rows": [{"label": 3, "values": [1]}]},
-        {"kind": "table", "columns": [{"format": "gbp"}], "rows": ["a"]},
-        {"kind": "table", "columns": ["gbp"], "rows": [{"label": "a", "values": [1]}]},
-        {"kind": "table", "columns": [{"format": "count"}], "rows": 1},
-        {"kind": "table", "columns": [{"format": "count"}], "rows": [{"label": "a", "values": 1}]},
-    ],
-)
-def test_malformed_tables_are_refused(table):
-    with pytest.raises(mm.ResultsError):
-        build(synthetic_illustrative_results(resTabX=table))
-    with pytest.raises(mm.ResultsError):
-        build(synthetic_final_results(resTabX=table))
+def synthetic_table():
+    return {
+        "kind": "table",
+        "columns": [
+            {"id": "average_change", "unit": "gbp_per_year"},
+            {"id": "share_gaining", "unit": "fraction"},
+            {"id": "share_losing", "unit": "fraction"},
+        ],
+        "rows": [{
+            "label": "R&D",
+            "values": [
+                {"tier": "reported", "value": -40, "lo": -50, "hi": -30},
+                {"tier": "approximate", "value": 0.123, "lo": 0.11, "hi": 0.14},
+                {"tier": "withheld", "reason": "disclosure_control", "value": None, "lo": None, "hi": None},
+            ],
+        }],
+    }
 
 
-def test_table_rows_render_with_placeholders():
-    text = build(
-        synthetic_illustrative_results(
-            resTabX={
-                "kind": "table",
-                "columns": [{"format": "gbp", "signed": True}, {"format": "percent"}],
-                "rows": [{"label": None, "values": [None, 12.34]}, {"label": "North East", "values": [-5, None]}],
-            }
-        )
-    )
-    assert "\\newcommand{\\resTabX}{%\n\\TBD & \\TBD & 12.3 per cent \\\\\nNorth East & $-$\\pounds 5 & \\TBD \\\\\n}" in text
+def test_headings_estimates_intervals_and_explicit_states():
+    table = synthetic_table()
+    table["rows"].append({"label": "Outside", "values": [{"tier": "not_modelled"}] * 3})
+    text = build(synthetic_final_results(resTabIncomeDecile=table))
+    assert r"Income tenth & Mean change (\pounds/year) & Gaining (\%) & Losing (\%)" in text
+    assert r"R\&D & \shortstack[r]{$-$40" in text
+    assert "[$-$50, $-$30]" in text
+    assert r"12.3\textsuperscript{*}" in text and "[11, 14]" in text
+    assert " & withheld" in text and "disclosure_control" not in text
+    assert "Outside & not modelled & not modelled & not modelled" in text
+    assert r"\TBD" not in text
+
+
+@pytest.mark.parametrize("change", ["drop", "swap", "unit", "rename", "extra", "scalar"])
+def test_table_layout_comes_from_the_report(change):
+    table = synthetic_table()
+    columns = table["columns"]
+    if change == "drop":
+        columns.pop(0)
+        table["rows"][0]["values"].pop(0)
+    elif change == "swap":
+        columns[1], columns[2] = columns[2], columns[1]
+    elif change == "unit":
+        columns[0]["unit"] = "fraction"
+    elif change == "rename":
+        columns[0]["id"] = "mean"
+    elif change == "extra":
+        columns.append(columns[0])
+    else:
+        table = {"format": "number", "value": 1}
+    with pytest.raises(mm.ResultsError, match="resTabIncomeDecile"):
+        build(synthetic_final_results(resTabIncomeDecile=table))
+
+
+@pytest.mark.parametrize("cell", [
+    None, 1, {}, {"tier": "other"}, {"tier": "reported", "value": 1},
+    {"tier": "withheld", "value": 0}, {"tier": "withheld", "reason": "floor"},
+    {"tier": "withheld", "support_band": "thin"}, {"tier": "not_modelled", "hi": 1},
+    {"tier": "approximate", "value": 0.2, "lo": None, "hi": 0.3},
+    {"tier": "reported", "value": 0.2, "lo": 0.4, "hi": 0.5},
+    {"tier": "reported", "value": 0.5, "lo": 0, "hi": 2},
+])
+def test_bad_or_missing_cell_cannot_pass_as_a_release(cell):
+    table = synthetic_table()
+    table["rows"][0]["values"][1] = cell
+    with pytest.raises(mm.ResultsError):
+        build(synthetic_final_results(resTabIncomeDecile=table))
+
+
+@pytest.mark.parametrize("rows", [[], ["a"], [{"label": "x", "values": []}], [{"label": 3}], 1])
+def test_malformed_tables_are_refused(rows):
+    table = synthetic_table()
+    table["rows"] = rows
+    with pytest.raises(mm.ResultsError):
+        build(synthetic_illustrative_results(resTabIncomeDecile=table))
 
 
 def test_non_finite_json_is_refused(tmp_path):
@@ -458,7 +531,7 @@ def test_main_refuses_a_final_file_missing_a_macro_the_report_uses(tmp_path):
         if spec.get("kind") == "table":
             for row in spec["rows"]:
                 row["label"] = row["label"] or "row"
-                row["values"] = [1 for _ in row["values"]]
+                row["values"] = [{"tier": "reported", "value": 1, "lo": 0, "hi": 1}] * len(row["values"])
         else:
             spec["value"] = 1
         values[name] = spec
@@ -533,6 +606,32 @@ def test_check_and_regeneration_follow_a_nondefault_source(tmp_path, monkeypatch
     assert mm.main(args) == 0
     assert defined(out.read_text(encoding="utf-8"))["resCtRate"] == "2.00 per cent\\xspace}"
     assert mm.main([*args, "--check"]) == 0
+
+
+@pytest.mark.parametrize("change", ["header", "source", "header_and_flag"])
+def test_switching_to_illustrative_data_requires_explicit_input(tmp_path, monkeypatch, change):
+    monkeypatch.setattr(mm, "ROOT", tmp_path)
+    monkeypatch.setattr(mm, "report_macro_names", lambda: {"resA"})
+    final = tmp_path / "synthetic_final.json"
+    stub = tmp_path / "synthetic_stub.json"
+    out = tmp_path / "macros.tex"
+    args = ["--output", str(out)]
+    final.write_text(json.dumps(synthetic_final_results(resA={"format": "gbp", "value": 1})))
+    stub.write_text(json.dumps(synthetic_illustrative_results(resA={"format": "gbp"})))
+    assert mm.main([str(final), *args]) == 0
+    if change == "source":
+        final.write_bytes(stub.read_bytes())
+    else:
+        text = out.read_text().replace(final.name, stub.name, 1)
+        if change == "header_and_flag":
+            text = text.replace("% Illustrative: false", "% Illustrative: true", 1)
+        out.write_text(text)
+    before = out.read_bytes()
+    assert mm.main([*args, "--check"]) == 1
+    assert mm.main(args) == 1
+    assert out.read_bytes() == before
+    assert mm.main([str(stub), *args]) == 0
+    assert r"\resultsillustrativetrue" in out.read_text()
 
 
 def test_check_fails_when_the_recorded_source_changed(tmp_path, capsys):

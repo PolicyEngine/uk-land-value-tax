@@ -1,14 +1,20 @@
 \section{Transition options}
 \label{sec:transition}
 
-A land value tax charges households by the land they hold, not by the income they have, so owners with valuable land and low incomes could owe a large share of their income. This section sets out two standard designs for a transition, each with its own parameters, and reports how many households each affects and what it does to first-year revenue and to the results.
+We plan to compare three designs using the calculations in the transition draft \citep{transition}. Deferral and phasing keep the full swap's revenue-neutral rate as their starting point.
 
-\subsection{Deferral for owners with low incomes}
+\subsection{Deferral in the first year}
 
-Under deferral, an eligible owner may postpone some or all of its land value tax, and the amount deferred becomes a charge on the home, repaid when the home is sold or on the owner's death. Eligibility can rest on the age of the owner, on household income, on liquid savings and on land value. Under the central test, \resDeferralEligible households are eligible, and deferral postpones \resDeferralFirstYear of land value tax in the first year.
+The test can use owner occupation, pension age or income, the tax as a share of income and a minimum land value. Eligible households defer either the whole bill or the amount above a chosen share of income. We assume full take-up and model the first year only.
+
+We estimate that \resDeferralEligible households qualify and \resDeferralCount defer a positive amount. Households pay \resDeferralPaid and defer \resDeferralFirstYear. Interest in the first year comes to \resDeferralInterest. The change in first-year receipts is \resDeferralRevenueChange, the negative of the amount deferred.
 
 \subsection{Phasing}
 
-Under phasing, the land value tax rises and council tax falls in steps over a transition, so that no household meets the full change at once. In the first year of the central schedule the land value tax rate is \resPhaseFirstYearRate.
+The swap can take effect in equal steps or follow a chosen schedule. For a given year we will show the mean household payment (\resPhasePayment) and the mean change in net income (\resPhaseNetChange).
 
-\todo{OPEN: The designs to expose. The choices are which eligibility tests deferral uses and at what thresholds, whether deferred tax is repaid on sale or on death, and the length and shape of the phasing schedule and any alternative rates; the pipeline exposes each as a parameter.}
+\subsection{Alternative rates}
+
+We can scale the revenue-neutral rate up or down. At a rate of \resAlternativeRate, the mean household change in net income is \resAlternativeNetChange. We compare receipts with council tax alone (\resAlternativeVsCouncilTax) and with all the taxes the swap replaces (\resAlternativeVsReplaced).
+
+\todo{Set the eligibility tests, the share to defer, the interest rate, the schedule and the alternative rates.}
