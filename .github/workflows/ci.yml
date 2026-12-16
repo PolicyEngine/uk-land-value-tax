@@ -50,12 +50,6 @@ jobs:
         with:
           python-version: "3.13"
 
-      - name: Check the report source
-        run: bash scripts/check_report.sh
-
-      - name: Check the results macros are up to date
-        run: python report/make_macros.py --check
-
       - name: Install tectonic and poppler
         run: |
           curl -fsSL https://github.com/tectonic-typesetting/tectonic/releases/download/tectonic%400.17.0/tectonic-0.17.0-x86_64-unknown-linux-musl.tar.gz | sudo tar -xz -C /usr/local/bin
@@ -67,11 +61,16 @@ jobs:
           path: ~/.cache/Tectonic
           key: tectonic-${{ runner.os }}-v1
 
+      - name: Test the rendered guard with Tectonic
+        run: |
+          python -m pip install pytest hypothesis
+          python -m pytest -q tests/test_report_guard.py -k actual_tex
+
       - name: Build the report
         run: REPORT_ENGINE=tectonic bash report/compile.sh
 
       - name: Check the built report
-        run: bash scripts/check_report.sh --pdf report/build/main.pdf
+        run: REPORT_ENGINE=tectonic bash scripts/check_report.sh --pdf report/build/main.pdf
 
       - name: Upload the report PDF
         uses: actions/upload-artifact@v4

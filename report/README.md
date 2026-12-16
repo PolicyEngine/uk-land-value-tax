@@ -1,106 +1,130 @@
 # The constituency report
 
-The written report on replacing council tax, and then stamp duty land tax as
-well, with a land value tax, with results for every Westminster constituency.
-It follows the LaTeX conventions of the July paper
-([PolicyEngine/uk-lvt-paper](https://github.com/PolicyEngine/uk-lvt-paper)),
-which stays that paper's record.
+This draft compares two annual land value tax rates. One replaces net council
+tax on main residences. The other also replaces residential stamp duty land
+tax. The report follows the LaTeX style of the
+[July paper](https://github.com/PolicyEngine/uk-lvt-paper).
 
-## Layout
+## Build and check
 
-| Path | Holds |
-|---|---|
-| `main.tex` | Preamble, title page and the order of the sections |
-| `sections/*.tex` | The text, one file per section, the abstract included |
-| `bibliography.tex` | The references |
-| `results/macros.tex` | Every figure in the text, as a LaTeX macro. Generated; never edit it by hand |
-| `results/synthetic_stub.json` | The synthetic results file the macros come from today: illustrative, every value null |
-| `make_macros.py` | Writes `results/macros.tex` from a stamped results JSON |
-| `compile.sh` | Builds `build/main.pdf` (gitignored) |
+Run these commands from the repository root with Python, Poppler and a LaTeX
+engine on the path.
 
-## No figures in the text
-
-The sections hold no hard-coded figure. Each result is a macro such as
-`\resCtRate`, defined in `results/macros.tex`, which `make_macros.py` writes
-from a stamped results JSON. A null value becomes `\TBD`, which the PDF prints
-as "TBD". An illustrative results file puts an "Illustrative data" banner on
-every page; a file that is not illustrative must carry a complete stamp (the
-Microcosm release, the PolicyEngine and PolicyEngine UK versions, the land
-dataset commit and the build time) and a value for every macro, or the
-script refuses it. The title page prints the stamp.
-
-`scripts/check_report.sh` guards this. It fails when `main.tex` or a file
-in `sections/` holds a digit outside its allowlist: years from 2019 to 2028
-and fiscal years such as 2026--27; the arguments of `\ref`, `\label`,
-`\cite`, `\url` and the like; `\seriesid{...}` codes such as
-`\seriesid{E44N}`; lengths, but only where LaTeX reads a length (`\vspace`,
-`\setlength`, `\\[...]`, column specs and the like); and counter, table
-and preamble syntax. A year is a figure when it sits next to a currency sign
-or before a unit, and the guard looks through LaTeX spacing, braces and font
-commands to see it, so `\pounds\,2026` and `2026~per~cent` both fail. It
-also rejects the words grant, funder and budget, including in proper names.
-Put source titles containing these words in the bibliography, which sits
-outside the guard because its entries carry volume and page numbers.
-Use literal paths to sections, the generated macros or the bibliography
-in `\input` and `\include`. Write small numbers in words, put series and
-table codes in `\seriesid{}`, and refer to sections with `\ref`.
-
-`\todo{...}` marks text still to write; `\todo{OPEN: ...}` marks a choice the
-project has not settled, with both options. Both print with a "TODO:" marker.
-
-## Building
-
-```bash
-python report/make_macros.py            # from the file macros.tex records
-python report/make_macros.py path/to/results.json
-bash report/compile.sh                  # latexmk, pdflatex or tectonic
+```sh
+python report/make_macros.py --check
+bash report/compile.sh
 bash scripts/check_report.sh --pdf report/build/main.pdf
 ```
 
-With no input, `make_macros.py` regenerates from the results file named in
-the header of `results/macros.tex` (today the synthetic stub), so rerunning
-it never swaps real results back to placeholders. `python
-report/make_macros.py --check` fails if `results/macros.tex` is out of date
-or if that results file has changed since, so commit the results file
-alongside `macros.tex` in the repository. If the header is missing or
-damaged, pass the results path explicitly to regenerate the file.
-The results file must define exactly the macros
-`main.tex` and `sections/` use.
+The build looks for latexmk, pdflatex and Tectonic in that order. Set
+`REPORT_ENGINE` to select one for both the build and the guard. Keep
+`main.log` beside `main.pdf`. Tectonic keeps the log with `--keep-logs`.
 
-Before release, `bash scripts/check_report.sh --pdf report/build/main.pdf
---final` also fails on any "TBD", "TODO:" or "OPEN:" note, illustrative
-banner or "Figure pending" box left in the PDF, and on any `\todo` left in
-the source. `--final` needs `--pdf`. CI runs the guard, the macro check, the
-tests and a tectonic build on every pull request, and uploads the PDF.
+The guard checks the generated file against the recorded JSON. It builds
+a temporary copy of the report with every result macro set to `TBD` and
+uses `pdftotext -layout` to look for amounts that still print. It checks
+currency amounts, percentages, numbers with magnitude words or units such
+as pounds, and numerical assignments in equations. It checks the text
+Poppler can extract. It cannot inspect numbers in images or distinguish
+an unlabelled count from a date.
 
-## The results JSON
+Each entry in [design_values.json](design_values.json) gives one exact
+printed phrase and its reason. Each entry covers one occurrence and an
+unused entry fails the check. The source check covers the restricted
+words in `main.tex` and `sections/`, including comments.
 
-This illustrative excerpt shows one scalar and one table. The synthetic
-stub contains the complete set of macros and columns.
+The guard also reads the last LaTeX pass for unresolved citations and
+references. With `--pdf` it checks the supplied PDF and its log too.
+Before release, run the stricter check.
+
+```sh
+bash scripts/check_report.sh --pdf report/build/main.pdf --final
+```
+
+This requires non-illustrative results, readable text, the report title and
+the full SHA256 of the current JSON in the printed stamp. It rejects
+unfinished notes in the source, draft markers, the illustrative banner
+and missing figures. The checked-in draft intentionally fails this check.
+CI runs the draft check and uploads the built PDF.
+
+## Update the results
+
+[results/synthetic_stub.json](results/synthetic_stub.json) supplies the
+current illustrative report. All result values are null. The report prints
+`TBD` for these and marks each page as illustrative.
+
+```sh
+python report/make_macros.py path/to/results.json
+python report/make_macros.py
+```
+
+The first command selects an input. The second refreshes the file named
+in the header of `results/macros.tex`. A new output defaults to the stub.
+Give an explicit path to repair a broken header or to switch from recorded
+non-illustrative results to illustrative data. Keep the input in this
+repository so `--check` can verify the path, digest and generated text.
+Never edit the macros by hand.
+
+The report's own JSON has format `uk-lvt-report-results`, version 2.
+It carries a boolean `illustrative`, a `stamp` and the exact set of result
+macros the report uses in `values`. A non-illustrative stamp needs these
+fields.
+
+| Field | Required format |
+| --- | --- |
+| `microcosm_release` | Alphanumeric identifier containing a digit, with optional hyphen, underscore or dot separators |
+| `engine.policyengine`, `engine.policyengine_uk` | Three numeric version components, optionally with a pre-release, post-release or development suffix |
+| `land_dataset_commit` | Full 40-character hexadecimal commit ID |
+| `built_at` | ISO date and time including seconds and a UTC designator or offset |
+
+The generator checks the format and rejects placeholder stamps. The pipeline
+must verify the underlying release and versions. Scalar formats are
+`number`, `count`, `gbp`, `gbp_bn`, `gbp_tn`, `percent` and `points`.
+Scalar percentages use percentage units.
+
+## Tables and disclosure
+
+The report JSON is a presentation input. Published data will come from the
+[shared disclosure layer](https://github.com/PolicyEngine/policyengine.py/blob/main/docs/disclosure.md).
+The public v2 files are `results.csv` and `results.meta.json`. The upstream
+release must pass the disclosure checks and public file validation. This
+draft does not run those checks or convert the public files to report JSON.
+
+In [make_macros.py](make_macros.py), `TABLES` fixes the outcomes and their
+order for each table. `COLUMNS` gives each outcome's unit and printed
+heading. The generator checks the input columns against these definitions
+and writes the headings and rows together. Mean changes use pounds per
+year. Table shares use fractions, which the generator converts to
+percentages, including both interval bounds.
+
+This illustrative excerpt shows a table entry in `values`.
 
 ```json
 {
-  "format": "uk-lvt-report-results",
-  "format_version": 1,
-  "illustrative": true,
-  "stamp": {
-    "microcosm_release": "…",
-    "engine": {"policyengine": "…", "policyengine_uk": "…"},
-    "land_dataset_commit": "…",
-    "built_at": "…"
-  },
-  "values": {
-    "resCtRate": {"format": "percent", "decimals": 2, "value": null},
-    "resTabIncomeDecile": {
-      "kind": "table",
-      "columns": [{"format": "number", "decimals": 0, "signed": true}],
-      "rows": [{"label": "1", "values": [null]}]
-    }
+  "resTabRegion": {
+    "kind": "table",
+    "columns": [
+      {"id": "average_change", "unit": "gbp_per_year"},
+      {"id": "share_gaining", "unit": "fraction"},
+      {"id": "share_losing", "unit": "fraction"}
+    ],
+    "rows": [
+      {
+        "label": "Example region",
+        "values": [
+          {"tier": "reported", "value": -40, "lo": -50, "hi": -30},
+          {"tier": "approximate", "value": 0.12, "lo": 0.10, "hi": 0.14},
+          {"tier": "withheld"}
+        ]
+      }
+    ]
   }
 }
 ```
 
-Formats: `number`, `count`, `gbp` (£), `gbp_bn` (£ billion), `gbp_tn`
-(£ trillion), `percent` (per cent) and `points` (percentage points), each with
-optional `decimals` and `signed`. Numbers round half up and group thousands
-as in the paper (`1{,}234`, `$-$\pounds 56`).
+Reported and approximate cells carry the released estimate and its 90%
+interval. An asterisk marks approximate figures. A withheld cell prints
+only “withheld”. For areas outside the analysis use the report-only cell
+`{"tier": "not_modelled"}`, which prints “not modelled”. Neither state
+can carry an estimate or interval. A plain null fails in non-illustrative
+results.

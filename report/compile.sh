@@ -24,7 +24,7 @@ case "$engine" in
     pdflatex -interaction=nonstopmode -halt-on-error -output-directory="$outdir" main.tex
     pdflatex -interaction=nonstopmode -halt-on-error -output-directory="$outdir" main.tex ;;
   tectonic)
-    tectonic --outdir "$outdir" main.tex ;;
+    tectonic --keep-logs --outdir "$outdir" main.tex ;;
   "")
     echo "No LaTeX engine found: install latexmk, pdflatex or tectonic." >&2; exit 1 ;;
   *)
