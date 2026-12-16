@@ -74,6 +74,10 @@ def build_parser() -> argparse.ArgumentParser:
     publication.add_argument("--output-dir", required=True, type=Path)
     publication.add_argument("--prior-public", type=Path, help="Earlier results.csv on these records.")
     publication.add_argument("--audit-dir", type=Path, help="Private directory outside git.")
+    publication.add_argument(
+        "--transition-params", type=Path, metavar="DIR",
+        help="Include the transition designs from the JSON files in this directory.",
+    )
     publication.add_argument("--confirm-public", action="store_true")
     return parser
 
@@ -110,7 +114,9 @@ def run_publish(args: argparse.Namespace) -> int:
             raise ValueError("Real results require --confirm-public")
         verified = release.verify(manifest, args.data_dir, version_lookup=release.installed_version)
         from .publish import publish
+        from .transition_publish import load_transition_params
 
+        designs = load_transition_params(args.transition_params) if args.transition_params else None
         names = constituency_pipeline.load_constituency_names(verified)
         results = simulate_scenarios(
             verified, tuple(SCENARIOS.values()), year=args.year,
@@ -121,6 +127,7 @@ def run_publish(args: argparse.Namespace) -> int:
             results, manifest, year=args.year, constituency_names=names,
             output_dir=args.output_dir, prior_public=args.prior_public,
             audit_dir=args.audit_dir, confirm_public=args.confirm_public,
+            transition_params=designs,
         )
     except (ValueError, RuntimeError, OSError, ImportError) as error:
         print(f"error: {error}", file=sys.stderr)

@@ -40,6 +40,8 @@ The comparison figures in this repo should come from two sources only: upstream 
 │   ├── sdlt.py         # Residential household and corporate stamp duty
 │   ├── constituency.py # Internal constituency, region and UK checks
 │   ├── publish.py      # Joint release, public CSV and metadata
+│   ├── transition.py   # Parameterised deferral, phase-in and alternative rates
+│   ├── transition_publish.py  # Transition reforms for the joint release
 │   ├── release_checks.py  # Resolve shared disclosure findings
 │   ├── constituency_pipeline.py  # verify -> simulate -> tables -> .internal/
 │   └── cli.py          # CLI entrypoint
@@ -104,6 +106,14 @@ The command refuses real results unless you add `--confirm-public`. A synthetic 
 The public directory receives only `results.csv` and `results.meta.json`. The command stages the CSV, runs the shared `validate_public` check on it and records its SHA-256 in the metadata alongside the scenario rates, provenance, disclosure settings, Northern Ireland setting, company land share and illustrative flag. An optional `--audit-dir` receives the layer's private audit and numbers withheld by level and reform. It must be separate from public output and outside any Git repository. Keep these files private.
 
 To check one scenario internally, run `uv run uk-land-value-tax-build constituencies --manifest path/to/release_manifest.json --data-dir path/to/release_files --scenario A`. This writes an internal table under `.internal/constituency/` with constituency, region and UK summaries. The directory must sit under a `.internal/` folder beside a `.gitignore` listing it. Neither command publishes these internal tables.
+
+#### Optional transition designs
+
+Add `--transition-params params/transition` to `publish` to compare the [illustrative designs](params/transition/README.md). Each JSON file applies to both swaps unless it specifies a scenario. Python callers can pass the result of `load_transition_params(directory)` from `uk_land_value_tax.transition_publish` to `publish(transition_params=...)`.
+
+The same release checks the static swaps and the designs together. It adds net changes for year-one deferral, each phase-in year including the baseline, and each rate factor. These rows cover the national total, regions, and national income and wealth groups and tenths. Constituency results and breakdowns within regions cover the static swaps only.
+
+The deferred amount is a component of the deferral result alongside the static swap. Only directly held land can qualify. The component shows the average across all households and the share deferring above the disclosure layer's change tolerance. For each design the national `.land_value_tax` total measures positive receipts, excluding deferred amounts and any original taxes still collected during phase-in. The CSV carries no separate ratio or eligibility count.
 
 #### What the swaps cover
 

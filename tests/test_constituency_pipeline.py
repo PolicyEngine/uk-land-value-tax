@@ -295,3 +295,19 @@ def test_publish_cli_runs_both_swaps_and_omits_ni(tmp_path, mocked_engine, pinne
     assert "N92000002" not in (out / "results.csv").read_text()
     assert not (tmp_path / ".internal").exists()
     assert json.loads((out / "results.meta.json").read_text())["illustrative"]
+
+
+def test_publish_cli_includes_transition_directory(tmp_path, mocked_engine, pinned_engine_versions):
+    disclosure = pytest.importorskip("policyengine.disclosure")
+    manifest, data = write_synthetic_release(tmp_path)
+    out = tmp_path / "public"
+    args = ["publish", *cli_args(manifest, data, out)[1:], "--transition-params"]
+    assert cli.main([*args, str(tmp_path / "missing")]) == 2
+    assert not mocked_engine.calls and not out.exists()
+    assert cli.main([*args, str(ROOT / "params" / "transition")]) == 0
+    assert disclosure.validate_public(out / "results.csv") == []
+    csv = (out / "results.csv").read_text()
+    for scenario in ("council_tax_swap", "council_tax_sdlt_swap"):
+        assert f"{scenario}.deferral.amount_deferred" in csv
+        assert f"{scenario}.phase_in.year_5" in csv
+        assert f"{scenario}.rate_factor_1p25" in csv
