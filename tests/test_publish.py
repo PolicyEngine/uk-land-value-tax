@@ -213,9 +213,22 @@ def test_record_order_and_prior_publication(published, tmp_path):
     shuffled = [
         replace(r, arrays={key: value[order] for key, value in r.arrays.items()}) for r in results
     ]
-    again = write_synthetic(tmp_path, shuffled, prior_public=paths["results"])
+    again = write_synthetic(
+        tmp_path, shuffled, prior_public=paths["results"], transition_params=None
+    )
     for key in paths:
         assert paths[key].read_bytes() == again[key].read_bytes()
+
+
+def test_omitting_transition_parameters_preserves_both_files(published):
+    # Fingerprints of the synthetic files written by e543cb3 at the fixed timestamp.
+    _, paths, _ = published
+    assert sha256_of(paths["results"]) == (
+        "024c1b289ec24be9bfc5d3eb980f87ad189d18ad26bc3f5cb439412bea4ab534"
+    )
+    assert sha256_of(paths["meta"]) == (
+        "3526bd91faac18a928aa6f74b616258ffd1add6aa1e12938f4ccbc6bf9028911"
+    )
 
 
 def test_real_flag_and_private_audit_guard(tmp_path):

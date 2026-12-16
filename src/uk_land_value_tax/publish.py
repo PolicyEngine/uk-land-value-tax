@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -21,6 +22,8 @@ from .release import ReleaseManifest, sha256_of
 from .release_checks import read_prior, resolve
 from .simulate import SimulationResult
 from .swap import SCENARIOS, STAMP_DUTY_LAND_TAX
+from .transition import DesignParams
+from .transition_publish import transition_reforms
 
 GEOGRAPHIES = ("constituency", "region", "national")
 AXES = ("income", "wealth")
@@ -74,7 +77,7 @@ def _components(result: SimulationResult) -> dict[str, np.ndarray]:
     return {f"{result.swap.scenario.id}.{key}": value for key, value in parts.items()}
 
 
-def _estimates(results, year, release):
+def _estimates(results, year, release, transition_params):
     a, b = results
     if [r.swap.scenario.id for r in results] != [A, B]:
         raise ValueError("publish requires scenarios A and B in order")
@@ -114,11 +117,15 @@ def _estimates(results, year, release):
         difference.append(key)
     packages.append((B, difference))
 
+    transitions = transition_reforms(results, transition_params)
+    packages.extend(transitions.packages)
+
     # The bootstrap assigns draws in first-seen source order. Sort sources
     # and all varying clone attributes before passing arrays to the layer.
     labels, nestings = _levels({**a.arrays, **common})
     order = np.lexsort(
         (
+            *transitions.at_level("national").values(),
             *reforms.values(),
             baseline,
             common["weight"],
@@ -133,8 +140,11 @@ def _estimates(results, year, release):
     areas = {
         level: AreaWeights.from_labels(codes[order], weights) for level, codes in labels.items()
     }
+    runs = set()
     for level, geography in areas.items():
-        for reform, income in reforms.items():
+        extra = {key: baseline + change for key, change in transitions.at_level(level).items()}
+        for reform, income in (reforms | extra).items():
+            runs.add((level, reform))
             release.add(
                 estimate_change(
                     level=level,
@@ -147,10 +157,9 @@ def _estimates(results, year, release):
                     settings=release.settings,
                 )
             )
-            # Packages require estimates at every level. The contract never
-            # shows components of a group. Mark these unavailable up front
-            # so they cannot cause secondary suppression of visible margins.
-            if level not in GEOGRAPHIES and reform not in (A, B):
+            # Only the static packages omit components from groups. Mark
+            # them unavailable up front so they cannot suppress visible rows.
+            if level not in GEOGRAPHIES and reform in reforms and reform not in (A, B):
                 for code in geography.area_codes:
                     release.withhold(
                         level=level,
@@ -163,24 +172,26 @@ def _estimates(results, year, release):
         release.add_nesting(child, parent)
     for package, parts in packages:
         release.add_package(package, parts)
-    return areas, packages
+    return areas, packages, runs, transitions
 
 
-def _public_rows(release, names):
+def _public_rows(release, names, transitions):
     # The layer checks every package at every level. Project only the rows
     # requested by the contract, without changing any public estimate.
     frame = release.to_public().to_frame()
-    main = frame.reform.isin([A, B])
+    main = frame.reform.isin([A, B, *transitions.net])
     geography = frame.level.isin(GEOGRAPHIES)
+    components = frame.reform.isin(
+        f"{scenario}.{part}"
+        for scenario in (A, B)
+        for part in ("council_tax", "stamp_duty", "land_value_tax", "other")
+    )
     frame = frame.loc[
         (main & geography & frame.outcome.isin(OUTCOMES))
         | (main & ~geography & frame.outcome.isin(GROUP_OUTCOMES))
-        | (
-            ~main
-            & geography
-            & ~frame.reform.str.startswith("difference.")
-            & (frame.outcome == AVERAGE)
-        )
+        | (components & geography & (frame.outcome == AVERAGE))
+        | (frame.reform.isin(transitions.deferred) & frame.outcome.isin([AVERAGE, "share_gaining"]))
+        | (frame.reform.isin(transitions.receipts) & (frame.outcome == "total_change"))
     ].copy()
     lookup = {**(names or {}), **REGION_NAMES, UK_CODE: UK_NAME}
     frame["area_name"] = (
@@ -249,6 +260,7 @@ def publish(
     prior_public: Path | None = None,
     audit_dir: Path | None = None,
     confirm_public: bool = False,
+    transition_params: Sequence[DesignParams] | None = None,
 ) -> dict[str, Path]:
     """Check one joint release and validate the staged CSV before replacing any files."""
     if not manifest.illustrative and not confirm_public:
@@ -260,9 +272,9 @@ def publish(
             raise ValueError("Keep the private audit and public output directories separate")
     prior = read_prior(prior_public)
     release = Release(prior_public=prior, acknowledge=["unchecked_overlap"])
-    areas, packages = _estimates(results, year, release)
-    resolve(release, areas, packages, prior)
-    frame = _public_rows(release, constituency_names)
+    areas, packages, runs, transitions = _estimates(results, year, release, transition_params or ())
+    resolve(release, areas, packages, prior, runs=runs, aliases=transitions.aliases)
+    frame = _public_rows(release, constituency_names, transitions)
     metadata = _metadata(results, manifest, year, release.settings, built_at)
     if audit_dir is not None:
         _write_audit(release, frame, audit_dir)

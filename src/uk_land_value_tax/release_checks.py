@@ -25,6 +25,8 @@ from policyengine.disclosure.schema import (
     WITHHELD,
 )
 
+from .swap import SCENARIOS
+
 MAX_ROUNDS = 32
 
 
@@ -83,10 +85,13 @@ class _Cell:
         )
 
 
-def resolve(release: Release, areas, packages, prior, *, max_rounds=MAX_ROUNDS):
+def resolve(
+    release: Release, areas, packages, prior, *, runs=None, aliases=None, max_rounds=MAX_ROUNDS
+):
     """Apply deterministic batches of suggestions, then check again."""
-    runs = {(level, reform) for level in areas for _, parts in packages for reform in parts}
-    runs.update((level, reform) for level in areas for reform, _ in packages)
+    if runs is None:
+        runs = {(level, reform) for level in areas for _, parts in packages for reform in parts}
+        runs.update((level, reform) for level in areas for reform, _ in packages)
     known = set()
     for publication in prior:
         for level, area, reform, year, outcome in publication.cells:
@@ -97,14 +102,16 @@ def resolve(release: Release, areas, packages, prior, *, max_rounds=MAX_ROUNDS):
 
     # Council tax is identical in the two scenarios. Their LVT components
     # and the difference use the same land with publicly stated rates.
-    scenarios = sorted({name for name, _ in packages})
-    aliases = {}
-    for suffix in ("council_tax", "land_value_tax"):
-        names = [f"{name}.{suffix}" for name in scenarios]
-        if suffix == "land_value_tax":
-            names.append("difference.land_value_tax")
-        for name in names:
-            aliases[name] = names
+    groups = {
+        "council_tax": [f"{s.id}.council_tax" for s in SCENARIOS.values()],
+        "land_value_tax": [
+            *(f"{s.id}.land_value_tax" for s in SCENARIOS.values()),
+            "difference.land_value_tax",
+        ],
+    }
+    for key, others in (aliases or {}).items():
+        groups.setdefault(key, [key]).extend(others)
+    linked_changes = {name: group for group in groups.values() for name in group}
 
     @cache
     def breakdowns(level):
@@ -115,7 +122,7 @@ def resolve(release: Release, areas, packages, prior, *, max_rounds=MAX_ROUNDS):
 
     def linked(cell):
         names = (
-            aliases.get(cell.reform, [cell.reform])
+            linked_changes.get(cell.reform, [cell.reform])
             if cell.family == FAMILY_CHANGE
             else [cell.reform]
         )
@@ -128,7 +135,13 @@ def resolve(release: Release, areas, packages, prior, *, max_rounds=MAX_ROUNDS):
             cell.level == "constituency_by_income" and cell.family == FAMILY_CHANGE
         ):
             codes = breakdowns(cell.level)[cell.area.partition("|")[0]]
-        return {replace(cell, area=code, reform=name) for name in names for code in codes}
+        # An alias such as a national receipt need not exist at this level.
+        return {
+            replace(cell, area=code, reform=name)
+            for name in names
+            if name == cell.reform or (cell.level, name) in runs
+            for code in codes
+        }
 
     @cache
     def children(inner, outer):
