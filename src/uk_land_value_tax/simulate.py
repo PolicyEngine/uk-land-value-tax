@@ -12,7 +12,8 @@ What it does:
 1. Read the baseline household arrays of the shared contract (``weight``,
    ``constituency``, ``region``, ``source_household_id``,
    ``baseline_net_income``, ``council_tax``, ``sdlt_annualised``,
-   ``land_value``, ``household_income``, ``head_age``, ``tenure``,
+   ``land_value``, ``direct_land_value``, ``equivalised_net_income``,
+   ``household_wealth``, ``household_income``, ``head_age``, ``tenure``,
    ``is_pension_age``).
 2. Solve the revenue-neutral rate on those arrays (``swap``).
 3. Run the reform (the replaced taxes abolished, the land value tax at that
@@ -25,14 +26,10 @@ Definitions of the fields that need one:
 * ``council_tax`` is what policyengine-uk's ``abolish_council_tax`` removes:
   council tax net of council tax reduction (``council_tax_less_benefit``)
   plus the high value council tax surcharge on eligible English homes from 2028.
-* ``land_value`` defaults to policyengine-uk's ``household_land_value``, all
-  land the household owns directly. This includes the land share of its
-  residential and non-residential property plus separately owned land.
-* ``sdlt_annualised`` is the household's stamp duty land tax on purchases and
-  leases. The dataset already draws an annual purchaser indicator. Scenario B
-  switches off SDLT, including the separately modelled corporate charge that
-  can affect net income. Wales's land transaction tax and Scotland's land and
-  buildings transaction tax stay in place.
+* ``land_value`` includes direct and company holdings by default.
+  ``direct_land_value`` always holds the directly owned part.
+* ``sdlt_annualised`` is residential household SDLT on the dataset's annual
+  draw. Scenario B also replaces the residential part of corporate SDLT.
 * ``is_pension_age`` is true when any member of the household is of state
   pension age (policyengine-uk's ``is_SP_age`` summed over the household).
   ``head_age`` gives the head's age for a head-based definition.
@@ -57,15 +54,19 @@ Geography and lineage come from Microcosm UK's household table:
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
+from importlib import import_module
+from math import fsum
 from pathlib import Path
-from typing import Mapping, Protocol
+from typing import Protocol
 
 import numpy as np
 import pandas as pd
 
 from .constituency import MODEL_REGION_CODES, REGION_NAMES, normalise_ids
 from .release import VerifiedRelease
+from .sdlt import check_sdlt_reform, residential_corporate_sdlt, sdlt_annualised
 from .swap import (
     COUNCIL_TAX,
     DEFAULT_LAND_VARIABLE,
@@ -75,6 +76,9 @@ from .swap import (
     reform_parameters,
     revenue_neutral_swap,
 )
+
+NORTHERN_IRELAND_OPTIONS = ("replace_domestic_rates", "exclude")
+DEFAULT_NORTHERN_IRELAND = "exclude"
 
 CONSTITUENCY_COLUMN = "constituency_code_oa"
 REGION_COLUMN = "region_code_oa"
@@ -98,7 +102,9 @@ BASELINE_VARIABLES = {
     "baseline_net_income": ("household_net_income",),
     # Everything abolish_council_tax removes from household_tax.
     "council_tax": ("council_tax_less_benefit", "high_value_council_tax_surcharge"),
-    "sdlt_annualised": ("expected_sdlt",),
+    "direct_land_value": ("household_land_value",),
+    "equivalised_net_income": ("equiv_household_net_income",),
+    "household_wealth": ("total_wealth",),
     "household_income": ("household_gross_income",),
 }
 
@@ -119,6 +125,8 @@ class EngineRun(Protocol):
     """One finished engine run over every household in the dataset."""
 
     def calculate(self, variable: str, map_to: str = "household") -> np.ndarray: ...
+
+    def corporate_sdlt_revenues(self) -> tuple[float, float]: ...
 
     def council_tax_abolished(self) -> bool:
         """Whether the run removed council tax, the surcharge and reduction."""
@@ -150,6 +158,11 @@ class _PolicyEngineUKRun:
         result = self._simulation.calculate(variable, self._year, map_to=map_to)
         return np.asarray(getattr(result, "values", result))
 
+    def corporate_sdlt_revenues(self) -> tuple[float, float]:
+        parameters = self._simulation.tax_benefit_system.parameters(str(self._year))
+        stats = parameters.gov.hmrc.stamp_duty.statistics
+        return stats.residential.corporate.revenue, stats.non_residential.corporate.revenue
+
     def council_tax_abolished(self) -> bool:
         # Raw council tax liabilities can remain positive. The UK model drops
         # them and the corresponding benefit from the household totals.
@@ -157,7 +170,7 @@ class _PolicyEngineUKRun:
         if not parameters.gov.contrib.abolish_council_tax:
             return False
         try:
-            import policyengine_uk.programs as programs
+            programs = import_module("policyengine_uk.programs")
         except ModuleNotFoundError as exc:
             if exc.name != "policyengine_uk.programs":
                 raise
@@ -224,6 +237,13 @@ class SimulationResult:
     arrays: dict[str, np.ndarray]
     swap: SwapResult
     closed_form_check: dict
+    land_variable: str
+    northern_ireland: str
+
+    @property
+    def company_land_share(self) -> float:
+        company = self.arrays["land_value"] - self.arrays["direct_land_value"]
+        return fsum(self.arrays["weight"] * company) / self.swap.land_base
 
 
 def source_household_ids(run: EngineRun, clone_id_multiplier: int | None) -> np.ndarray:
@@ -353,10 +373,9 @@ def baseline_arrays(run: EngineRun, clone_id_multiplier: int | None, land_variab
         )
         for name, variables in BASELINE_VARIABLES.items()
     }
-    if not np.array_equal(arrays["sdlt_annualised"], run.calculate("stamp_duty_land_tax")):
-        raise ValueError("expected_sdlt must equal unscaled household stamp_duty_land_tax")
     arrays.update(
         {
+            "sdlt_annualised": sdlt_annualised(run),
             "constituency": normalise_ids(constituency, CONSTITUENCY_COLUMN),
             "region": region,
             "source_household_id": source_ids,
@@ -386,6 +405,31 @@ def closed_form_check(model_change, closed_form_change, weights) -> dict:
     }
 
 
+def weighted_tenths(values, weights) -> np.ndarray:
+    """Put a tie in the tenth containing the midpoint of its UK weight.
+
+    An exact boundary belongs to the higher tenth. Sort weights within
+    ties too, so floating-point accumulation never follows record order.
+    """
+    values = np.asarray(values, dtype=float)
+    weights = np.asarray(weights, dtype=float)
+    if values.ndim != 1 or weights.shape != values.shape:
+        raise ValueError("rank values and weights must have one entry per household")
+    if not np.isfinite(values).all() or not np.isfinite(weights).all() or (weights < 0).any():
+        raise ValueError("rank values and weights must be finite with non-negative weights")
+    order = np.lexsort((weights, values))
+    _, starts, inverse = np.unique(values[order], return_index=True, return_inverse=True)
+    mass = np.add.reduceat(weights[order], starts)
+    ends = np.cumsum(mass)
+    if not ends.size or not 0 < ends[-1] < np.inf:
+        raise ValueError("ranking requires positive finite total weight")
+    midpoint = ends - mass / 2
+    tenths = np.searchsorted(ends[-1] * np.arange(1, 10) / 10, midpoint, side="right") + 1
+    result = np.empty(len(values), dtype=int)
+    result[order] = tenths[inverse]
+    return result
+
+
 def simulate(
     release: VerifiedRelease,
     scenario: SwapScenario,
@@ -393,61 +437,66 @@ def simulate(
     year: int,
     engine: Engine | None = None,
     land_variable: str = DEFAULT_LAND_VARIABLE,
+    northern_ireland: str = DEFAULT_NORTHERN_IRELAND,
 ) -> SimulationResult:
-    """Run the baseline and the revenue-neutral reform; return household arrays.
+    """Run one scenario against a verified release. Tested on synthetic data only."""
+    return simulate_scenarios(
+        release, (scenario,), year=year, engine=engine, land_variable=land_variable,
+        northern_ireland=northern_ireland,
+    )[0]
 
-    Not yet run on real data. ``release`` must come from ``release.verify``.
-    The returned arrays hold every field of the shared household arrays plus
-    ``reform_net_income`` and ``land_value_tax``, ready for
-    ``constituency.build_tables_and_cells``. Scenario B also retains
-    ``corporate_sdlt`` separately so the returned arrays reproduce the rate.
-    """
+
+def simulate_scenarios(
+    release: VerifiedRelease,
+    scenarios: tuple[SwapScenario, ...],
+    *,
+    year: int,
+    engine: Engine | None = None,
+    land_variable: str = DEFAULT_LAND_VARIABLE,
+    northern_ireland: str = DEFAULT_NORTHERN_IRELAND,
+) -> list[SimulationResult]:
+    """Use one UK baseline for every reform and restrict both sides of each swap."""
+    if northern_ireland == "replace_domestic_rates":
+        raise NotImplementedError("replace_domestic_rates is not built yet")
+    if northern_ireland != "exclude":
+        raise ValueError("unknown Northern Ireland setting")
     engine = engine or PolicyEngineUKEngine()
     manifest = release.manifest
-    dataset_year = manifest.dataset_year or year
-
-    baseline = engine.run(
-        release.dataset_path, year=year, dataset_year=dataset_year, reform=None
-    )
-    arrays = baseline_arrays(baseline, manifest.clone_id_multiplier, land_variable)
-    # The abolition switch also removes corporate SDLT from household_tax.
-    # Keep that separate from the shared array of household transactions.
-    if STAMP_DUTY_LAND_TAX in scenario.replaces:
-        arrays["corporate_sdlt"] = np.asarray(
-            baseline.calculate("corporate_sdlt"), dtype=np.float64
+    run_args = {"year": year, "dataset_year": manifest.dataset_year or year}
+    baseline = engine.run(release.dataset_path, **run_args, reform=None)
+    uk = baseline_arrays(baseline, manifest.clone_id_multiplier, land_variable)
+    # UK ranks include Northern Ireland even when the reform excludes it.
+    uk["income_tenth"] = weighted_tenths(uk["equivalised_net_income"], uk["weight"])
+    uk["wealth_tenth"] = weighted_tenths(uk["household_wealth"], uk["weight"])
+    included = uk["region"] != MODEL_REGION_CODES["NORTHERN_IRELAND"]
+    common = {name: values[included] for name, values in uk.items()}
+    results = []
+    for scenario in scenarios:
+        arrays = common.copy()
+        if STAMP_DUTY_LAND_TAX in scenario.replaces:
+            arrays["residential_corporate_sdlt"] = residential_corporate_sdlt(baseline)[included]
+        swap = revenue_neutral_swap(arrays, scenario)
+        reformed = engine.run(
+            release.dataset_path, **run_args,
+            reform=reform_parameters(scenario, swap.rate, land_variable),
         )
-    swap_result = revenue_neutral_swap(arrays, scenario)
-
-    reformed = engine.run(
-        release.dataset_path,
-        year=year,
-        dataset_year=dataset_year,
-        reform=reform_parameters(scenario, swap_result.rate, land_variable),
-    )
-    if not np.array_equal(
-        np.asarray(baseline.calculate("household_id")),
-        np.asarray(reformed.calculate("household_id")),
-    ):
-        raise ValueError("baseline and reform runs list households in different orders")
-    _check_regions(arrays["region"], regions(reformed), "baseline and reform 'region'")
-    if COUNCIL_TAX in scenario.replaces and not reformed.council_tax_abolished():
-        raise ValueError("the reform has not removed council tax and its surcharge")
-    if STAMP_DUTY_LAND_TAX in scenario.replaces:
-        for variable in ("expected_sdlt", "stamp_duty_land_tax", "corporate_sdlt"):
-            liability = np.asarray(reformed.calculate(variable))
-            if liability.shape != arrays["weight"].shape or np.any(liability != 0):
-                raise ValueError(f"the reform must zero '{variable}' for every household")
-    arrays["reform_net_income"] = np.asarray(
-        reformed.calculate("household_net_income"), dtype=np.float64
-    )
-    arrays["land_value_tax"] = np.asarray(reformed.calculate("LVT"), dtype=np.float64)
-    swap_result = swap_result.with_modelled_revenue(
-        arrays["weight"], arrays["land_value_tax"]
-    )
-
-    check = closed_form_check(
-        arrays["reform_net_income"] - arrays["baseline_net_income"],
-        swap_result.net_change,
-        arrays["weight"],
-    )
-    return SimulationResult(arrays=arrays, swap=swap_result, closed_form_check=check)
+        # Check the engine's entire run before selecting the modelled households.
+        if not np.array_equal(baseline.calculate("household_id"), reformed.calculate("household_id")):
+            raise ValueError("baseline and reform runs list households in different orders")
+        _check_regions(uk["region"], regions(reformed), "baseline and reform 'region'")
+        if COUNCIL_TAX in scenario.replaces and not reformed.council_tax_abolished():
+            raise ValueError("the reform has not removed council tax and its surcharge")
+        if STAMP_DUTY_LAND_TAX in scenario.replaces:
+            check_sdlt_reform(baseline, reformed)
+        arrays["reform_net_income"] = np.asarray(
+            reformed.calculate("household_net_income"), dtype=float
+        )[included]
+        arrays["land_value_tax"] = np.asarray(reformed.calculate("LVT"), dtype=float)[included]
+        swap = swap.with_modelled_revenue(arrays["weight"], arrays["land_value_tax"])
+        check = closed_form_check(
+            arrays["reform_net_income"] - arrays["baseline_net_income"],
+            swap.net_change,
+            arrays["weight"],
+        )
+        results.append(SimulationResult(arrays, swap, check, land_variable, northern_ireland))
+    return results

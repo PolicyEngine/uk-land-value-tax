@@ -14,13 +14,14 @@ from synthetic_engine import (
     synthetic_microcosm_households,
 )
 
-from uk_land_value_tax.constituency import build_tables_and_cells
+from uk_land_value_tax.constituency import build_internal_table
 from uk_land_value_tax.release import DataFile, ReleaseManifest, VerifiedRelease
 from uk_land_value_tax.simulate import (
     PolicyEngineUKEngine,
     _PolicyEngineUKRun,
     simulate,
     source_household_ids,
+    weighted_tenths,
 )
 from uk_land_value_tax.swap import SCENARIOS, revenue_neutral_swap
 
@@ -33,6 +34,11 @@ HOUSEHOLD_ARRAY_FIELDS = {
     "council_tax",
     "sdlt_annualised",
     "land_value",
+    "direct_land_value",
+    "equivalised_net_income",
+    "household_wealth",
+    "income_tenth",
+    "wealth_tenth",
     "household_income",
     "head_age",
     "tenure",
@@ -74,9 +80,12 @@ def test_simulate_returns_the_shared_household_arrays_and_reform_fields(tmp_path
     ]
     assert list(arrays["head_age"]) == [70, 70, 30, 30, 45, 45]
     assert list(arrays["is_pension_age"]) == [True, True, False, False, False, False]
-    # The land base is land the household owns directly, not company land.
+    np.testing.assert_array_equal(arrays["land_value"], engine.households["land_value"])
+    assert result.company_land_share == pytest.approx(
+        (engine.households["corporate_land_value"] @ arrays["weight"]) / result.swap.land_base
+    )
     np.testing.assert_array_equal(
-        arrays["land_value"], engine.households["household_land_value"].to_numpy()
+        arrays["direct_land_value"], engine.households["household_land_value"].to_numpy()
     )
     # Council tax is everything abolish_council_tax removes, surcharge included.
     np.testing.assert_array_equal(
@@ -99,11 +108,10 @@ def test_simulate_solves_the_rate_and_runs_the_matching_reform(tmp_path):
         "dataset_year": 2023,
         "reform": None,
     }
-    assert engine.calls[1]["reform"] == {
-        "gov.contrib.abolish_council_tax": True,
-        "gov.hmrc.stamp_duty.abolish": True,
-        "gov.contrib.ubi_center.land_value_tax.household_rate": pytest.approx(rate),
-    }
+    reform = engine.calls[1]["reform"]
+    assert reform["gov.contrib.abolish_council_tax"]
+    assert "gov.hmrc.stamp_duty.abolish" not in reform
+    assert reform["gov.contrib.ubi_center.land_value_tax.rate"] == pytest.approx(rate)
     np.testing.assert_allclose(
         result.arrays["land_value_tax"], rate * result.arrays["land_value"]
     )
@@ -131,14 +139,14 @@ def test_simulated_arrays_feed_the_constituency_tables(tmp_path):
     result = simulate(
         synthetic_release(tmp_path), SCENARIOS["A"], year=2026, engine=SyntheticEngine()
     )
-    rows, cells = build_tables_and_cells(result.arrays)
+    rows = build_internal_table(result.arrays)
     by_key = {(row["table"], row["code"]): row for row in rows}
     # Two clones of survey household 2 sit in W07000001: counted once.
     assert by_key[("constituency", "W07000001")]["distinct_survey_households"] == 1
     assert by_key[("constituency", "E14000001")]["distinct_survey_households"] == 2
     assert by_key[("uk", "K02000001")]["distinct_survey_households"] == 3
     assert by_key[("uk", "K02000001")]["mean_net_change_gbp"] == pytest.approx(0.0, abs=1e-9)
-    assert {cell["key"] for cell in cells if cell["table"] == "region"} == {
+    assert {row["code"] for row in rows if row["table"] == "region"} == {
         "E12000007", "W92000004",
     }
 
@@ -436,7 +444,9 @@ def test_non_residential_only_owner_is_in_both_the_rate_and_the_reform(tmp_path)
         SCENARIOS["A"],
         year=2026,
         engine=SyntheticEngine(households, persons),
+        land_variable="household_land_value",
     )
+    assert result.company_land_share == 0.0
     expected_base = 10 * 2000 + 10 * 500
     assert result.swap.land_base == expected_base
     rate = result.swap.revenue_replaced / expected_base
@@ -456,7 +466,7 @@ def test_household_sdlt_is_unscaled_and_corporate_sdlt_is_counted_once(tmp_path)
         for key in ("A", "B")
     ]
     np.testing.assert_array_equal(b.arrays["sdlt_annualised"], [0, 80, 0, 0, 0, 0])
-    assert b.swap.revenue_replaced - a.swap.revenue_replaced == 10 * (80 + 5 + 3)
+    assert b.swap.revenue_replaced - a.swap.revenue_replaced == 10 * (80 + 0.75 * (5 + 3))
     assert revenue_neutral_swap(b.arrays, SCENARIOS["B"]).rate == b.swap.rate
     assert b.closed_form_check["max_abs_gap_gbp"] < 1e-6
 
@@ -481,9 +491,10 @@ def test_simulate_refuses_an_engine_that_includes_corporate_sdlt(tmp_path, monke
 @pytest.mark.parametrize(
     "ignored, message",
     [
-        ("gov.contrib.ubi_center.land_value_tax.household_rate", "does not match replaced revenue"),
+        ("gov.contrib.ubi_center.land_value_tax.rate", "does not match replaced revenue"),
         ("gov.contrib.abolish_council_tax", "has not removed council tax"),
-        ("gov.hmrc.stamp_duty.abolish", "must zero 'expected_sdlt'"),
+        ("gov.hmrc.stamp_duty.residential.purchase.main.first.rate[0].rate", "must zero"),
+        ("gov.hmrc.stamp_duty.statistics.residential.corporate.revenue", "must zero"),
     ],
 )
 def test_ignored_reform_parameters_prevent_output(tmp_path, ignored, message):
@@ -518,3 +529,39 @@ def test_uk_adapter_checks_terms_actually_included_in_household_totals(monkeypat
     assert not run.council_tax_abolished()
     terms["benefit"].clear()
     assert run.council_tax_abolished()
+
+
+def test_northern_ireland_is_excluded_from_both_sides_of_the_swap(tmp_path):
+    engine = SyntheticEngine()
+    engine.households.loc[0, ["region", "constituency_code_oa"]] = [
+        "NORTHERN_IRELAND", "N05000001"
+    ]
+    engine.households.loc[0, "corporate_sdlt"] = 500
+    release = synthetic_release(tmp_path)
+    with pytest.raises(NotImplementedError, match="not built yet"):
+        simulate(release, SCENARIOS["B"], year=2026, engine=engine,
+                 northern_ireland="replace_domestic_rates")
+    assert not engine.calls
+    result = simulate(release, SCENARIOS["B"], year=2026, engine=engine,
+                      northern_ireland="exclude")
+    remaining = engine.households.iloc[1:]
+    assert result.swap.rate == pytest.approx(expected_rate(remaining, replaces_sdlt=True))
+    assert result.swap.land_base == remaining["household_weight"] @ remaining["land_value"]
+    assert list(result.arrays["constituency"]) == list(remaining["constituency_code_oa"])
+
+    for field, variable in [
+        ("income_tenth", "equiv_household_net_income"), ("wealth_tenth", "total_wealth")
+    ]:
+        uk = weighted_tenths(engine.households[variable], engine.households["household_weight"])
+        np.testing.assert_array_equal(result.arrays[field], uk[1:])
+
+
+def test_uk_tenths_use_household_weight_and_keep_ties_together():
+    values = np.array([1, 2, 3, 2, 4])
+    weights = np.array([1, 4, 1, 3, 1])
+    expected = np.array([1, 5, 9, 5, 10])
+    for order in [np.arange(5), np.array([4, 3, 2, 0, 1])]:
+        np.testing.assert_array_equal(
+            weighted_tenths(values[order], weights[order]), expected[order]
+        )
+    assert list(weighted_tenths([0, 1], [2, 8])) == [2, 7]

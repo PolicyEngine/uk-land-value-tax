@@ -53,6 +53,8 @@ def synthetic_microcosm_households() -> tuple[pd.DataFrame, pd.DataFrame]:
                     "region": region,
                     "tenure_type": tenure,
                     "household_net_income": net,
+                    "equiv_household_net_income": net / 1.2,
+                    "total_wealth": land + gross,
                     "council_tax_less_benefit": council_tax,
                     "high_value_council_tax_surcharge": surcharge,
                     "stamp_duty_land_tax": sdlt,
@@ -93,27 +95,42 @@ class SyntheticRun:
             + rate * self.households["land_value"].to_numpy()
         )
 
+    def corporate_sdlt_revenues(self):
+        path = "gov.hmrc.stamp_duty.statistics.residential.corporate.revenue"
+        return self.reform.get(path, 75.0), 25.0
+
     def calculate(self, variable, map_to="household"):
         if map_to == "person":
             return self.persons[variable].to_numpy()
         if variable == "LVT":
             return self._lvt()
-        if variable == "expected_sdlt":
-            return self.calculate("stamp_duty_land_tax")
-        if variable in ("stamp_duty_land_tax", "corporate_sdlt"):
-            if self.reform.get("gov.hmrc.stamp_duty.abolish"):
+        if variable == "sdlt_liable":
+            return ~self.households["region"].isin(["WALES", "SCOTLAND"]).to_numpy()
+        if variable == "sdlt_on_residential_property_transactions":
+            if "gov.hmrc.stamp_duty.residential.purchase.main.first.rate[0].rate" in self.reform:
                 return np.zeros(len(self.households))
-        if variable in ("council_tax_less_benefit", "high_value_council_tax_surcharge"):
-            if self.reform.get("gov.contrib.abolish_council_tax"):
-                return np.zeros(len(self.households))
+            return self.households["stamp_duty_land_tax"].to_numpy()
+        if variable.startswith("sdlt_on_"):
+            return np.zeros(len(self.households))
+        if variable in ("expected_sdlt", "stamp_duty_land_tax"):
+            return self.calculate("sdlt_liable") * self.calculate(
+                "sdlt_on_residential_property_transactions"
+            )
+        if variable == "shareholding":
+            return self.households["corporate_sdlt"].to_numpy() / 100
+        if variable == "corporate_sdlt":
+            return self.calculate("shareholding") * sum(self.corporate_sdlt_revenues())
+        if variable in (
+            "council_tax_less_benefit", "high_value_council_tax_surcharge"
+        ) and self.reform.get("gov.contrib.abolish_council_tax"):
+            return np.zeros(len(self.households))
         if variable == "household_net_income":
             net = self.households["household_net_income"].to_numpy().copy()
             if self.reform.get("gov.contrib.abolish_council_tax"):
                 net += self.households["council_tax_less_benefit"].to_numpy()
                 net += self.households["high_value_council_tax_surcharge"].to_numpy()
-            if self.reform.get("gov.hmrc.stamp_duty.abolish"):
-                net += self.households["stamp_duty_land_tax"].to_numpy()
-                net += self.households["corporate_sdlt"].to_numpy()
+            for tax in ("stamp_duty_land_tax", "corporate_sdlt"):
+                net += self.households[tax].to_numpy() - self.calculate(tax)
             return net - self._lvt()
         if variable == "is_SP_age":
             counts = self.persons.groupby("household_id")["is_SP_age"].sum()
@@ -167,7 +184,7 @@ def expected_rate(households: pd.DataFrame, replaces_sdlt: bool) -> float:
         replaced = (
             replaced
             + households["stamp_duty_land_tax"].to_numpy()
-            + households["corporate_sdlt"].to_numpy()
+            + 0.75 * households["corporate_sdlt"].to_numpy()
         )
-    land = households["household_land_value"].to_numpy()
+    land = households["land_value"].to_numpy()
     return float(np.dot(weights, replaced) / np.dot(weights, land))

@@ -127,8 +127,8 @@ def test_closed_form_matches_a_hand_computed_example():
         b.scenario_block(2026)
     checked = b.with_modelled_revenue(arrays["weight"], [1300.0, 2600.0])
     assert checked.scenario_block(2026) == {
-        "id": "lvt_replaces_council_tax_and_sdlt",
-        "label": "Land value tax replaces council tax and stamp duty land tax",
+        "id": "council_tax_sdlt_swap",
+        "label": "Land value tax replaces council tax and residential stamp duty land tax",
         "lvt_rate": pytest.approx(0.013),
         "revenue_neutral": True,
         "revenue_relative_gap": 0.0,
@@ -149,7 +149,7 @@ def test_modelled_revenue_requires_exact_zero_for_a_zero_target():
 def test_separate_corporate_sdlt_only_enters_scenario_b():
     arrays = {
         "weight": [2.0], "land_value": [10.0], "council_tax": [1.0],
-        "sdlt_annualised": [0.0], "corporate_sdlt": [3.0],
+        "sdlt_annualised": [0.0], "residential_corporate_sdlt": [3.0],
     }
     assert revenue_neutral_swap(arrays, SCENARIOS["A"]).revenue_replaced == 2.0
     assert revenue_neutral_swap(arrays, SCENARIOS["B"]).revenue_replaced == 8.0
@@ -186,6 +186,7 @@ def test_household_change_is_replaced_tax_minus_rate_times_land():
         ([float("nan")], [1.0], [1.0], "finite"),
         ([1e10], [1e-300], [1.0], "no finite rate"),
         ([1e300], [1.0], [1e300], "must be finite"),
+        ([1e308, 1e308], [1.0, 1.0], [1.0, 1.0], "must be finite"),
     ],
 )
 def test_revenue_neutral_rate_refuses_degenerate_inputs(replaced, land, weights, message):
@@ -196,16 +197,16 @@ def test_revenue_neutral_rate_refuses_degenerate_inputs(replaced, land, weights,
 def test_reform_parameters_switch_off_each_replaced_tax():
     assert reform_parameters(SCENARIOS["A"], 0.01) == {
         "gov.contrib.abolish_council_tax": True,
-        "gov.contrib.ubi_center.land_value_tax.household_rate": 0.01,
-    }
-    assert reform_parameters(SCENARIOS["B"], 0.02) == {
-        "gov.contrib.abolish_council_tax": True,
-        "gov.hmrc.stamp_duty.abolish": True,
-        "gov.contrib.ubi_center.land_value_tax.household_rate": 0.02,
-    }
-    assert reform_parameters(SCENARIOS["A"], 0.01, land_variable="land_value") == {
-        "gov.contrib.abolish_council_tax": True,
         "gov.contrib.ubi_center.land_value_tax.rate": 0.01,
+    }
+    reform = reform_parameters(SCENARIOS["B"], 0.02)
+    assert "gov.hmrc.stamp_duty.abolish" not in reform
+    assert reform["gov.contrib.abolish_council_tax"]
+    assert reform["gov.contrib.ubi_center.land_value_tax.rate"] == 0.02
+    assert reform["gov.hmrc.stamp_duty.statistics.residential.corporate.revenue"] == 0
+    assert reform_parameters(SCENARIOS["A"], 0.01, land_variable="household_land_value") == {
+        "gov.contrib.abolish_council_tax": True,
+        "gov.contrib.ubi_center.land_value_tax.household_rate": 0.01,
     }
     with pytest.raises(ValueError):
         reform_parameters(SCENARIOS["A"], -0.01)
@@ -215,6 +216,6 @@ def test_reform_parameters_switch_off_each_replaced_tax():
 
 def test_get_scenario_accepts_key_or_id():
     assert get_scenario("A") is SCENARIOS["A"]
-    assert get_scenario("lvt_replaces_council_tax_and_sdlt") is SCENARIOS["B"]
+    assert get_scenario("council_tax_sdlt_swap") is SCENARIOS["B"]
     with pytest.raises(KeyError):
         get_scenario("C")

@@ -3,15 +3,13 @@
 Two scenarios replace existing taxes with a flat land value tax at the rate
 that raises the same revenue:
 
-* scenario A replaces council tax;
-* scenario B replaces council tax and stamp duty land tax, which applies in
-  England and Northern Ireland. Wales's land transaction tax and Scotland's
-  land and buildings transaction tax stay in place.
+* Scenario A replaces council tax.
+* Scenario B also replaces residential stamp duty land tax. Wales's land
+  transaction tax and Scotland's land and buildings transaction tax stay in place.
 
 The revenue-neutral rate is ``rate = revenue replaced / land base``, both
-weighted sums over households. The default base includes all land the
-household owns directly, including the land share of residential and
-non-residential property and separately owned land. Council tax is counted
+weighted sums over households. The default base adds company land
+to land owned directly by households. Council tax is counted
 net of council tax reduction.
 
 The household change follows uk-lvt-paper's closed form
@@ -26,10 +24,13 @@ Everything here is plain numpy, so it is tested on synthetic arrays.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
-from typing import Mapping
+from math import fsum
 
 import numpy as np
+
+from .sdlt import residential_sdlt_parameters
 
 COUNCIL_TAX = "council_tax"
 STAMP_DUTY_LAND_TAX = "stamp_duty_land_tax"
@@ -42,22 +43,12 @@ REPLACED_TAX_ARRAYS = {
     STAMP_DUTY_LAND_TAX: "sdlt_annualised",
 }
 
-# policyengine-uk parameters that switch each replaced tax off.
-ABOLITION_PARAMETERS = {
-    COUNCIL_TAX: "gov.contrib.abolish_council_tax",
-    STAMP_DUTY_LAND_TAX: "gov.hmrc.stamp_duty.abolish",
-}
-# The land value tax rate parameter that taxes each land base. The shared
-# household arrays define ``land_value`` as land the household owns directly,
-# which policyengine-uk calls ``household_land_value`` and taxes at
-# ``household_rate``; ``land_value`` there adds land held through companies
-# and is taxed at ``rate``. The reform must tax exactly the land in the
-# arrays, or the closed form and the full run diverge.
+# Match the rate parameter to the base used to solve the swap.
 LVT_RATE_PARAMETERS = {
     "household_land_value": "gov.contrib.ubi_center.land_value_tax.household_rate",
     "land_value": "gov.contrib.ubi_center.land_value_tax.rate",
 }
-DEFAULT_LAND_VARIABLE = "household_land_value"
+DEFAULT_LAND_VARIABLE = "land_value"
 _DIRECT_LAND = (
     "All land the household owns directly, including the land share of its "
     "residential and non-residential property plus separately owned land"
@@ -83,14 +74,14 @@ class SwapScenario:
 SCENARIOS: dict[str, SwapScenario] = {
     "A": SwapScenario(
         key="A",
-        id="lvt_replaces_council_tax",
+        id="council_tax_swap",
         label="Land value tax replaces council tax",
         replaces=(COUNCIL_TAX,),
     ),
     "B": SwapScenario(
         key="B",
-        id="lvt_replaces_council_tax_and_sdlt",
-        label="Land value tax replaces council tax and stamp duty land tax",
+        id="council_tax_sdlt_swap",
+        label="Land value tax replaces council tax and residential stamp duty land tax",
         replaces=(COUNCIL_TAX, STAMP_DUTY_LAND_TAX),
     ),
 }
@@ -120,15 +111,15 @@ def replaced_revenue(
 ) -> np.ndarray:
     """Per-household revenue from the taxes the scenario replaces.
 
-    The UK reform also abolishes separately accounted corporate SDLT.
-    Include its incidence once where modelled, outside ``sdlt_annualised``.
+    Count the residential part of corporate SDLT once, outside ``sdlt_annualised``.
     """
     parts = [
         _as_float_array(REPLACED_TAX_ARRAYS[tax], arrays[REPLACED_TAX_ARRAYS[tax]])
         for tax in scenario.replaces
     ]
-    if STAMP_DUTY_LAND_TAX in scenario.replaces and "corporate_sdlt" in arrays:
-        parts.append(_as_float_array("corporate_sdlt", arrays["corporate_sdlt"]))
+    if STAMP_DUTY_LAND_TAX in scenario.replaces and "residential_corporate_sdlt" in arrays:
+        name = "residential_corporate_sdlt"
+        parts.append(_as_float_array(name, arrays[name]))
     lengths = {len(part) for part in parts}
     if len(lengths) != 1:
         raise ValueError("replaced tax arrays must have equal lengths")
@@ -155,9 +146,12 @@ def revenue_neutral_rate(replaced, land, weights) -> float:
     if np.any(land < 0):
         raise ValueError("land values must be non-negative")
     # Overflow is checked just below, so numpy need not warn about it.
-    with np.errstate(over="ignore"):
-        revenue = float(np.dot(weights, replaced))
-        land_base = float(np.dot(weights, land))
+    try:
+        with np.errstate(over="ignore"):
+            revenue = fsum(weights * replaced)
+            land_base = fsum(weights * land)
+    except OverflowError as exc:
+        raise ValueError("the weighted replaced revenue and land base must be finite") from exc
     if not (np.isfinite(revenue) and np.isfinite(land_base)):
         raise ValueError("the weighted replaced revenue and land base must be finite")
     if not land_base > 0:
@@ -238,8 +232,8 @@ def revenue_neutral_swap(
     return SwapResult(
         scenario=scenario,
         rate=rate,
-        revenue_replaced=float(np.dot(weights, replaced)),
-        land_base=float(np.dot(weights, land)),
+        revenue_replaced=fsum(weights * replaced),
+        land_base=fsum(weights * land),
         land_value_tax=land_value_tax(land, rate),
         net_change=household_change(replaced, land, rate),
     )
@@ -263,8 +257,10 @@ def reform_parameters(
             f"no land value tax rate parameter for {land_variable!r}; "
             f"choose from {sorted(LVT_RATE_PARAMETERS)}"
         )
-    parameters: dict[str, object] = {
-        ABOLITION_PARAMETERS[tax]: True for tax in scenario.replaces
-    }
+    parameters: dict[str, object] = {}
+    if COUNCIL_TAX in scenario.replaces:
+        parameters["gov.contrib.abolish_council_tax"] = True
+    if STAMP_DUTY_LAND_TAX in scenario.replaces:
+        parameters.update(residential_sdlt_parameters())
     parameters[LVT_RATE_PARAMETERS[land_variable]] = float(rate)
     return parameters
