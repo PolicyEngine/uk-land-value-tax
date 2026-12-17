@@ -9,15 +9,21 @@ description = "Tested data-processing pipeline for the UK land value tax dashboa
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
+  "microdf-python>=1.3",
   "numpy>=1.26",
+  "packaging",
   "pandas>=2.2",
 ]
 
 [project.optional-dependencies]
 simulation = [
-  "policyengine-uk>=2.75.2",
+  "policyengine>=6.6.0",
+  "policyengine-uk>=2.147.0",
 ]
 dev = [
+  "hypothesis>=6.100",
+  "policyengine>=6.6.0",
+  "jsonschema>=4.20",
   "pytest>=8.0",
 ]
 
