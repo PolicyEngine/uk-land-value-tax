@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from collections import defaultdict
+from dataclasses import replace
 from functools import cache
 from itertools import product
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 from policyengine.disclosure import (
     DisclosureError,
@@ -17,21 +19,29 @@ from policyengine.disclosure import (
 from policyengine.disclosure.schema import (
     ALREADY_PUBLIC,
     AVERAGE_CHANGE,
+    FAMILIES,
     FAMILY_CHANGE,
     OUTCOME_FAMILY,
     RECOVERABLE_PARENT,
     RECOVERABLE_REMAINDER,
+    SHARE_GAINING,
+    SHARE_LOSING,
+    SHARE_NO_CHANGE,
+    SHARE_OUTCOMES,
     UNCHECKED_OVERLAP,
     WITHHELD,
 )
+
+from .linear_audit import Cell, exposures
+from .swap import SCENARIOS
 
 MAX_ROUNDS = 32
 
 
 def _reviewed_pairs():
     # These are the two margins of a UK ranking crossed with geography.
-    # The layer checks contained and intersecting areas. The synthetic rank
-    # test also checks derivability from the margins and their total.
+    # The layer checks contained and intersecting areas. The joint audit
+    # also checks derivability from the margins and their total.
     axes = []
     pairs = []
     for axis in ("income", "wealth"):
@@ -65,46 +75,124 @@ def read_prior(path: Path | None) -> list[PriorPublic]:
     ]
 
 
-@dataclass(frozen=True, order=True)
-class _Cell:
-    level: str
-    area: str
-    reform: str
-    year: int
-    family: str
+def _aliases(reforms, rates):
+    """Multipliers of a common household value, shared by closure and the audit."""
+    a, b = (SCENARIOS[key].id for key in ("A", "B"))
+    council = {f"{key}.council_tax": 1.0 for key in (a, b)}
+    land_a, land_b, difference = (f"{key}.land_value_tax" for key in (a, b, "difference"))
+    groups = [council]
+    if reforms.intersection((land_a, land_b, difference)):
+        if not rates or not all(key in rates and np.isfinite(rates[key]) for key in (a, b)):
+            raise DisclosureError("Joint audit requires both public land tax rates")
+        groups.append(
+            {
+                land_a: rates[a],
+                land_b: rates[b],
+                difference: rates[b] - rates[a],
+            }
+        )
+    return [
+        {k: v for k, v in group.items() if k in reforms}
+        for group in groups
+        if reforms & group.keys()
+    ]
 
-    def withhold(self, release):
-        release.withhold(
-            level=self.level,
-            area_code=self.area,
-            reform=self.reform,
-            year=self.year,
-            outcome=AVERAGE_CHANGE if self.family == FAMILY_CHANGE else self.family,
+
+def _initial_tiers(release):
+    # Release has no public accessor for effective tiers before check().
+    # Read these in one place, including manual exclusions and primaries.
+    return {
+        Cell(level, code, reform, year, family): tier
+        for level, reform, year in release._estimates
+        for family in FAMILIES
+        for code, tier in release._family_tiers((level, reform, year), family).items()
+    }
+
+
+def _selection(frame):
+    # Relative, total and average change all have the same numerator.
+    selected = {}
+    for row in frame.itertuples():
+        family = OUTCOME_FAMILY.get(row.outcome, row.outcome)
+        cell = Cell(row.level, row.area_code, row.reform, row.year, family)
+        selected[cell] = selected.get(cell, True) and row.tier == WITHHELD
+    return selected
+
+
+def _secondary_candidates(target, witness):
+    # Prefer a component at this location over an area total. Rank the
+    # remaining choices by contribution to this reconstruction, then key.
+    if not witness:
+        raise DisclosureError("No public selector can be removed to protect a determined cell")
+
+    def priority(cell):
+        return (
+            # The household reconciliation constrains the residual. Prefer
+            # another part or a total over hiding a near-zero residual.
+            cell.reform.endswith(".other"),
+            cell.location != target.location,
+            "." not in cell.reform,
+            -abs(witness[cell]),
+            cell,
         )
 
+    return sorted(witness, key=priority)
 
-def resolve(release: Release, areas, packages, prior, *, max_rounds=MAX_ROUNDS):
-    """Apply deterministic batches of suggestions, then check again."""
-    runs = {(level, reform) for level in areas for _, parts in packages for reform in parts}
-    runs.update((level, reform) for level in areas for reform, _ in packages)
+
+def _revealing_shares(frame, areas, hidden):
+    """A public share fixed at zero or one fixes it in every contained area.
+
+    This implication uses the bounds on shares in addition to the linear
+    identities. Require the interval to collapse at the endpoint so that a
+    rounded point estimate alone does not assert unanimity.
+    """
+    fixed = defaultdict(dict)
+    endpoints = frame[
+        frame.outcome.isin(SHARE_OUTCOMES)
+        & frame.value.isin([0, 1])
+        & (frame.lo == frame.value)
+        & (frame.hi == frame.value)
+    ]
+    for row in endpoints.itertuples():
+        cell = Cell(row.level, row.area_code, row.reform, row.year, row.outcome)
+        # A unanimous category also fixes both other categories at zero.
+        for family in SHARE_OUTCOMES if row.value == 1 else (row.outcome,):
+            fixed[row.year, row.reform, family, row.level][row.area_code] = cell
+
+    @cache
+    def labels(level):
+        return areas[level].labels
+
+    revealing = set()
+    for target in hidden:
+        if target.family == FAMILY_CHANGE:
+            continue
+        records, _ = areas[target.level].area_records(target.area)
+        for level in areas:
+            candidates = fixed.get((target.year, target.reform, target.family, level))
+            if candidates:
+                codes = labels(level)[records]
+                if codes[0] in candidates and (codes == codes[0]).all():
+                    revealing.add(candidates[codes[0]])
+    return sorted(revealing)
+
+
+def resolve(
+    release: Release, areas, packages, prior, *, rates=None, select=None, max_rounds=MAX_ROUNDS
+):
+    """Close primary suppressions and recheck each batch until the public rows are safe."""
+    tiers = _initial_tiers(release)
+    aliases = _aliases({c.reform for c in tiers}, rates)
+    withheld = {c for c, tier in tiers.items() if tier == WITHHELD}
+    runs = {(c.level, c.reform, c.year) for c in tiers}
+    level_reforms = {(level, reform) for level, reform, _ in runs}
     known = set()
     for publication in prior:
         for level, area, reform, year, outcome in publication.cells:
-            if (level, reform) not in runs:
+            if (level, reform) not in level_reforms:
                 raise DisclosureError("Prior publication has an unmatched level or reform")
-            if outcome in OUTCOME_FAMILY:
-                known.add(_Cell(level, area, reform, year, OUTCOME_FAMILY[outcome]))
-
-    # Council tax is identical in the two scenarios. Their LVT components
-    # and the difference use the same land with publicly stated rates.
-    scenarios = sorted({name for name, _ in packages})
-    aliases = {}
-    for suffix in ("council_tax", "land_value_tax"):
-        names = [f"{name}.{suffix}" for name in scenarios]
-        if suffix == "land_value_tax":
-            names.append("difference.land_value_tax")
-        for name in names:
-            aliases[name] = names
+            if (level, reform, year) in runs:
+                known.add(Cell(level, area, reform, year, OUTCOME_FAMILY.get(outcome, outcome)))
 
     @cache
     def breakdowns(level):
@@ -113,22 +201,56 @@ def resolve(release: Release, areas, packages, prior, *, max_rounds=MAX_ROUNDS):
             groups.setdefault(code.partition("|")[0], []).append(code)
         return groups
 
-    def linked(cell):
-        names = (
-            aliases.get(cell.reform, [cell.reform])
-            if cell.family == FAMILY_CHANGE
-            else [cell.reform]
-        )
-        # Take down the grouped breakdown together where both margins
-        # cross, or the change is also in a package. A single secondary
-        # can otherwise be reconstructed from its siblings and total.
-        # Seat shares have one grouping and no additive package.
-        codes = [cell.area]
-        if cell.level.startswith(("region_by_", "national_by_")) or (
-            cell.level == "constituency_by_income" and cell.family == FAMILY_CHANGE
-        ):
-            codes = breakdowns(cell.level)[cell.area.partition("|")[0]]
-        return {replace(cell, area=code, reform=name) for name in names for code in codes}
+    def breakdown(cell):
+        if "_by_" not in cell.level:
+            return {cell}
+        codes = breakdowns(cell.level)[cell.area.partition("|")[0]]
+        return {replace(cell, area=code) for code in codes}
+
+    def closure(batch):
+        result = set(batch)
+        stack = list(result)
+        while stack:
+            cell = stack.pop()
+            if cell.family != FAMILY_CHANGE:
+                continue
+            for group in aliases:
+                if cell.reform in group:
+                    for name in group:
+                        other = replace(cell, reform=name)
+                        if other in tiers and other not in result:
+                            result.add(other)
+                            stack.append(other)
+        return result
+
+    def apply(batch):
+        additions = closure(batch) - withheld
+        if additions & known:
+            raise DisclosureError("Cannot withhold a cell in a prior publication")
+        for cell in sorted(additions):
+            release.withhold(
+                level=cell.level,
+                area_code=cell.area,
+                reform=cell.reform,
+                year=cell.year,
+                outcome=AVERAGE_CHANGE if cell.family == FAMILY_CHANGE else cell.family,
+            )
+        withheld.update(additions)
+
+    def choose(candidates):
+        for cell in candidates:
+            # The layer derives no change from the other two shares.
+            options = (
+                (SHARE_GAINING, SHARE_LOSING) if cell.family == SHARE_NO_CHANGE else (cell.family,)
+            )
+            for family in options:
+                candidate = replace(cell, family=family)
+                if candidate in withheld:
+                    continue
+                targets = closure(breakdown(candidate))
+                if not targets & known:
+                    return targets
+        raise DisclosureError("Cannot resolve finding without withholding a prior cell")
 
     @cache
     def children(inner, outer):
@@ -140,7 +262,7 @@ def resolve(release: Release, areas, packages, prior, *, max_rounds=MAX_ROUNDS):
         return whole.groupby("parent").child.apply(sorted).to_dict()
 
     def candidates(finding):
-        parent = _Cell(
+        parent = Cell(
             finding.group_level, finding.group, finding.reform, finding.year, finding.family
         )
         if finding.suggested:
@@ -162,7 +284,11 @@ def resolve(release: Release, areas, packages, prior, *, max_rounds=MAX_ROUNDS):
             for area in children(finding.level, parent.level).get(parent.area, []):
                 yield replace(parent, level=finding.level, area=area)
 
-    withheld = set()
+    initial = withheld.copy()
+    for cell in withheld:
+        if cell.level.startswith("constituency_by_"):
+            initial.update(breakdown(cell))
+    apply(initial)
     for round_number in range(max_rounds + 1):
         pending = set()
         for finding in release.check():
@@ -176,17 +302,21 @@ def resolve(release: Release, areas, packages, prior, *, max_rounds=MAX_ROUNDS):
                 continue
             if finding.code not in (RECOVERABLE_PARENT, RECOVERABLE_REMAINDER):
                 raise DisclosureError(f"Blocking disclosure finding: {finding.code}")
-            if round_number == max_rounds:
-                raise DisclosureError("Disclosure check exceeded the round limit")
-            for cell in candidates(finding):
-                targets = linked(cell)
-                if cell not in withheld and not targets & known:
-                    pending.update(targets - withheld)
-                    break
-            else:
-                raise DisclosureError("Cannot resolve finding without withholding a prior cell")
+            pending.update(choose(candidates(finding)))
         if not pending:
-            return
-        for cell in sorted(pending):
-            cell.withhold(release)
-        withheld.update(pending)
+            frame = select() if select else release.to_public().to_frame()
+            selection = _selection(frame)
+            hidden = {cell for cell, suppressed in selection.items() if suppressed}
+            if hidden & known:
+                raise DisclosureError("A withheld cell is already public")
+            for parent in _revealing_shares(frame, areas, hidden):
+                pending.update(choose([parent]))
+            # Earlier files can contain rows outside this release's projection.
+            cells = selection.keys() | known
+            for target, witness in exposures(areas, cells, hidden, packages, aliases):
+                pending.update(choose(_secondary_candidates(target, witness)))
+            if not pending:
+                return frame
+        if round_number == max_rounds:
+            raise DisclosureError("Disclosure check exceeded the round limit")
+        apply(pending)

@@ -18,14 +18,13 @@ What it does:
 2. Solve the revenue-neutral rate on those arrays (``swap``).
 3. Run the reform (the replaced taxes abolished, the land value tax at that
    rate) and add ``reform_net_income`` and ``land_value_tax``.
-4. Check that the reform removes the replaced taxes and raises the target
-   revenue. Report the largest gap from the household closed form separately.
+4. Require the reform to remove the replaced terms, raise the target
+   revenue and match the household closed form within tolerance.
 
 Definitions of the fields that need one:
 
-* ``council_tax`` is what policyengine-uk's ``abolish_council_tax`` removes:
-  council tax net of council tax reduction (``council_tax_less_benefit``)
-  plus the high value council tax surcharge on eligible English homes from 2028.
+* ``council_tax`` sums all taxes removed by ``abolish_council_tax`` and
+  subtracts all benefits it removes, even when these exceed the bill.
 * ``land_value`` includes direct and company holdings by default.
   ``direct_land_value`` always holds the directly owned part.
 * ``sdlt_annualised`` is residential household SDLT on the dataset's annual
@@ -68,12 +67,15 @@ from .constituency import MODEL_REGION_CODES, REGION_NAMES, normalise_ids
 from .release import VerifiedRelease
 from .sdlt import check_sdlt_reform, residential_corporate_sdlt, sdlt_annualised
 from .swap import (
+    ABOLISH_COUNCIL_TAX,
     COUNCIL_TAX,
     DEFAULT_LAND_VARIABLE,
     STAMP_DUTY_LAND_TAX,
     SwapResult,
     SwapScenario,
+    household_change,
     reform_parameters,
+    replaced_revenue,
     revenue_neutral_swap,
 )
 
@@ -96,16 +98,14 @@ AREA_REGION_CODES = {
     "N99999999": "N92000002",
 }
 
-# Shared household array -> the policyengine-uk household variables it sums.
+# Shared household array -> policyengine-uk variable.
 BASELINE_VARIABLES = {
-    "weight": ("household_weight",),
-    "baseline_net_income": ("household_net_income",),
-    # Everything abolish_council_tax removes from household_tax.
-    "council_tax": ("council_tax_less_benefit", "high_value_council_tax_surcharge"),
-    "direct_land_value": ("household_land_value",),
-    "equivalised_net_income": ("equiv_household_net_income",),
-    "household_wealth": ("total_wealth",),
-    "household_income": ("household_gross_income",),
+    "weight": "household_weight",
+    "baseline_net_income": "household_net_income",
+    "direct_land_value": "household_land_value",
+    "equivalised_net_income": "equiv_household_net_income",
+    "household_wealth": "total_wealth",
+    "household_income": "household_gross_income",
 }
 
 TENURE_CATEGORIES = {
@@ -116,9 +116,7 @@ TENURE_CATEGORIES = {
     "RENT_FROM_HA": "social_rent",
 }
 
-# Closed-form gaps above this are reported, not refused: the tables use the
-# modelled reform income either way.
-REPORTING_THRESHOLD_GBP = 1.0
+CLOSED_FORM_TOLERANCE_GBP = 1.0
 
 
 class EngineRun(Protocol):
@@ -128,8 +126,8 @@ class EngineRun(Protocol):
 
     def corporate_sdlt_revenues(self) -> tuple[float, float]: ...
 
-    def council_tax_abolished(self) -> bool:
-        """Whether the run removed council tax, the surcharge and reduction."""
+    def council_tax_terms(self, *, abolished: bool) -> dict[str, int]:
+        """Verify the expected policy and return the signed terms it removes."""
         ...
 
     def household_column(self, column: str) -> np.ndarray | None:
@@ -163,26 +161,26 @@ class _PolicyEngineUKRun:
         stats = parameters.gov.hmrc.stamp_duty.statistics
         return stats.residential.corporate.revenue, stats.non_residential.corporate.revenue
 
-    def council_tax_abolished(self) -> bool:
-        # Raw council tax liabilities can remain positive. The UK model drops
-        # them and the corresponding benefit from the household totals.
+    def council_tax_terms(self, *, abolished: bool) -> dict[str, int]:
+        # Raw liabilities can stay positive after abolition. Check membership
+        # in the same household totals that the model's formulas use.
+        programs = import_module("policyengine_uk.programs")
         parameters = self._simulation.tax_benefit_system.parameters(str(self._year))
-        if not parameters.gov.contrib.abolish_council_tax:
-            return False
-        try:
-            programs = import_module("policyengine_uk.programs")
-        except ModuleNotFoundError as exc:
-            if exc.name != "policyengine_uk.programs":
-                raise
-            # Before 2.175.0 both formulas branch on the parameter directly.
-            return True
-        taxes = programs.budget_variables_in_effect("tax", parameters)
-        benefits = programs.budget_variables_in_effect("benefit", parameters)
-        return (
-            "council_tax" not in taxes
-            and "high_value_council_tax_surcharge" not in taxes
-            and "council_tax_benefit" not in benefits
-        )
+        signs = {"tax": 1, "benefit": -1}
+        active = {
+            kind: set(programs.budget_variables_in_effect(kind, parameters))
+            for kind in signs
+        }
+        terms = {}
+        for term in programs.budget_programs():
+            if term.dropped_when != ABOLISH_COUNCIL_TAX:
+                continue
+            if (term.variable in active[term.budget]) == abolished:
+                raise ValueError(f"unexpected council tax term status for {term.variable}")
+            terms[term.variable] = signs[term.budget]
+        if not terms or bool(parameters.gov.contrib.abolish_council_tax) != abolished:
+            raise ValueError("the engine's council tax policy does not match the scenario")
+        return terms
 
     def household_column(self, column: str) -> np.ndarray | None:
         if column not in self._household.columns:
@@ -367,12 +365,16 @@ def baseline_arrays(run: EngineRun, clone_id_multiplier: int | None, land_variab
         TENURE_CATEGORIES.get(str(value), "other") for value in run.calculate("tenure_type")
     ]
     arrays = {
-        name: np.sum(
-            [np.asarray(run.calculate(variable), dtype=np.float64) for variable in variables],
-            axis=0,
-        )
-        for name, variables in BASELINE_VARIABLES.items()
+        name: np.asarray(run.calculate(variable), dtype=np.float64)
+        for name, variable in BASELINE_VARIABLES.items()
     }
+    arrays["council_tax"] = np.sum(
+        [
+            sign * np.asarray(run.calculate(variable), dtype=np.float64)
+            for variable, sign in run.council_tax_terms(abolished=False).items()
+        ],
+        axis=0,
+    )
     arrays.update(
         {
             "sdlt_annualised": sdlt_annualised(run),
@@ -392,24 +394,39 @@ def baseline_arrays(run: EngineRun, clone_id_multiplier: int | None, land_variab
 
 
 def closed_form_check(model_change, closed_form_change, weights) -> dict:
-    """How far the modelled change is from the closed form, per household."""
-    gap = np.abs(np.asarray(model_change) - np.asarray(closed_form_change))
-    total_weight = float(np.sum(weights))
-    over = gap > REPORTING_THRESHOLD_GBP
+    """Refuse any household change outside the closed-form tolerance."""
+    model = np.asarray(model_change, dtype=float)
+    expected = np.asarray(closed_form_change, dtype=float)
+    if model.ndim != 1 or model.shape != expected.shape or model.shape != np.shape(weights):
+        raise ValueError("expected one change per household")
+    gap = np.abs(model - expected)
+    if not np.isfinite(gap).all():
+        raise ValueError("expected one finite closed-form gap per household")
+    maximum = float(gap.max(initial=0.0))
+    if maximum > CLOSED_FORM_TOLERANCE_GBP:
+        raise ValueError("household net income change exceeds the closed-form tolerance")
     return {
-        "max_abs_gap_gbp": float(gap.max()) if gap.size else 0.0,
-        "share_households_gap_over_threshold": (
-            float(np.dot(weights, over)) / total_weight if total_weight > 0 else 0.0
-        ),
-        "threshold_gbp": REPORTING_THRESHOLD_GBP,
+        "max_abs_gap_gbp": maximum,
+        "share_households_gap_over_threshold": 0.0,
+        "threshold_gbp": CLOSED_FORM_TOLERANCE_GBP,
     }
+
+
+def check_swap_change(arrays: dict, swap: SwapResult) -> dict:
+    """Recompute the closed form in the order of the arrays being checked."""
+    expected = household_change(
+        replaced_revenue(arrays, swap.scenario), arrays["land_value"], swap.rate
+    )
+    return closed_form_check(
+        arrays["reform_net_income"] - arrays["baseline_net_income"], expected, arrays["weight"]
+    )
 
 
 def weighted_tenths(values, weights) -> np.ndarray:
     """Put a tie in the tenth containing the midpoint of its UK weight.
 
-    An exact boundary belongs to the higher tenth. Sort weights within
-    ties too, so floating-point accumulation never follows record order.
+    A midpoint within 1e-12 of a boundary in relative terms goes up.
+    Sort weights within ties so accumulation never follows record order.
     """
     values = np.asarray(values, dtype=float)
     weights = np.asarray(weights, dtype=float)
@@ -417,14 +434,24 @@ def weighted_tenths(values, weights) -> np.ndarray:
         raise ValueError("rank values and weights must have one entry per household")
     if not np.isfinite(values).all() or not np.isfinite(weights).all() or (weights < 0).any():
         raise ValueError("rank values and weights must be finite with non-negative weights")
+    scale = weights.max(initial=0.0)
+    if not scale:
+        raise ValueError("ranking requires positive finite total weight")
     order = np.lexsort((weights, values))
     _, starts, inverse = np.unique(values[order], return_index=True, return_inverse=True)
-    mass = np.add.reduceat(weights[order], starts)
-    ends = np.cumsum(mass)
-    if not ends.size or not 0 < ends[-1] < np.inf:
-        raise ValueError("ranking requires positive finite total weight")
-    midpoint = ends - mass / 2
-    tenths = np.searchsorted(ends[-1] * np.arange(1, 10) / 10, midpoint, side="right") + 1
+    mass = np.add.reduceat(weights[order] / scale, starts)
+    # Compensated summation keeps drift below the boundary tolerance
+    # even for long runs of small weights following a large one.
+    ends = np.empty_like(mass)
+    total = correction = 0.0
+    for i, weight in enumerate(map(float, mass)):
+        increment = weight - correction
+        end = total + increment
+        correction = (end - total) - increment
+        ends[i] = total = end
+    boundaries = np.arange(1, 10) * (1 - 1e-12)
+    midpoint = 10 * (ends - mass / 2) / total
+    tenths = np.searchsorted(boundaries, midpoint, side="right") + 1
     result = np.empty(len(values), dtype=int)
     result[order] = tenths[inverse]
     return result
@@ -484,8 +511,8 @@ def simulate_scenarios(
         if not np.array_equal(baseline.calculate("household_id"), reformed.calculate("household_id")):
             raise ValueError("baseline and reform runs list households in different orders")
         _check_regions(uk["region"], regions(reformed), "baseline and reform 'region'")
-        if COUNCIL_TAX in scenario.replaces and not reformed.council_tax_abolished():
-            raise ValueError("the reform has not removed council tax and its surcharge")
+        if COUNCIL_TAX in scenario.replaces:
+            reformed.council_tax_terms(abolished=True)
         if STAMP_DUTY_LAND_TAX in scenario.replaces:
             check_sdlt_reform(baseline, reformed)
         arrays["reform_net_income"] = np.asarray(
@@ -493,10 +520,6 @@ def simulate_scenarios(
         )[included]
         arrays["land_value_tax"] = np.asarray(reformed.calculate("LVT"), dtype=float)[included]
         swap = swap.with_modelled_revenue(arrays["weight"], arrays["land_value_tax"])
-        check = closed_form_check(
-            arrays["reform_net_income"] - arrays["baseline_net_income"],
-            swap.net_change,
-            arrays["weight"],
-        )
+        check = check_swap_change(arrays, swap)
         results.append(SimulationResult(arrays, swap, check, land_variable, northern_ireland))
     return results

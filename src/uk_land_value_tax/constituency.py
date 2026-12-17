@@ -1,4 +1,4 @@
-"""Internal constituency, region and UK checks from household arrays.
+"""Internal constituency, region and national checks from household arrays.
 
 Input is one dict of equal-length arrays, one entry per household (Microcosm
 UK clones included):
@@ -39,6 +39,8 @@ TABLES = (CONSTITUENCY, REGION, UK)
 
 UK_CODE = "K02000001"
 UK_NAME = "United Kingdom"
+GB_CODE = "K03000001"
+GB_NAME = "Great Britain"
 
 # ONS codes for the four nations, keyed by the first letter every ONS code
 # in that nation shares.
@@ -221,14 +223,14 @@ def validate_table_arrays(arrays: Mapping[str, Iterable]) -> dict[str, np.ndarra
     return out
 
 
-def _household_frame(arrays: Mapping[str, Iterable]) -> pd.DataFrame:
+def _household_frame(arrays: Mapping[str, Iterable], national_code: str) -> pd.DataFrame:
     checked = validate_table_arrays(arrays)
     net_change = checked["reform_net_income"] - checked["baseline_net_income"]
     return pd.DataFrame(
         {
             CONSTITUENCY: checked["constituency"],
             REGION: checked["region"],
-            UK: np.full(len(net_change), UK_CODE, dtype=object),
+            UK: np.full(len(net_change), national_code, dtype=object),
             "source_household_id": checked["source_household_id"],
             "weight": checked["weight"],
             "one": np.ones(len(net_change)),
@@ -295,6 +297,7 @@ def _table_codes(
     frame: pd.DataFrame,
     constituency_names: Mapping[str, str] | None,
     region_of: Mapping[str, str],
+    national: tuple[str, str],
 ) -> dict[str, list[tuple[str, str]]]:
     present = set(frame[CONSTITUENCY])
     if constituency_names is None:
@@ -308,16 +311,21 @@ def _table_codes(
     return {
         CONSTITUENCY: constituencies,
         REGION: [(code, name) for code, name in REGION_NAMES.items() if code in regions_needed],
-        UK: [(UK_CODE, UK_NAME)],
+        UK: [national],
     }
 
 
 def build_internal_table(
     arrays: Mapping[str, Iterable],
     constituency_names: Mapping[str, str] | None = None,
+    *,
+    exclude_northern_ireland: bool = False,
 ) -> list[dict]:
     """Internal checks include named empty seats and count each source once."""
-    frame = _household_frame(arrays)
+    national = (GB_CODE, GB_NAME) if exclude_northern_ireland else (UK_CODE, UK_NAME)
+    frame = _household_frame(arrays, national[0])
+    if exclude_northern_ireland and (frame[REGION] == "N92000002").any():
+        raise ValueError("Northern Ireland households in a Great Britain table")
     region_of = (
         frame[[CONSTITUENCY, REGION]].drop_duplicates().set_index(CONSTITUENCY)[REGION].to_dict()
     )
@@ -327,11 +335,16 @@ def build_internal_table(
         )
         if malformed:
             raise ValueError(f"{malformed} malformed constituency codes in the names lookup")
+        if exclude_northern_ireland:
+            # The lookup may also list empty seats outside the modelled area.
+            constituency_names = {
+                code: name for code, name in constituency_names.items() if not code.startswith("N05")
+            }
         for code in constituency_names:
             region = region_of_constituency_code(str(code))
             if region is not None:
                 region_of.setdefault(str(code), region)
-    codes = _table_codes(frame, constituency_names, region_of)
+    codes = _table_codes(frame, constituency_names, region_of, national)
     rows: list[dict] = []
     contributing = frame.loc[frame["weight"] > 0]
     for table in TABLES:

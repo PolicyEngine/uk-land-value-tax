@@ -18,7 +18,7 @@ MANIFEST = ReleaseManifest(
     release="synthetic",
     files=(),
     policyengine_version="6.6.0",
-    policyengine_uk_version="2.147.0",
+    policyengine_uk_version="2.175.0",
     land_dataset_commit="0" * 40,
     illustrative=True,
 )
@@ -94,12 +94,21 @@ def test_valid_public_files(published):
     assert meta["northern_ireland"] == "exclude"
     assert meta["disclosure"] == {
         "min_sources": 10,
+        "min_n_eff": 10.0,
         "max_top_share": 0.5,
         "min_rest_share": 0.1,
         "interval": 0.9,
         "noise": False,
     }
     assert not frame.area_code.str.startswith("N").any()
+    national = frame[frame.level.str.startswith("national")]
+    assert set(national.area_name) == {"Great Britain"}
+    assert set(national[national.level == "national"].area_code) == {"K03000001"}
+    for axis in ("income", "wealth"):
+        tenths = national[national.level == f"national_by_{axis}"]
+        assert set(tenths.area_code) == {f"K03000001|{i}" for i in range(1, 11)}
+        groups = national[national.level == f"national_by_{axis}_group"]
+        assert set(groups.area_code) == {f"K03000001|{g}" for g in ("lower", "middle", "upper")}
     assert set(frame.loc[frame.area_code == "E14000001", "area_name"]) == {"Synthetic East"}
     assert "constituency_by_wealth" not in set(frame.level)
     assert "constituency_by_income" in set(frame.level)
@@ -121,7 +130,7 @@ def test_valid_public_files(published):
         for private in (
             "synthetic-source-",
             "household_id",
-            "n_eff",
+            '"n_eff"',
             "exact_value",
             "private_reason",
             "distinct_survey_households",
@@ -135,6 +144,14 @@ def test_valid_public_files(published):
             sum(components.values()),
             result.arrays["reform_net_income"] - result.arrays["baseline_net_income"],
         )
+
+
+def test_publish_rechecks_household_changes_even_if_the_run_was_checked(tmp_path):
+    results = synthetic_results()
+    results[1].arrays["reform_net_income"][0] += 25
+    with pytest.raises(ValueError, match="closed-form tolerance"):
+        write_synthetic(tmp_path, results)
+    assert not list(tmp_path.iterdir())
 
 
 def test_scenario_means_equal_their_signed_components(published):
@@ -152,6 +169,17 @@ def test_scenario_means_equal_their_signed_components(published):
         assert means[f"{reform}.council_tax"] > 0
         assert means[f"{reform}.other"] == 0
     assert means[f"{B}.stamp_duty"] > 0
+
+
+def test_seat_groups_are_withheld_as_a_whole_per_family(published):
+    _, _, frame = published
+    groups = frame.loc[frame.level == "constituency_by_income"]
+    seat = groups.area_code.str.partition("|")[0]
+    hidden = groups.tier == "withheld"
+    for _, family in hidden.groupby([seat, groups.reform, groups.outcome]):
+        assert family.all() or not family.any()
+    for outcome in ("share_gaining", "share_losing"):
+        assert hidden[groups.outcome == outcome].any()
 
 
 def test_two_margins_and_total_do_not_recover_hidden_changes(published):

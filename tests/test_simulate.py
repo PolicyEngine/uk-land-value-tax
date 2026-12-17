@@ -6,6 +6,8 @@ from types import ModuleType, SimpleNamespace
 
 import numpy as np
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 from synthetic_engine import (
     SYNTHETIC_CLONE_ID_MULTIPLIER,
     SyntheticEngine,
@@ -19,6 +21,7 @@ from uk_land_value_tax.release import DataFile, ReleaseManifest, VerifiedRelease
 from uk_land_value_tax.simulate import (
     PolicyEngineUKEngine,
     _PolicyEngineUKRun,
+    closed_form_check,
     simulate,
     source_household_ids,
     weighted_tenths,
@@ -90,9 +93,28 @@ def test_simulate_returns_the_shared_household_arrays_and_reform_fields(tmp_path
     # Council tax is everything abolish_council_tax removes, surcharge included.
     np.testing.assert_array_equal(
         arrays["council_tax"],
-        engine.households["council_tax_less_benefit"].to_numpy()
-        + engine.households["high_value_council_tax_surcharge"].to_numpy(),
+        engine.households["council_tax"].to_numpy()
+        + engine.households["high_value_council_tax_surcharge"].to_numpy()
+        + engine.households["scottish_high_value_council_tax"].to_numpy()
+        - engine.households["council_tax_benefit"].to_numpy(),
     )
+
+
+def test_replaced_revenue_counts_reduction_above_bill(tmp_path):
+    households, persons = synthetic_microcosm_households()
+    households = households.head(2).copy()
+    persons = persons[persons.household_id.isin(households.household_id)]
+    households["household_weight"] = 1.0
+    households["council_tax"] = [1_800.0, 1_000.0]
+    households["council_tax_benefit"] = [2_500.0, 0.0]
+    households["high_value_council_tax_surcharge"] = 0.0
+    result = simulate(
+        synthetic_release(tmp_path), SCENARIOS["A"], year=2026,
+        engine=SyntheticEngine(households, persons),
+    )
+    np.testing.assert_array_equal(result.arrays["council_tax"], [-700.0, 1_000.0])
+    assert result.swap.revenue_replaced == 300.0
+    assert result.arrays["land_value_tax"].sum() == pytest.approx(300.0)
 
 
 def test_simulate_solves_the_rate_and_runs_the_matching_reform(tmp_path):
@@ -123,16 +145,21 @@ def test_simulate_solves_the_rate_and_runs_the_matching_reform(tmp_path):
     assert abs(float(np.dot(weights, change))) < 1e-6  # revenue neutral
 
 
-def test_simulate_reports_a_closed_form_gap(tmp_path):
+def test_simulate_blocks_a_closed_form_gap(tmp_path):
     households, persons = synthetic_microcosm_households()
     reform_households = households.copy()
     reform_households.loc[0, "household_net_income"] += 25.0  # a benefit interaction
     engine = SyntheticEngine(households, persons, reform_households=reform_households)
-    result = simulate(synthetic_release(tmp_path), SCENARIOS["A"], year=2026, engine=engine)
-    assert result.closed_form_check["max_abs_gap_gbp"] == pytest.approx(25.0)
-    assert result.closed_form_check["share_households_gap_over_threshold"] == pytest.approx(
-        10 / households["household_weight"].sum()
-    )
+    with pytest.raises(ValueError, match="closed-form tolerance"):
+        simulate(synthetic_release(tmp_path), SCENARIOS["A"], year=2026, engine=engine)
+
+
+def test_closed_form_includes_the_boundary_and_rejects_nonfinite_gaps():
+    assert closed_form_check([1.0], [0.0], [1.0])["max_abs_gap_gbp"] == 1.0
+    with pytest.raises(ValueError, match="one change per household"):
+        closed_form_check([0.0, 0.0], [0.0], [1.0, 1.0])
+    with pytest.raises(ValueError, match="finite closed-form gap"):
+        closed_form_check([np.nan], [0.0], [1.0])
 
 
 def test_simulated_arrays_feed_the_constituency_tables(tmp_path):
@@ -508,27 +535,46 @@ def test_ignored_reform_parameters_prevent_output(tmp_path, ignored, message):
         simulate(synthetic_release(tmp_path), SCENARIOS["B"], year=2026, engine=IgnoringEngine())
 
 
-def test_uk_adapter_checks_terms_actually_included_in_household_totals(monkeypatch):
+def test_uk_adapter_matches_the_terms_dropped_from_household_totals(monkeypatch):
     # Synthetic parameter state and programme list, without importing a real engine.
     contrib = SimpleNamespace(abolish_council_tax=False)
     parameters = SimpleNamespace(gov=SimpleNamespace(contrib=contrib))
     system = SimpleNamespace(parameters=lambda year: parameters)
     run = _PolicyEngineUKRun(SimpleNamespace(tax_benefit_system=system), 2028, None)
-    package = ModuleType("policyengine_uk")
-    package.__path__ = []
-    monkeypatch.setitem(sys.modules, "policyengine_uk", package)
-    assert not run.council_tax_abolished()
-    contrib.abolish_council_tax = True
-    assert run.council_tax_abolished()  # Before the programme registry.
-    terms = {"tax": ["high_value_council_tax_surcharge"], "benefit": ["council_tax_benefit"]}
+    before = {
+        "tax": ["council_tax", "synthetic_surcharge", "other_tax"],
+        "benefit": ["council_tax_benefit", "synthetic_reduction", "other_benefit"],
+    }
+    after = {"tax": ["other_tax"], "benefit": ["other_benefit"]}
+    expected = {
+        variable: sign
+        for kind, sign in [("tax", 1), ("benefit", -1)]
+        for variable in set(before[kind]) - set(after[kind])
+    }
     programs = ModuleType("policyengine_uk.programs")
-    programs.budget_variables_in_effect = lambda kind, params: terms[kind]
+    programs.budget_programs = lambda: [
+        SimpleNamespace(
+            variable=name, budget=kind,
+            dropped_when="gov.contrib.other" if name.startswith("other")
+            else "gov.contrib.abolish_council_tax",
+        )
+        for kind, names in before.items()
+        for name in names
+    ]
+    programs.budget_variables_in_effect = lambda kind, params: (
+        after if params.gov.contrib.abolish_council_tax else before
+    )[kind]
     monkeypatch.setitem(sys.modules, "policyengine_uk.programs", programs)
-    assert not run.council_tax_abolished()
-    terms["tax"].clear()
-    assert not run.council_tax_abolished()
-    terms["benefit"].clear()
-    assert run.council_tax_abolished()
+    assert run.council_tax_terms(abolished=False) == expected
+    with pytest.raises(ValueError, match="council tax"):
+        run.council_tax_terms(abolished=True)
+    contrib.abolish_council_tax = True
+    assert run.council_tax_terms(abolished=True) == expected
+    for kind, name in [("tax", "synthetic_surcharge"), ("benefit", "synthetic_reduction")]:
+        after[kind].append(name)
+        with pytest.raises(ValueError, match=name):
+            run.council_tax_terms(abolished=True)
+        after[kind].remove(name)
 
 
 def test_northern_ireland_is_excluded_from_both_sides_of_the_swap(tmp_path):
@@ -565,3 +611,26 @@ def test_uk_tenths_use_household_weight_and_keep_ties_together():
             weighted_tenths(values[order], weights[order]), expected[order]
         )
     assert list(weighted_tenths([0, 1], [2, 8])) == [2, 7]
+
+
+@pytest.mark.parametrize("scale", [1, 0.7, 1e-3, 1e6])
+def test_weighted_midpoints_on_tenth_boundaries_go_up(scale):
+    assert list(weighted_tenths(range(1, 6), [scale] * 5)) == [2, 4, 6, 8, 10]
+    # A midpoint just below the boundary, outside the tolerance, stays below.
+    assert weighted_tenths([1, 2], [2 - 1e-8, 8])[0] == 1
+
+
+@settings(deadline=None)
+@given(
+    rows=st.lists(
+        st.tuples(st.integers(-5, 5), st.floats(1e-6, 1e4)), min_size=1, max_size=50
+    ),
+    scale=st.floats(1e-6, 1e6),
+    data=st.data(),
+)
+def test_weighted_tenths_ignore_weight_units_and_row_order(rows, scale, data):
+    values, weights = np.array(rows).T
+    order = np.array(data.draw(st.permutations(range(len(rows)))))
+    expected = weighted_tenths(values, weights)
+    np.testing.assert_array_equal(weighted_tenths(values, weights * scale), expected)
+    np.testing.assert_array_equal(weighted_tenths(values[order], weights[order]), expected[order])

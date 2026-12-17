@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import json
+import shutil
 from datetime import UTC, datetime
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, mkdtemp
 
 import numpy as np
 from policyengine.disclosure import (
@@ -16,10 +17,10 @@ from policyengine.disclosure import (
     validate_public,
 )
 
-from .constituency import REGION_NAMES, UK_CODE, UK_NAME, validate_table_arrays
+from .constituency import GB_CODE, GB_NAME, REGION_NAMES, validate_table_arrays
 from .release import ReleaseManifest, sha256_of
 from .release_checks import read_prior, resolve
-from .simulate import SimulationResult
+from .simulate import SimulationResult, check_swap_change
 from .swap import SCENARIOS, STAMP_DUTY_LAND_TAX
 
 GEOGRAPHIES = ("constituency", "region", "national")
@@ -35,15 +36,15 @@ def _levels(arrays):
     labels = {
         "constituency": arrays["constituency"],
         "region": arrays["region"],
-        "national": np.full(len(arrays["weight"]), UK_CODE),
+        "national": np.full(len(arrays["weight"]), GB_CODE),
     }
     nestings = [("constituency", "region"), ("region", "national")]
     for axis in AXES:
         tenth = arrays[f"{axis}_tenth"]
         group = np.where(tenth <= 3, "lower", np.where(tenth <= 7, "middle", "upper"))
         seat, region, national = (f"{level}_by_{axis}" for level in GEOGRAPHIES)
-        uk_group = f"{national}_group"
-        grouped = [(region, "region"), (uk_group, "national")]
+        national_group = f"{national}_group"
+        grouped = [(region, "region"), (national_group, "national")]
         # The synthetic two-margin check recovered a withheld seat group
         # with both breakdowns present. Keep only income within seats.
         if axis == "income":
@@ -51,13 +52,13 @@ def _levels(arrays):
             nestings.extend([(seat, "constituency"), (seat, region)])
         for level, base in grouped:
             labels[level] = np.array([f"{code}|{g}" for code, g in zip(labels[base], group)])
-        labels[national] = np.array([f"{UK_CODE}|{t}" for t in tenth])
+        labels[national] = np.array([f"{GB_CODE}|{t}" for t in tenth])
         nestings.extend(
             [
                 (region, "region"),
-                (region, uk_group),
-                (national, uk_group),
-                (uk_group, "national"),
+                (region, national_group),
+                (national, national_group),
+                (national_group, "national"),
             ]
         )
     return labels, nestings
@@ -78,6 +79,8 @@ def _estimates(results, year, release):
     a, b = results
     if [r.swap.scenario.id for r in results] != [A, B]:
         raise ValueError("publish requires scenarios A and B in order")
+    if any(r.northern_ireland != "exclude" for r in results):
+        raise ValueError("Publication requires Northern Ireland exclusion")
     common = validate_table_arrays(a.arrays)
     validate_table_arrays(b.arrays)
     for name in (
@@ -96,6 +99,8 @@ def _estimates(results, year, release):
             raise ValueError(f"scenarios must share the same baseline '{name}'")
     if (common["region"] == "N92000002").any():
         raise ValueError("excluded Northern Ireland households reached publication")
+    for result in results:
+        check_swap_change(result.arrays, result.swap)
 
     baseline = common["baseline_net_income"]
     components = {r.swap.scenario.id: _components(r) for r in results}
@@ -182,7 +187,7 @@ def _public_rows(release, names):
             & (frame.outcome == AVERAGE)
         )
     ].copy()
-    lookup = {**(names or {}), **REGION_NAMES, UK_CODE: UK_NAME}
+    lookup = {**(names or {}), **REGION_NAMES, GB_CODE: GB_NAME}
     frame["area_name"] = (
         frame.area_code.str.split("|", regex=False).str[0].map(lambda code: lookup.get(code, code))
     )
@@ -213,6 +218,7 @@ def _metadata(results, manifest, year, settings, built_at):
         "disclosure": settings.model_dump(
             include={
                 "min_sources",
+                "min_n_eff",
                 "max_top_share",
                 "min_rest_share",
                 "noise",
@@ -238,6 +244,48 @@ def _write_audit(release, frame, directory):
         summary.replace(path)
 
 
+def _replace_outputs(directory: Path, staged: dict[str, Path]) -> dict[str, Path]:
+    """Install the staged files in order, rolling back the set on failure."""
+    outputs = {key: directory / path.name for key, path in staged.items()}
+    backup = Path(mkdtemp(prefix=".previous-", dir=directory))
+    keep_backup = False
+    attempted = []
+    try:
+        # Make every backup before touching any destination. Preserve links
+        # themselves so restoring a release never writes through a link.
+        for dest in outputs.values():
+            if dest.exists() or dest.is_symlink():
+                shutil.copy2(dest, backup / dest.name, follow_symlinks=False)
+        for key, path in staged.items():
+            attempted.append(key)
+            path.replace(outputs[key])
+    except BaseException as failure:
+        for key in reversed(attempted):
+            dest = outputs[key]
+            old = backup / dest.name
+            try:
+                if staged[key].exists():
+                    continue  # The failed replace left this destination untouched.
+                if old.exists() or old.is_symlink():
+                    try:
+                        old.replace(dest)
+                    except OSError:
+                        # Retry with a same-filesystem rename on POSIX.
+                        old.rename(dest)
+                else:
+                    dest.unlink(missing_ok=True)
+            except OSError as error:
+                # Still restore the other files. Preserve any remaining
+                # backups if the filesystem refuses both attempts.
+                keep_backup = True
+                failure.add_note(f"Could not restore {dest} ({error}). Check {backup}")
+        raise
+    finally:
+        if not keep_backup:
+            shutil.rmtree(backup)
+    return outputs
+
+
 def publish(
     results: list[SimulationResult],
     manifest: ReleaseManifest,
@@ -261,8 +309,14 @@ def publish(
     prior = read_prior(prior_public)
     release = Release(prior_public=prior, acknowledge=["unchecked_overlap"])
     areas, packages = _estimates(results, year, release)
-    resolve(release, areas, packages, prior)
-    frame = _public_rows(release, constituency_names)
+    frame = resolve(
+        release,
+        areas,
+        packages,
+        prior,
+        rates={r.swap.scenario.id: r.swap.rate for r in results},
+        select=lambda: _public_rows(release, constituency_names),
+    )
     metadata = _metadata(results, manifest, year, release.settings, built_at)
     if audit_dir is not None:
         _write_audit(release, frame, audit_dir)
@@ -275,7 +329,4 @@ def publish(
             raise DisclosureError("Invalid public results: " + "; ".join(problems))
         metadata["results_sha256"] = sha256_of(csv)
         meta.write_text(json.dumps(metadata, indent=2, allow_nan=False) + "\n")
-        return {
-            "results": csv.replace(directory / csv.name),
-            "meta": meta.replace(directory / meta.name),
-        }
+        return _replace_outputs(directory, {"results": csv, "meta": meta})

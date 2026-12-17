@@ -14,8 +14,8 @@ can always be traced back to exact inputs:
     optional.
 ``engine``
     The ``policyengine`` and ``policyengine_uk`` versions the run must use.
-    From 2.147.0, policyengine-uk reports the household's annual liability
-    in ``expected_sdlt`` and counts corporate SDLT separately.
+    From 2.175.0, policyengine-uk exposes the programme registry that
+    identifies the taxes and benefits removed by abolishing council tax.
 ``land_dataset_commit``
     The Microcosm commit that built the land data.
 ``dataset_year``
@@ -48,7 +48,7 @@ from packaging.version import InvalidVersion, Version
 
 DATASET_ROLE = "dataset"
 CONSTITUENCY_NAMES_ROLE = "constituency_names"
-MIN_POLICYENGINE_UK_VERSION = Version("2.147.0")
+MIN_POLICYENGINE_UK_VERSION = Version("2.175.0")
 ENGINE_DISTRIBUTIONS = {
     "policyengine": "policyengine",
     "policyengine_uk": "policyengine-uk",
@@ -273,8 +273,8 @@ def verify(
     else:
         if uk_version < MIN_POLICYENGINE_UK_VERSION:
             problems.append(
-                f"expected_sdlt requires policyengine-uk >= {MIN_POLICYENGINE_UK_VERSION} "
-                f"to exclude corporate SDLT (the manifest pins {uk_version})"
+                "the council tax programme registry requires policyengine-uk "
+                f">= {MIN_POLICYENGINE_UK_VERSION} (the manifest pins {uk_version})"
             )
 
     pins = {

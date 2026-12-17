@@ -268,6 +268,22 @@ def test_a_fixed_population_gives_hand_computed_rows():
     ]
 
 
+def test_gb_table_omits_empty_ni_seats_and_rejects_ni_households():
+    arrays = small_population()
+    names = dict.fromkeys(arrays["constituency"], "Synthetic")
+    names["N05000001"] = "Synthetic NI"
+    rows = by_key(build_internal_table(arrays, names, exclude_northern_ireland=True))
+    assert rows[("uk", "K03000001")]["name"] == "Great Britain"
+    assert ("uk", UK_CODE) not in rows
+    assert ("constituency", "N05000001") not in rows
+    assert ("region", "N92000002") not in rows
+
+    arrays["constituency"][-1] = "N05000001"
+    arrays["region"][-1] = "N92000002"
+    with pytest.raises(ValueError, match="Northern Ireland households"):
+        build_internal_table(arrays, names, exclude_northern_ireland=True)
+
+
 def test_a_malformed_listed_constituency_is_refused():
     with pytest.raises(ValueError, match="malformed constituency codes in the names lookup"):
         build_internal_table(

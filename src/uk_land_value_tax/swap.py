@@ -9,8 +9,8 @@ that raises the same revenue:
 
 The revenue-neutral rate is ``rate = revenue replaced / land base``, both
 weighted sums over households. The default base adds company land
-to land owned directly by households. Council tax is counted
-net of council tax reduction.
+to land owned directly by households. Council tax includes every tax term
+the engine removes, less the full value of any benefits it removes.
 
 The household change follows uk-lvt-paper's closed form
 (``uk_lvt/pipeline_direct.py``): the land value tax is linear in the rate,
@@ -33,6 +33,7 @@ import numpy as np
 from .sdlt import residential_sdlt_parameters
 
 COUNCIL_TAX = "council_tax"
+ABOLISH_COUNCIL_TAX = "gov.contrib.abolish_council_tax"
 STAMP_DUTY_LAND_TAX = "stamp_duty_land_tax"
 
 # Household array that holds each replaced tax (see the shared household
@@ -259,7 +260,7 @@ def reform_parameters(
         )
     parameters: dict[str, object] = {}
     if COUNCIL_TAX in scenario.replaces:
-        parameters["gov.contrib.abolish_council_tax"] = True
+        parameters[ABOLISH_COUNCIL_TAX] = True
     if STAMP_DUTY_LAND_TAX in scenario.replaces:
         parameters.update(residential_sdlt_parameters())
     parameters[LVT_RATE_PARAMETERS[land_variable]] = float(rate)

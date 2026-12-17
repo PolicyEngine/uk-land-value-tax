@@ -107,7 +107,8 @@ def test_cli_writes_the_internal_table(
     rows = {(row["table"], row["code"]): row for row in table["rows"]}
     assert rows[("constituency", "E14000001")]["name"] == "Synthetic North"
     assert rows[("constituency", "S14000001")]["distinct_survey_households"] == 0
-    assert rows[("uk", "K02000001")]["distinct_survey_households"] == 3
+    assert rows[("uk", "K03000001")]["distinct_survey_households"] == 3
+    assert rows[("uk", "K03000001")]["name"] == "Great Britain"
     assert table["company_land_share"] > 0
     assert table["northern_ireland"] == "exclude"
 
@@ -163,7 +164,8 @@ def test_cli_records_the_measured_float32_gap(
     households = mocked_engine.households
     weights = households["household_weight"]
     target = weights @ (
-        households["council_tax_less_benefit"] + households["high_value_council_tax_surcharge"]
+        households["council_tax"] + households["high_value_council_tax_surcharge"]
+        + households["scottish_high_value_council_tax"] - households["council_tax_benefit"]
     )
     (path,) = output.glob("*.table.json")
     scenario = json.loads(path.read_text())["scenario"]
@@ -276,6 +278,18 @@ def test_publish_checks_confirmation_and_pins_before_running(
     assert not out.exists() and not mocked_engine.calls
     with pytest.raises(SystemExit):
         cli.main(["publish", "--manifest", str(manifest), "--data-dir", str(data)])
+
+
+def test_publish_cli_blocks_a_closed_form_gap(
+    tmp_path, mocked_engine, pinned_engine_versions, capsys
+):
+    manifest, data = write_synthetic_release(tmp_path)
+    out = tmp_path / "public"
+    mocked_engine.reform_households = mocked_engine.households.copy()
+    mocked_engine.reform_households.loc[0, "household_net_income"] += 25.0
+    assert cli.main(["publish", *cli_args(manifest, data, out)[1:]]) == 2
+    assert "closed-form tolerance" in capsys.readouterr().err
+    assert not out.exists()
 
 
 def test_publish_cli_runs_both_swaps_and_omits_ni(tmp_path, mocked_engine, pinned_engine_versions):
