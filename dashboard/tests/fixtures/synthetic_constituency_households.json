@@ -1,0 +1,9 @@
+{
+  "illustrative": true,
+  "description": "Synthetic household counts for tests. W07000081 is left out on purpose.",
+  "households": {
+    "E14001063": 10000,
+    "E14001064": 20000,
+    "E14001065": 30000
+  }
+}

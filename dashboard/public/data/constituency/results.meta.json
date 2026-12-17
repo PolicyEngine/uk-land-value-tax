@@ -1,0 +1,51 @@
+{
+  "schema_version": "2",
+  "illustrative": true,
+  "results_sha256": "a7f258ae34adbcff3599dc6d20d9180b33ac19df791b54a62e1f932af29b19de",
+  "built_at": "2026-12-15T00:00:00Z",
+  "microcosm_release": "Synthetic illustrative fixture",
+  "engine": {
+    "policyengine": "Synthetic illustrative fixture",
+    "policyengine_uk": "Synthetic illustrative fixture"
+  },
+  "land_dataset_commit": "Synthetic illustrative fixture",
+  "disclosure": {
+    "min_sources": 10,
+    "max_top_share": 0.5,
+    "min_rest_share": 0.1,
+    "noise": false,
+    "interval": 0.9
+  },
+  "scenarios": [
+    {
+      "reform": "council_tax_swap",
+      "label": "Replace council tax",
+      "lvt_rate": 0.011,
+      "replaces": [
+        "council_tax"
+      ],
+      "year": 2026,
+      "components": [
+        "council_tax_swap.council_tax",
+        "council_tax_swap.land_value_tax",
+        "council_tax_swap.other"
+      ]
+    },
+    {
+      "reform": "council_tax_sdlt_swap",
+      "label": "Replace council tax and residential stamp duty land tax",
+      "lvt_rate": 0.022,
+      "replaces": [
+        "council_tax",
+        "stamp_duty"
+      ],
+      "year": 2026,
+      "components": [
+        "council_tax_sdlt_swap.council_tax",
+        "council_tax_sdlt_swap.stamp_duty",
+        "council_tax_sdlt_swap.land_value_tax",
+        "council_tax_sdlt_swap.other"
+      ]
+    }
+  ]
+}

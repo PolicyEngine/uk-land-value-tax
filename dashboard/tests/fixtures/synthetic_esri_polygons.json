@@ -1,0 +1,26 @@
+{
+  "illustrative": true,
+  "description": "Synthetic Esri JSON polygons for tests: a square with a hole, a two-part constituency and a ring that collapses at a 100 m grid.",
+  "spatialReference": { "wkid": 27700, "latestWkid": 27700 },
+  "features": [
+    {
+      "attributes": { "PCON24CD": "S14000001", "PCON24NM": "Synthetic Two Islands" },
+      "geometry": {
+        "rings": [
+          [[0, 0], [0, 1000], [1000, 1000], [1000, 0], [0, 0]],
+          [[3000, 0], [3000, 1000], [4000, 1000], [4000, 0], [3000, 0]],
+          [[9000, 9000], [9000, 9020], [9020, 9020], [9020, 9000], [9000, 9000]]
+        ]
+      }
+    },
+    {
+      "attributes": { "PCON24CD": "E14000001", "PCON24NM": "Synthetic Square With Hole" },
+      "geometry": {
+        "rings": [
+          [[10000, 10000], [10000, 14000], [14000, 14000], [14000, 10000], [10000, 10000]],
+          [[11000, 11000], [12000, 11000], [12000, 12000], [11000, 12000], [11000, 11000]]
+        ]
+      }
+    }
+  ]
+}

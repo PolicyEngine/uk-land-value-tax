@@ -7,6 +7,7 @@ An interactive dashboard modelling the impact of replacing council tax with a la
 The dashboard estimates UK land values for 2026-27 and simulates what would happen if council tax were abolished and replaced with a flat-rate land value tax. It covers:
 
 - **Council tax to LVT** — a tool-first view of how replacing council tax shifts the tax burden, with scenarios near the budget-neutral rate
+- **Constituencies** — a map and sortable table with illustrative results for Great Britain and all 650 Westminster boundaries in force from July 2024
 - **Land baseline** — enough context to interpret the reform, including upstream ONS target comparisons and average land values across groups
 - **Methodology** — a short explanation of what the static microsimulation does and does not capture
 
@@ -53,6 +54,41 @@ cd dashboard
 npm install
 npm run dev
 ```
+
+Dashboard tests use `bun test`:
+
+```bash
+cd dashboard
+bun run test
+```
+
+### Constituency map
+
+The **Constituencies** tab reads the static scenarios in `dashboard/public/data/constituency/results.csv` and their metadata in `results.meta.json`. Transition designs belong in a separate `transitions.csv`. Links retain the selected scenario, measure and view, for example `?tab=constituencies&scenario=council_tax_swap&measure=share_gaining&view=table`.
+
+The [July 2024 boundaries](dashboard/public/data/geo/README.md) supply constituency names. A [region lookup](dashboard/src/lib/constituency/README.md) links each seat to its region. Results cover 632 constituencies, 11 regions and Great Britain (`K03000001`). Income and wealth tenths use UK-wide ranks. The 18 Northern Ireland seats appear as “Not modelled” because the scenarios exclude domestic rates.
+
+The committed examples are synthetic. The metadata sets `"illustrative": true` to show the banner in both views. The browser checks the SHA-256 digest of the original CSV bytes against `results_sha256` before decoding them. It validates the whole release before displaying figures, including coverage, names, scenario components and share triplets. The map and table use the published intervals and withholding decisions. Income and wealth breakdowns appear only when the corresponding levels are present.
+
+Regenerate the illustrative files with the following command.
+
+```bash
+cd dashboard
+bun scripts/make_illustrative_constituency_fixture.js
+```
+
+To preview land values from Microcosm locally, without publishing anything:
+
+```bash
+cd dashboard
+bun scripts/local_land_preview.js \
+  /path/to/microcosm/packages/microcosm-build/src/microcosm/build/uk/constituency_land_totals.json \
+  --households households.json
+```
+
+Microcosm’s file holds total land value under homes per constituency in England and Wales. Supply positive household counts in `households.json` as `{"households": {"<constituency code>": <households>, ...}}`. A missing count leaves that constituency’s mean blank. If you use a copy of the land file, pass `--microcosm-commit <sha>`.
+
+The script writes `dashboard/.local-preview/local_land_preview.json`, which git ignores. It contains `microcosm_commit` and `rows` with just `code`, `name` and `mean_land_value_gbp`. Open it with the development-only file picker on the Constituencies tab under `bun run dev`. Never commit the preview or copy it into `public/`.
 
 ### Simulation
 

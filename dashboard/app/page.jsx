@@ -3,11 +3,13 @@
 import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import BaselineTab from "../src/components/BaselineTab";
+import ConstituencyTab from "../src/components/constituency/ConstituencyTab";
 import MethodologyTab from "../src/components/MethodologyTab";
 import ReformTab from "../src/components/ReformTab";
 
 const TAB_OPTIONS = [
   { id: "reform", label: "Reform" },
+  { id: "constituencies", label: "Constituencies" },
   { id: "baseline", label: "Land baseline" },
   { id: "methodology", label: "Methodology" },
 ];
@@ -23,15 +25,10 @@ function Dashboard() {
   const searchParams = useSearchParams();
   const router = useRouter();
 
-  const [activeTab, setActiveTab] = useState(() => getInitialTab(searchParams.get("tab")));
+  const activeTab = getInitialTab(searchParams.get("tab"));
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-
-  useEffect(() => {
-    const tabParam = searchParams.get("tab");
-    setActiveTab(getInitialTab(tabParam));
-  }, [searchParams]);
 
   useEffect(() => {
     async function loadData() {
@@ -53,7 +50,7 @@ function Dashboard() {
   }, []);
 
   function handleTabChange(tab) {
-    setActiveTab(tab);
+    if (tab === activeTab) return;
     if (tab === "reform") {
       router.replace("/", { scroll: false });
       return;
@@ -71,29 +68,36 @@ function Dashboard() {
 
       <main className="relative z-[1] mx-auto max-w-[1400px] px-6 py-10 md:px-8 md:py-12">
         <div className="animate-[fadeIn_0.4s_ease-out]">
-          <p className="mb-3 text-[1.05rem] leading-relaxed text-slate-600">
-            PolicyEngine estimates the revenue and distributional effects of
-            replacing council tax with an annual land value tax in the UK.
-            Explore the reform results, land-value baseline, and modelling
-            assumptions in one place. Replacing council tax with a land value
-            tax is already part of the UK policy debate — the{" "}
-            <a
-              href="https://commonslibrary.parliament.uk/research-briefings/sn06558/"
-              target="_blank"
-              rel="noreferrer"
-            >
-              House of Commons Library
-            </a>{" "}
-            notes longstanding support for the idea, and the{" "}
-            <a
-              href="https://www.greenparty.org.uk/app/uploads/2024/06/Green-Party-2024-General-Election-Manifesto-Long-version-with-cover.pdf"
-              target="_blank"
-              rel="noreferrer"
-            >
-              Green Party&apos;s 2024 manifesto
-            </a>{" "}
-            backs a long-term transition.
-          </p>
+          {activeTab === "constituencies" ? (
+            <p className="mb-3 text-[1.05rem] leading-relaxed text-slate-600">
+              Compare how household income changes across Great Britain under two land value tax scenarios.
+              The model excludes domestic rates in Northern Ireland.
+            </p>
+          ) : (
+            <p className="mb-3 text-[1.05rem] leading-relaxed text-slate-600">
+              PolicyEngine estimates the revenue and distributional effects of
+              replacing council tax with an annual land value tax in the UK.
+              Explore the reform results, land-value baseline, and modelling
+              assumptions in one place. Replacing council tax with a land value
+              tax is already part of the UK policy debate — the{" "}
+              <a
+                href="https://commonslibrary.parliament.uk/research-briefings/sn06558/"
+                target="_blank"
+                rel="noreferrer"
+              >
+                House of Commons Library
+              </a>{" "}
+              notes longstanding support for the idea, and the{" "}
+              <a
+                href="https://www.greenparty.org.uk/app/uploads/2024/06/Green-Party-2024-General-Election-Manifesto-Long-version-with-cover.pdf"
+                target="_blank"
+                rel="noreferrer"
+              >
+                Green Party&apos;s 2024 manifesto
+              </a>{" "}
+              backs a long-term transition.
+            </p>
+          )}
         </div>
 
         <div className="mb-8 mt-8 flex w-fit flex-wrap border-b-2 border-slate-200">
@@ -108,22 +112,31 @@ function Dashboard() {
           ))}
         </div>
 
-        {error && (
-          <p className="rounded-2xl border border-red-200 bg-red-50 p-6 text-sm text-red-700">
-            Error: {error}
-          </p>
-        )}
-        {loading && !error && (
-          <p className="rounded-2xl border border-slate-200 bg-white p-6 text-sm text-slate-500">
-            Loading data...
-          </p>
-        )}
-
-        {!loading && !error && data && (
+        {activeTab === "constituencies" ? (
+          <ConstituencyTab
+            searchParams={searchParams}
+            onNavigate={(url) => router.replace(url, { scroll: false })}
+          />
+        ) : (
           <>
-            {activeTab === "reform" && <ReformTab data={data} />}
-            {activeTab === "baseline" && <BaselineTab data={data} />}
-            {activeTab === "methodology" && <MethodologyTab data={data} />}
+            {error && (
+              <p className="rounded-2xl border border-red-200 bg-red-50 p-6 text-sm text-red-700">
+                Error: {error}
+              </p>
+            )}
+            {loading && !error && (
+              <p className="rounded-2xl border border-slate-200 bg-white p-6 text-sm text-slate-500">
+                Loading data...
+              </p>
+            )}
+
+            {!loading && !error && data && (
+              <>
+                {activeTab === "reform" && <ReformTab data={data} />}
+                {activeTab === "baseline" && <BaselineTab data={data} />}
+                {activeTab === "methodology" && <MethodologyTab data={data} />}
+              </>
+            )}
           </>
         )}
 
