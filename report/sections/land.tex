@@ -1,7 +1,7 @@
 \section{Land values}
 \label{sec:land}
 
-We estimate the value of the land under homes in England and Wales by subtracting the cost of rebuilding from the value of the whole property. Microcosm's stock table groups homes by small area (middle layer super output area, or MSOA) and council tax band \citep{stockcells}. The table uses administrative data and published statistics. It contains no survey household records.
+Our central estimate of the value of land under homes in England and Wales is the residual after we subtract depreciated rebuilding cost from the value of the whole property. For private homes we pool sales by middle layer super output area (MSOA) and council tax band in Microcosm's stock table \citep{stockcells}. The table uses administrative data and published statistics. It contains no survey household records.
 
 \subsection{Counting private and social homes}
 
@@ -27,7 +27,7 @@ We apply one multiplier, $\kappa$, to all these costs. Microcosm sets the buildi
 
 A second calculation sets the land share of property value to the historical UK ratio. We divide the value of land under UK dwellings at the end of 2021 by the sum of that land and \seriesid{E46Y} for the same date \citep{onsland,ons2025}.
 
-\todo{OPEN: The national level. Use the apportioned building total for the main estimate and the historical land share as a check, or reverse their roles.}
+\todo{OPEN: The national level. Compare the land values implied by building costs and by the land share with the national accounts estimate of land under dwellings on the same date and basis before choosing a benchmark.}
 
 \subsection{Land by authority and constituency}
 
@@ -64,7 +64,7 @@ We allocate the same English land total in proportion to that value per new home
 
 The two rankings of authorities by land share have a correlation of \resLandMhclgRankCorr. For land per new home, the rank correlation is \resLandNewBuildRankCorr and the median ratio of the sales estimate to the appraisal estimate is \resLandNewBuildRatio.
 
-\todo{OPEN: The central land method. Use the sales estimates as the main case and the appraisal pattern as a comparison for England, or reverse their roles in England and keep the sales method for Wales.}
+We use MHCLG's estimates for comparison and as a sensitivity test. We will repeat the analysis with the appraisal pattern in England to see how the results change. If the national benchmark changes the total value of land, we may reconsider the pooled residual as the central method.
 
 \subsection{Scotland and Northern Ireland}
 

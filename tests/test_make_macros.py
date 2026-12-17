@@ -40,6 +40,8 @@ def synthetic_illustrative_results(**values) -> dict:
         "format": mm.FORMAT_ID,
         "format_version": mm.FORMAT_VERSION,
         "illustrative": True,
+        "northern_ireland": "exclude",
+        "disclosure": json.loads(STUB.read_text())["disclosure"],
         "stamp": {
             "microcosm_release": "synthetic",
             "engine": {"policyengine": "synthetic", "policyengine_uk": "synthetic"},
@@ -226,6 +228,71 @@ def test_stub_generates_only_placeholders():
 
 def test_committed_macros_match_the_recorded_source():
     assert mm.main(["--check"]) == 0
+
+
+def test_disclosure_text_uses_release_settings_including_a_separate_effective_floor():
+    data = synthetic_final_results(resA={"format": "count", "value": 1})
+    data["disclosure"].update(
+        min_sources=23, min_n_eff=14.5, max_top_share=0.425, min_rest_share=0.125, interval=0.95
+    )
+    text = build(data)
+    for definition in (
+        r"\sourceFloor}{23}", r"\effectiveFloor}{14.5 effective households}",
+        r"\topShare}{42.5\%}", r"\restShare}{12.5\%}", r"\intervalCoverage}{95\%}",
+    ):
+        assert definition in text
+    del data["disclosure"]["min_n_eff"]
+    assert r"\effectiveFloor}{the minimum effective sample size" in build(data)
+
+
+@pytest.mark.parametrize(("field", "bad"), [
+    ("min_sources", False), ("min_sources", 2.5), ("min_n_eff", -1),
+    ("max_top_share", 2), ("min_rest_share", 0), ("interval", 1), ("interval", "90%"),
+])
+def test_invalid_disclosure_settings(field, bad):
+    data = synthetic_final_results(resA={"format": "count", "value": 1})
+    data["disclosure"][field] = bad
+    with pytest.raises(mm.ResultsError, match=field):
+        build(data)
+    del data["disclosure"]
+    with pytest.raises(mm.ResultsError, match="disclosure"):
+        build(data)
+
+
+def test_coverage_controls_stamp_national_caption_seats_and_regions():
+    data, _ = mm.load_results(STUB)
+    text = build(data)
+    assert r"\nationalArea}{Great Britain}" in text and "K03000001" in text
+    assert "Both swaps exclude Northern Ireland" in text
+    assert r"\niSeatCount}{18}" in text
+    assert text.count(r"Northern Ireland (\niSeatCount{} seats) & not modelled & not modelled") == 2
+    for suffix in ("", ", lower", ", middle", ", upper"):
+        assert f"Northern Ireland{suffix} & not modelled & not modelled & not modelled" in text
+
+    data["northern_ireland"] = "replace_domestic_rates"
+    text = build(data)
+    assert r"\nationalArea}{the United Kingdom}" in text and "K02000001" in text
+    assert "replace domestic rates there" in text
+    assert "not modelled" not in text
+    assert r"Northern Ireland & \TBD" in text
+    for bad in ("GB", None):
+        data["northern_ireland"] = bad
+        with pytest.raises(mm.ResultsError, match="northern_ireland"):
+            build(data)
+
+
+@pytest.mark.parametrize(("table", "code"), [
+    ("resTabSeatsGain", "N05000001"), ("resTabSeatsLoss", "N05000018"),
+    ("resTabRegion", "N92000002"), ("resTabRegionIncome", "N92000002|middle"),
+])
+def test_cannot_report_an_estimate_outside_coverage(table, code):
+    data, _ = mm.load_results(STUB)
+    row = data["values"][table]["rows"][0]
+    row.update(label="Synthetic area", area_code=code)
+    assert "Synthetic area & not modelled" in build(data)
+    row["values"][0] = {"tier": "reported", "value": 1, "lo": 0, "hi": 1}
+    with pytest.raises(mm.ResultsError, match="Northern Ireland"):
+        build(data)
 
 
 def test_check_fails_when_macros_are_edited(tmp_path):
@@ -536,6 +603,7 @@ def test_main_refuses_a_final_file_missing_a_macro_the_report_uses(tmp_path):
             spec["value"] = 1
         values[name] = spec
     complete = synthetic_final_results(**values)
+    complete["northern_ireland"] = "replace_domestic_rates"
     good = tmp_path / "synthetic_final.json"
     good.write_text(json.dumps(complete), encoding="utf-8")
     assert mm.main([str(good), "--output", str(tmp_path / "ok.tex")]) == 0

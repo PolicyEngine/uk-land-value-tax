@@ -2,6 +2,15 @@
   "format": "uk-lvt-report-results",
   "format_version": 2,
   "illustrative": true,
+  "northern_ireland": "exclude",
+  "disclosure": {
+    "min_sources": 10,
+    "min_n_eff": 10,
+    "max_top_share": 0.5,
+    "min_rest_share": 0.1,
+    "noise": false,
+    "interval": 0.9
+  },
   "description": "Synthetic stub: every value is null, so the report prints TBD. It holds no results. The results pipeline replaces it with a stamped results file.",
   "stamp": {
     "microcosm_release": "synthetic stub",
@@ -23,6 +32,16 @@
       "description": "Land value the revenue-neutral rate is solved on",
       "value": null
     },
+    "resCtGovernmentLandExcluded": {
+      "format": "gbp_bn",
+      "description": "Value of government land excluded from the council tax swap",
+      "value": null
+    },
+    "resCtNPISHLandExcluded": {
+      "format": "gbp_bn",
+      "description": "Value of NPISH land excluded from the council tax swap",
+      "value": null
+    },
     "resCtRate": {
       "format": "percent",
       "description": "Revenue-neutral land value tax rate replacing council tax, per cent of land value a year",
@@ -39,6 +58,16 @@
       "description": "Revenue-neutral rate replacing council tax and stamp duty land tax",
       "value": null,
       "decimals": 2
+    },
+    "resCtSdltGovernmentLandExcluded": {
+      "format": "gbp_bn",
+      "description": "Value of government land excluded from the council tax and residential SDLT swap",
+      "value": null
+    },
+    "resCtSdltNPISHLandExcluded": {
+      "format": "gbp_bn",
+      "description": "Value of NPISH land excluded from the council tax and residential SDLT swap",
+      "value": null
     },
     "resSeatsPublished": {
       "format": "count",
@@ -185,11 +214,6 @@
     "resSeatsWithheld": {
       "format": "count",
       "description": "Constituencies with a withheld mean change",
-      "value": null
-    },
-    "resSeatsNotModelled": {
-      "format": "count",
-      "description": "Constituencies outside the scope of the swap",
       "value": null
     },
     "resDeferralCount": {
@@ -1441,7 +1465,7 @@
     },
     "resTabUK": {
       "kind": "table",
-      "description": "UK results for the two swaps",
+      "description": "National results for the two swaps",
       "columns": [
         {
           "id": "average_change",

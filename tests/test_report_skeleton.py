@@ -97,8 +97,17 @@ def test_open_choices_are_marked():
     text = source_text()
     # The scope's open choices each carry an OPEN note with both options.
     assert len(TODO_OPEN_RE.findall(text)) >= 5
-    for topic in ("national level", "central land method", "SDLT that companies pay", "Northern Ireland", "company land"):
+    for topic in ("national level", "SDLT that companies pay", "Northern Ireland", "company land"):
         assert re.search(r"\\todo\{OPEN: [^}]*" + re.escape(topic), text, re.IGNORECASE), topic
+
+
+def test_each_swap_reports_both_land_exclusions():
+    values = json.loads(STUB.read_text())["values"]
+    for swap in ("Ct", "CtSdlt"):
+        for owner in ("Government", "NPISH"):
+            spec = values[f"res{swap}{owner}LandExcluded"]
+            assert spec["format"] == "gbp_bn"
+            assert spec["value"] is None
 
 
 def test_sections_carry_no_licence_or_attribution_wording():

@@ -193,6 +193,54 @@ TABLES = {
     "resTabSeatsLoss": ("Constituency", ("average_change", "share_losing")),
 }
 
+NATIONAL = {
+    "exclude": ("Great Britain", "K03000001"),
+    "replace_domestic_rates": ("the United Kingdom", "K02000001"),
+}
+# The placeholder build masks generated numbers, including the provenance stamp.
+METADATA_NUMBERS = {
+    "resultsStamp", "niSeatCount", "sourceFloor", "effectiveFloor",
+    "topShare", "restShare", "intervalCoverage",
+}
+
+
+def _disclosure_lines(settings: dict) -> list[str]:
+    """Use the release's settings. The effective floor is a separate, optional field."""
+    if not isinstance(settings, dict):
+        raise ResultsError("disclosure must be an object")
+    floor = settings.get("min_sources")
+    if type(floor) is not int or floor < 1:
+        raise ResultsError("disclosure.min_sources must be a positive integer")
+    effective = "the minimum effective sample size set by the disclosure layer"
+    if "min_n_eff" in settings:
+        minimum = settings["min_n_eff"]
+        if type(minimum) not in (int, float) or not math.isfinite(minimum) or minimum <= 0:
+            raise ResultsError("disclosure.min_n_eff must be positive")
+        effective = f"{Decimal(str(minimum)).normalize():f} effective households"
+
+    def percentage(key: str) -> str:
+        value = settings.get(key)
+        if type(value) not in (int, float) or not 0 < value <= 1 or (key == "interval" and value == 1):
+            raise ResultsError(f"disclosure.{key} must be a valid fraction")
+        return rf"{(Decimal(str(value)) * 100).normalize():f}\%"
+
+    return [
+        rf"\newcommand{{\sourceFloor}}{{{floor}}}",
+        rf"\newcommand{{\effectiveFloor}}{{{effective}}}",
+        rf"\newcommand{{\topShare}}{{{percentage('max_top_share')}}}",
+        rf"\newcommand{{\restShare}}{{{percentage('min_rest_share')}}}",
+        rf"\newcommand{{\intervalCoverage}}{{{percentage('interval')}}}",
+    ]
+
+
+def _outside_coverage(name: str, row: dict, exclude_ni: bool) -> bool:
+    if not exclude_ni:
+        return False
+    code = str(row.get("area_code", "")).split("|")[0]
+    if name.startswith("resTabRegion"):
+        return code == "N92000002" or str(row.get("label")).split(",")[0] == "Northern Ireland"
+    return name.startswith("resTabSeats") and bool(re.fullmatch(r"N05\d{6}", code))
+
 
 def _table_cell(cell, unit: str, where: str) -> str:
     """Show released estimates at their supplied precision, without a second rounding."""
@@ -234,7 +282,7 @@ def _table_cell(cell, unit: str, where: str) -> str:
     return rf"\shortstack[r]{{{value}{marker}\\{{\scriptsize [{lo}, {hi}]}}}}"
 
 
-def _table_lines(name: str, spec: dict) -> list[str]:
+def _table_lines(name: str, spec: dict, exclude_ni: bool) -> list[str]:
     if name not in TABLES:
         raise ResultsError(f"{name}: unknown table")
     label_heading, ids = TABLES[name]
@@ -264,14 +312,21 @@ def _table_lines(name: str, spec: dict) -> list[str]:
             raise ResultsError(f"{name}: row {i} needs a non-empty label")
         if not isinstance(values, list) or len(values) != len(ids):
             raise ResultsError(f"{name}: row {i} needs {len(ids)} values")
+        if _outside_coverage(name, row, exclude_ni):
+            if any(cell not in (None, {"tier": "not_modelled"}) for cell in values):
+                raise ResultsError(f"{name}: Northern Ireland is not modelled")
+            values = [{"tier": "not_modelled"}] * len(ids)
         cells = [r"\TBD" if label is None else latex_escape(label)]
         for key, cell in zip(ids, values):
             cells.append(_table_cell(cell, COLUMNS[key][0], f"{name} row {i} {key}"))
         lines.append(" & ".join(cells) + r" \\")
+    if exclude_ni and name.startswith("resTabSeats"):
+        # These seats have no rows in the release and no place in either ranking.
+        lines += [r"\midrule", r"Northern Ireland (\niSeatCount{} seats) & not modelled & not modelled \\"]
     return lines + [r"\end{longtable}", "}"]
 
 
-def _missing_values(values: dict) -> list[str]:
+def _missing_values(values: dict, exclude_ni: bool) -> list[str]:
     """List placeholders after rendering has validated the shape of each table."""
     missing = []
     for name, spec in values.items():
@@ -279,6 +334,8 @@ def _missing_values(values: dict) -> list[str]:
             for i, row in enumerate(spec["rows"]):
                 if row.get("label") is None:
                     missing.append(f"{name} row {i} label")
+                if _outside_coverage(name, row, exclude_ni):
+                    continue
                 for j, value in enumerate(row["values"]):
                     if value is None:
                         missing.append(f"{name} row {i} column {j}")
@@ -336,6 +393,9 @@ def build_macros(data: dict, raw: bytes, source_label: str, required_names: set[
         problems.append("illustrative must be true or false")
         illustrative = True
     problems += _check_stamp(data.get("stamp"), illustrative)
+    ni = data.get("northern_ireland")
+    if not isinstance(ni, str) or ni not in NATIONAL:
+        problems.append("northern_ireland must be exclude or replace_domestic_rates")
     values = data.get("values")
     if not isinstance(values, dict) or not values:
         problems.append("values must be a non-empty object")
@@ -362,22 +422,34 @@ def build_macros(data: dict, raw: bytes, source_label: str, required_names: set[
         raise ResultsError("; ".join(problems))
 
     digest = hashlib.sha256(raw).hexdigest()
+    national, code = NATIONAL[ni]
+    exclude_ni = ni == "exclude"
+    coverage = (
+        r"Both swaps exclude Northern Ireland from the land base and the revenue replaced. "
+        r"Its \niSeatCount{} constituencies appear as \emph{not modelled}."
+        if exclude_ni else
+        "Both swaps include Northern Ireland and replace domestic rates there."
+    )
     lines = [
         f"% Generated by report/make_macros.py from {source_label}. Do not edit by hand.",
         f"% Source sha256: {digest}",
         f"% Illustrative: {'true' if illustrative else 'false'}",
         "\\newif\\ifresultsillustrative",
         "\\resultsillustrativetrue" if illustrative else "\\resultsillustrativefalse",
-        f"\\newcommand{{\\resultsStamp}}{{{_stamp_text(data, digest)}}}",
+        rf"\newcommand{{\nationalArea}}{{{national}}}",
+        r"\newcommand{\niSeatCount}{18}",
+        rf"\newcommand{{\coverageStatement}}{{{coverage}}}",
+        rf"\newcommand{{\resultsStamp}}{{National area: \nationalArea{{}} ({code}). {_stamp_text(data, digest)}}}",
+        *_disclosure_lines(data.get("disclosure")),
     ]
     for name in sorted(values):
         spec = values[name]
         if spec.get("kind", "scalar") == "table":
-            lines += _table_lines(name, spec)
+            lines += _table_lines(name, spec, exclude_ni)
         else:
             lines.append(_scalar_line(name, spec))
     if not illustrative:
-        missing = _missing_values(values)
+        missing = _missing_values(values, exclude_ni)
         if missing:
             raise ResultsError("a non-illustrative file needs every value; missing: " + ", ".join(missing))
     return "\n".join(lines) + "\n"

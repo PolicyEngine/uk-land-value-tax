@@ -7,6 +7,8 @@ We compare two swaps. For each, we divide the annual revenue to replace by the v
 
 The first swap replaces council tax on main residences after Council Tax Reduction. Replacing \resCtRevenue of revenue on a land base of \resLandBase requires a rate of \resCtRate.
 
+The first swap excludes \resCtGovernmentLandExcluded of government land and \resCtNPISHLandExcluded of NPISH land.
+
 A household saves its net council tax and pays land value tax on the land it owns. Landlords pay the tax on the land under the homes they let. We hold rents fixed.
 
 \subsection{Replacing council tax and residential stamp duty land tax}
@@ -14,6 +16,8 @@ A household saves its net council tax and pays land value tax on the land it own
 The second swap also removes residential stamp duty land tax (SDLT). \href{https://www.gov.uk/stamp-duty-land-tax}{SDLT applies in England and Northern Ireland}. We keep non-residential SDLT, Scotland's land and buildings transaction tax and Wales's land transaction tax in place \citep{swaps}.
 
 Both households and \href{https://www.gov.uk/guidance/stamp-duty-land-tax-corporate-bodies}{companies} buy homes and pay residential SDLT. Households account for \resSdltHouseholdRevenue and companies for \resSdltCompanyRevenue. We include both amounts in the total SDLT revenue to replace, \resSdltRevenue. The combined swap requires a rate of \resCtSdltRate.
+
+The combined swap excludes \resCtSdltGovernmentLandExcluded of government land and \resCtSdltNPISHLandExcluded of NPISH land.
 
 For households, we plan to show the annualised gain to future buyers. We multiply the SDLT on each owner's home by that owner's yearly chance of buying. Until those probabilities are available, the model assigns the gain to the buyers the dataset draws for that year.
 
@@ -23,6 +27,6 @@ For households, we plan to show the annualised gain to future buyers. We multipl
 
 Northern Ireland uses domestic rates in place of council tax.
 
-\todo{OPEN: We could replace domestic rates in Northern Ireland as well, or leave Northern Ireland outside both swaps and label its 18 constituencies \emph{not modelled}.}
+\todo{OPEN: Decide whether to replace domestic rates in Northern Ireland or exclude it from both swaps. The introduction describes the coverage of this run.}
 
 We use \emph{withheld} only when disclosure checks prevent us from publishing a modelled figure.
