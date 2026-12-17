@@ -58,7 +58,7 @@ jobs:
       - name: Cache tectonic packages
         uses: actions/cache@v4
         with:
-          path: ~/.cache/Tectonic
+          path: ~/.cache/tectonic
           key: tectonic-${{ runner.os }}-v1
 
       - name: Test the rendered guard with Tectonic
