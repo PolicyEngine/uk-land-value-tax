@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 import pytest
 from synthetic_engine import (
     SYNTHETIC_CLONE_ID_MULTIPLIER,
@@ -297,17 +298,40 @@ def test_publish_cli_runs_both_swaps_and_omits_ni(tmp_path, mocked_engine, pinne
     assert json.loads((out / "results.meta.json").read_text())["illustrative"]
 
 
-def test_publish_cli_includes_transition_directory(tmp_path, mocked_engine, pinned_engine_versions):
+def test_publish_cli_includes_transition_directory(
+    tmp_path, mocked_engine, pinned_engine_versions, monkeypatch
+):
     disclosure = pytest.importorskip("policyengine.disclosure")
+    from test_transition_publish import synthetic_designs
+
     manifest, data = write_synthetic_release(tmp_path)
     out = tmp_path / "public"
     args = ["publish", *cli_args(manifest, data, out)[1:], "--transition-params"]
     assert cli.main([*args, str(tmp_path / "missing")]) == 2
     assert not mocked_engine.calls and not out.exists()
+    # Use the same well-supported household arrays as the joint release
+    # test. The small engine fixture has only three distinct sources.
+    monkeypatch.setattr(
+        "uk_land_value_tax.simulate.simulate_scenarios", lambda *args, **kwargs: synthetic_designs()
+    )
     assert cli.main([*args, str(ROOT / "params" / "transition")]) == 0
     assert disclosure.validate_public(out / "results.csv") == []
-    csv = (out / "results.csv").read_text()
+    assert disclosure.validate_public(out / "transitions.csv") == []
+    meta = json.loads((out / "results.meta.json").read_text())
+    assert meta["transitions_sha256"] == release.sha256_of(out / "transitions.csv")
+    static = pd.read_csv(out / "results.csv")
+    csv = pd.read_csv(out / "transitions.csv")
+    assert set(static.reform) == {
+        name for s in meta["scenarios"] for name in (s["reform"], *s["components"])
+    }
+    assert len(meta["transitions"]) == 6
+    for design in meta["transitions"]:
+        params = ROOT / "params" / "transition" / f"{design['design']}.json"
+        assert design["params_sha256"] == release.sha256_of(params)
+        assert all(name.startswith(design["scenario"] + ".") for name in design["reforms"])
+    assert {name for d in meta["transitions"] for name in d["reforms"]} == set(csv.reform)
+    assert not csv.reform.str.contains("phase_in.year_0", regex=False).any()
     for scenario in ("council_tax_swap", "council_tax_sdlt_swap"):
-        assert f"{scenario}.deferral.amount_deferred" in csv
-        assert f"{scenario}.phase_in.year_5" in csv
-        assert f"{scenario}.rate_factor_1p25" in csv
+        assert f"{scenario}.deferral.amount_deferred" in set(csv.reform)
+        assert f"{scenario}.phase_in.year_5" in set(csv.reform)
+        assert f"{scenario}.rate_factor_1p25" in set(csv.reform)

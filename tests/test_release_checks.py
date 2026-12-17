@@ -6,6 +6,7 @@ import pytest
 d = pytest.importorskip("policyengine.disclosure")
 
 from uk_land_value_tax.release_checks import resolve
+from uk_land_value_tax.swap import SCENARIOS
 
 
 def small_release(prior=()):
@@ -98,3 +99,77 @@ def test_unreviewed_overlap_blocks_even_if_acknowledged_by_code():
         )
     with pytest.raises(d.DisclosureError, match="Unreviewed overlap"):
         resolve(release, {}, [], [])
+
+
+@pytest.mark.parametrize(
+    "design, council_factor, land_factor",
+    [(None, 0, 0), ("rate_factor_0p75", 1, 0.75), ("phase_in.year_1", 0.5, 0.5)],
+)
+def test_region_council_tax_cannot_be_recovered_from_a_scaled_change(
+    design, council_factor, land_factor
+):
+    # Five sources contribute council tax in the first region. The static
+    # total is already withheld, so its additive package raises no finding.
+    scenario = SCENARIOS["A"].id
+    council = f"{scenario}.council_tax"
+    land = f"{scenario}.land_value_tax"
+    other = f"{scenario}.other"
+    labels = np.repeat(["thin", "full"], 30)
+    areas = d.AreaWeights.from_labels(labels, np.ones(60))
+    settings = d.DisclosureSettings(n_replicates=200)
+    release = d.Release(settings)
+    changes = {
+        council: np.where((np.arange(60) < 5) | (labels == "full"), 60, 0),
+        land: np.full(60, -100),
+        other: np.zeros(60),
+    }
+    packages = [(scenario, list(changes))]
+    release.add_package(*packages[0])
+    changes[scenario] = sum(changes.values())
+    aliases = {}
+    if design:
+        net = f"{scenario}.{design}"
+        changes[net] = council_factor * changes[council] + land_factor * changes[land]
+        aliases[scenario] = [net]
+    for name, change in changes.items():
+        release.add(
+            d.estimate_change(
+                level="region",
+                year=2026,
+                reform=name,
+                areas=areas,
+                baseline=np.full(60, 1000),
+                reformed=1000 + change,
+                settings=settings,
+                source_ids=np.arange(60),
+            )
+        )
+    release.withhold(
+        level="region", area_code="thin", reform=scenario, year=2026, outcome="average_change"
+    )
+    assert not release.check()
+    before = release.to_public().to_frame()
+    if design:
+        raw = before[(before.area_code == "thin") & (before.outcome == "average_change")]
+        means = raw.set_index("reform").value
+        assert np.isnan(means[council])
+        assert (means[net] - land_factor * means[land]) / council_factor == 10
+
+    runs = {("region", name) for name in changes}
+    resolve(release, {"region": areas}, packages, [], runs=runs, aliases=aliases)
+    after = release.to_public().to_frame()
+    if design:
+        changes_here = (after.area_code == "thin") & ~after.outcome.str.startswith("share_")
+        assert (after.loc[changes_here, "tier"] == "withheld").all()
+        assert after[~changes_here].equals(before[~changes_here])
+
+        # A manual hold on the design itself must work in the other
+        # direction, even with full support and no package finding.
+        release.withhold(
+            level="region", area_code="full", reform=net, year=2026, outcome="average_change"
+        )
+        resolve(release, {"region": areas}, packages, [], runs=runs, aliases=aliases)
+        final = release.to_public().to_frame()
+        assert (final.loc[~final.outcome.str.startswith("share_"), "tier"] == "withheld").all()
+    else:
+        assert after.equals(before)

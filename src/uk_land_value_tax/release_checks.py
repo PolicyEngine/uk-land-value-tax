@@ -85,6 +85,35 @@ class _Cell:
         )
 
 
+def _change_links(runs, aliases):
+    """Join overlapping change groups separately at each published level."""
+    linked = {}
+    transitions = set()
+
+    def connect(level, names):
+        members = {(level, name) for name in names} & runs
+        # Both swaps share council tax and proportional land charges.
+        # Linking a design to either part must retain those earlier links.
+        group = members.union(*(linked.get(key, ()) for key in members))
+        linked.update(dict.fromkeys(group, group))
+        return group
+
+    for level in {level for level, _ in runs}:
+        connect(level, [f"{s.id}.council_tax" for s in SCENARIOS.values()])
+        connect(
+            level,
+            [*(f"{s.id}.land_value_tax" for s in SCENARIOS.values()), "difference.land_value_tax"],
+        )
+        # The package checks cover sums. Rate factors and phase-in shares
+        # also let readers solve for a hidden part using scaled changes.
+        for scenario, designs in aliases.items():
+            if any((level, name) in runs for name in designs):
+                parts = ("council_tax", "stamp_duty", "land_value_tax", "other")
+                names = [scenario, *(f"{scenario}.{part}" for part in parts), *designs]
+                transitions.update(connect(level, names))
+    return linked, transitions
+
+
 def resolve(
     release: Release, areas, packages, prior, *, runs=None, aliases=None, max_rounds=MAX_ROUNDS
 ):
@@ -100,18 +129,7 @@ def resolve(
             if outcome in OUTCOME_FAMILY:
                 known.add(_Cell(level, area, reform, year, OUTCOME_FAMILY[outcome]))
 
-    # Council tax is identical in the two scenarios. Their LVT components
-    # and the difference use the same land with publicly stated rates.
-    groups = {
-        "council_tax": [f"{s.id}.council_tax" for s in SCENARIOS.values()],
-        "land_value_tax": [
-            *(f"{s.id}.land_value_tax" for s in SCENARIOS.values()),
-            "difference.land_value_tax",
-        ],
-    }
-    for key, others in (aliases or {}).items():
-        groups.setdefault(key, [key]).extend(others)
-    linked_changes = {name: group for group in groups.values() for name in group}
+    linked_changes, transition_runs = _change_links(runs, aliases or {})
 
     @cache
     def breakdowns(level):
@@ -121,11 +139,8 @@ def resolve(
         return groups
 
     def linked(cell):
-        names = (
-            linked_changes.get(cell.reform, [cell.reform])
-            if cell.family == FAMILY_CHANGE
-            else [cell.reform]
-        )
+        key = (cell.level, cell.reform)
+        names = linked_changes.get(key, [key]) if cell.family == FAMILY_CHANGE else [key]
         # Take down the grouped breakdown together where both margins
         # cross, or the change is also in a package. A single secondary
         # can otherwise be reconstructed from its siblings and total.
@@ -135,11 +150,9 @@ def resolve(
             cell.level == "constituency_by_income" and cell.family == FAMILY_CHANGE
         ):
             codes = breakdowns(cell.level)[cell.area.partition("|")[0]]
-        # An alias such as a national receipt need not exist at this level.
         return {
             replace(cell, area=code, reform=name)
-            for name in names
-            if name == cell.reform or (cell.level, name) in runs
+            for _, name in names
             for code in codes
         }
 
@@ -198,6 +211,26 @@ def resolve(
                     break
             else:
                 raise DisclosureError("Cannot resolve finding without withholding a prior cell")
+        if not pending and transition_runs:
+            # A primary or manual suppression can leave a scaled identity
+            # exposed without raising any additive finding. Check the layer's
+            # effective tiers, then recheck the release after any new holds.
+            hidden = {
+                _Cell(row.level, row.area_code, row.reform, row.year, FAMILY_CHANGE)
+                for row in release.to_public().rows
+                if row.outcome == AVERAGE_CHANGE
+                and row.tier == WITHHELD
+                and (row.level, row.reform) in transition_runs
+            }
+            pending = {
+                replace(cell, reform=name)
+                for cell in hidden - withheld
+                for _, name in linked_changes[cell.level, cell.reform]
+            } - hidden
+            if pending & known:
+                raise DisclosureError("Cannot link changes without withholding a prior cell")
+            if pending and round_number == max_rounds:
+                raise DisclosureError("Disclosure check exceeded the round limit")
         if not pending:
             return
         for cell in sorted(pending):

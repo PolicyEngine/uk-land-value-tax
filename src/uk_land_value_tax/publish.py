@@ -23,7 +23,7 @@ from .release_checks import read_prior, resolve
 from .simulate import SimulationResult
 from .swap import SCENARIOS, STAMP_DUTY_LAND_TAX
 from .transition import DesignParams
-from .transition_publish import transition_reforms
+from .transition_publish import FileDesign, TransitionReforms, transition_reforms
 
 GEOGRAPHIES = ("constituency", "region", "national")
 AXES = ("income", "wealth")
@@ -77,7 +77,25 @@ def _components(result: SimulationResult) -> dict[str, np.ndarray]:
     return {f"{result.swap.scenario.id}.{key}": value for key, value in parts.items()}
 
 
-def _estimates(results, year, release, transition_params):
+def _add_static(release, estimate, *, has_designs):
+    release.add(estimate)
+    # Without designs, grouped parts are unavailable by construction.
+    # For a joint release, check parts throughout the hierarchy. Marking
+    # local parts withheld here can hide the matching national groups by
+    # containment. The public projection still drops all grouped parts.
+    if has_designs or estimate.level in GEOGRAPHIES or estimate.reform in (A, B):
+        return
+    for code in estimate.areas.area_codes:
+        release.withhold(
+            level=estimate.level,
+            area_code=code,
+            reform=estimate.reform,
+            year=estimate.year,
+            outcome=AVERAGE,
+        )
+
+
+def _estimates(results, year, release, transition_params, *, reference=None):
     a, b = results
     if [r.swap.scenario.id for r in results] != [A, B]:
         raise ValueError("publish requires scenarios A and B in order")
@@ -118,7 +136,6 @@ def _estimates(results, year, release, transition_params):
     packages.append((B, difference))
 
     transitions = transition_reforms(results, transition_params)
-    packages.extend(transitions.packages)
 
     # The bootstrap assigns draws in first-seen source order. Sort sources
     # and all varying clone attributes before passing arrays to the layer.
@@ -145,34 +162,32 @@ def _estimates(results, year, release, transition_params):
         extra = {key: baseline + change for key, change in transitions.at_level(level).items()}
         for reform, income in (reforms | extra).items():
             runs.add((level, reform))
-            release.add(
-                estimate_change(
-                    level=level,
-                    year=year,
-                    areas=geography,
-                    reform=reform,
-                    source_ids=ids,
-                    baseline=baseline[order],
-                    reformed=income[order],
-                    settings=release.settings,
-                )
+            estimate = estimate_change(
+                level=level,
+                year=year,
+                areas=geography,
+                reform=reform,
+                source_ids=ids,
+                baseline=baseline[order],
+                reformed=income[order],
+                settings=release.settings,
             )
-            # Only the static packages omit components from groups. Mark
-            # them unavailable up front so they cannot suppress visible rows.
-            if level not in GEOGRAPHIES and reform in reforms and reform not in (A, B):
-                for code in geography.area_codes:
-                    release.withhold(
-                        level=level,
-                        area_code=code,
-                        reform=reform,
-                        year=year,
-                        outcome=AVERAGE,
-                    )
-    for child, parent in nestings:
-        release.add_nesting(child, parent)
-    for package, parts in packages:
+            if reform in extra:
+                release.add(estimate)
+            else:
+                _add_static(release, estimate, has_designs=bool(transitions.net))
+                if reference is not None:
+                    _add_static(reference, estimate, has_designs=False)
+    for target in (release, reference):
+        if target is None:
+            continue
+        for child, parent in nestings:
+            target.add_nesting(child, parent)
+        for package, parts in packages:
+            target.add_package(package, parts)
+    for package, parts in transitions.packages:
         release.add_package(package, parts)
-    return areas, packages, runs, transitions
+    return areas, packages + transitions.packages, runs, transitions
 
 
 def _public_rows(release, names, transitions):
@@ -260,9 +275,9 @@ def publish(
     prior_public: Path | None = None,
     audit_dir: Path | None = None,
     confirm_public: bool = False,
-    transition_params: Sequence[DesignParams] | None = None,
+    transition_params: Sequence[DesignParams | FileDesign] | None = None,
 ) -> dict[str, Path]:
-    """Check one joint release and validate the staged CSV before replacing any files."""
+    """Check one joint release and validate all staged CSVs before replacing any files."""
     if not manifest.illustrative and not confirm_public:
         raise ValueError("Real results require --confirm-public")
     directory = Path(output_dir).expanduser().resolve()
@@ -272,22 +287,41 @@ def publish(
             raise ValueError("Keep the private audit and public output directories separate")
     prior = read_prior(prior_public)
     release = Release(prior_public=prior, acknowledge=["unchecked_overlap"])
-    areas, packages, runs, transitions = _estimates(results, year, release, transition_params or ())
+    # Share the static estimates, including bootstrap draws, with a reference
+    # check. Only the joint release supplies rows for publication.
+    reference = (
+        Release(prior_public=prior, acknowledge=["unchecked_overlap"]) if transition_params else None
+    )
+    areas, packages, runs, transitions = _estimates(
+        results, year, release, transition_params or (), reference=reference
+    )
     resolve(release, areas, packages, prior, runs=runs, aliases=transitions.aliases)
     frame = _public_rows(release, constituency_names, transitions)
     metadata = _metadata(results, manifest, year, release.settings, built_at)
+    tables = {"results": frame}
+    if reference is not None:
+        static_packages = [p for p in packages if p not in transitions.packages]
+        resolve(reference, areas, static_packages, prior)
+        expected = _public_rows(reference, constituency_names, TransitionReforms())
+        extra = frame.reform.isin([*transitions.net, *transitions.deferred, *transitions.receipts])
+        static = frame.loc[~extra]
+        if not static.reset_index(drop=True).equals(expected.reset_index(drop=True)):
+            raise DisclosureError("Joint disclosure checks would change the static results.csv")
+        tables = {"results": static, "transitions": frame.loc[extra]}
+        metadata["transitions"] = transitions.metadata
     if audit_dir is not None:
         _write_audit(release, frame, audit_dir)
     directory.mkdir(exist_ok=True, parents=True)
     with TemporaryDirectory(dir=directory) as staging:
-        csv = Path(staging) / "results.csv"
+        files = {}
+        for name, table in tables.items():
+            csv = Path(staging) / f"{name}.csv"
+            table.to_csv(csv, index=False)
+            if problems := validate_public(csv):
+                raise DisclosureError(f"Invalid public {name}: " + "; ".join(problems))
+            metadata[f"{name}_sha256"] = sha256_of(csv)
+            files[name] = csv
         meta = Path(staging) / "results.meta.json"
-        frame.to_csv(csv, index=False)
-        if problems := validate_public(csv):
-            raise DisclosureError("Invalid public results: " + "; ".join(problems))
-        metadata["results_sha256"] = sha256_of(csv)
         meta.write_text(json.dumps(metadata, indent=2, allow_nan=False) + "\n")
-        return {
-            "results": csv.replace(directory / csv.name),
-            "meta": meta.replace(directory / meta.name),
-        }
+        files["meta"] = meta
+        return {name: path.replace(directory / path.name) for name, path in files.items()}

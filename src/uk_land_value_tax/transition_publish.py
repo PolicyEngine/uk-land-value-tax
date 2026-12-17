@@ -1,7 +1,12 @@
-"""Translate transition designs into household changes for the joint release."""
+"""Translate transition designs into household changes for the joint release.
+
+Like the static component, each published .land_value_tax is a negative
+change in household income. Only the national total is public.
+"""
 
 from __future__ import annotations
 
+import hashlib
 import json
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
@@ -30,16 +35,25 @@ TRANSITION_LEVELS = (
 )
 
 
-def load_transition_params(directory: Path) -> list[DesignParams]:
+@dataclass(frozen=True)
+class FileDesign:
+    """Keep each design paired with the digest of the bytes we parsed."""
+
+    params: DesignParams
+    sha256: str
+
+
+def load_transition_params(directory: Path) -> list[FileDesign]:
     """Apply a design to both swaps unless its file selects one scenario."""
     designs = []
     for path in sorted(Path(directory).glob("*.json")):
-        data = json.loads(path.read_text(encoding="utf-8"))
+        raw = path.read_bytes()
+        data = json.loads(raw)
         params = params_from_dict(data)
-        if "scenario" in data:
-            designs.append(params)
-        else:
-            designs.extend(replace(params, scenario=s.id) for s in SCENARIOS.values())
+        digest = hashlib.sha256(raw).hexdigest()
+        scenarios = [params.scenario] if "scenario" in data else [s.id for s in SCENARIOS.values()]
+        for scenario in scenarios:
+            designs.append(FileDesign(replace(params, scenario=scenario), digest))
     if not designs:
         raise ValueError(f"No transition parameter files in {directory}")
     return designs
@@ -61,18 +75,19 @@ class TransitionReforms:
     checks: dict[str, np.ndarray] = field(default_factory=dict)
     packages: list[tuple[str, list[str]]] = field(default_factory=list)
     aliases: dict[str, list[str]] = field(default_factory=dict)
+    metadata: list[dict] = field(default_factory=list)
 
     def add(self, name: str, change: np.ndarray, tax: np.ndarray) -> None:
         if name in self.net:
             raise ValueError(f"Duplicate transition reform {name}")
         self.net[name] = change
         revenue = f"{name}.land_value_tax"
-        self.receipts[revenue] = tax
-        # A reader can subtract receipts from the change before LVT.
-        # This package exists only at the level where we publish receipts.
-        gross = f"{name}.before_land_value_tax"
-        self.checks[gross] = change + tax
-        self.packages.append((gross, [revenue, name]))
+        self.receipts[revenue] = -tax
+        # Make the national-only component the package so the layer only
+        # needs the offset at that level. Net minus the pre-LVT gain is -tax.
+        offset = f"{name}.reverse_pre_lvt_change"
+        self.checks[offset] = -(change + tax)
+        self.packages.append((revenue, [name, offset]))
 
     def at_level(self, level: str) -> dict[str, np.ndarray]:
         if level not in TRANSITION_LEVELS:
@@ -85,19 +100,20 @@ class TransitionReforms:
 
 
 def transition_reforms(
-    results: Sequence[SimulationResult], params: Sequence[DesignParams]
+    results: Sequence[SimulationResult], params: Sequence[DesignParams | FileDesign]
 ) -> TransitionReforms:
     """Build reforms on the simulated household order, before the shared sort."""
     scenarios = {result.swap.scenario.id: result for result in results}
     reforms = TransitionReforms()
-    for spec in params:
+    for item in params:
+        spec = item.params if isinstance(item, FileDesign) else item
         scenario = spec.scenario
         result = scenarios[scenario]
         arrays = result.arrays
         design = run_design(arrays, spec)
-        tax_aliases = reforms.aliases.setdefault("land_value_tax", [])
-        net_aliases = reforms.aliases.setdefault(scenario, [])
+        names = []
         if isinstance(design, DeferralResult):
+            kind = "deferral"
             if design.swap.rate != result.swap.rate:
                 raise ValueError("Published deferral must use the static swap rate")
             name = f"{scenario}.deferral"
@@ -107,30 +123,35 @@ def transition_reforms(
             reforms.add(name, static + design.amount_deferred, design.tax_due_now)
             reforms.deferred[amount] = design.amount_deferred
             reforms.packages.append((name, [amount, scenario]))
-            # Gross LVT can also reveal the deferred part by subtraction.
-            gross = f"{name}.gross_land_value_tax"
             due = f"{name}.land_value_tax"
-            reforms.checks[gross] = design.tax_due_before_deferral
-            reforms.packages.append((gross, [due, amount]))
-            tax_aliases.append(gross)
-            reforms.aliases[amount] = [due]
+            gross = f"{name}.gross_land_value_tax"
+            reforms.checks[gross] = -design.tax_due_before_deferral
+            reforms.packages.append((due, [gross, amount]))
+            names.extend([name, amount, due])
         elif isinstance(design, PhaseInResult):
+            kind = "phase_in"
             for year, share, change in zip(design.years, design.shares, design.net_change):
+                if year == 0:
+                    continue
                 name = f"{scenario}.phase_in.year_{year}"
                 # Phase-in payments also include the remaining original taxes.
                 reforms.add(name, change, share * design.swap.land_value_tax)
-                if share:
-                    tax_aliases.append(f"{name}.land_value_tax")
-                    if design.swap.rate == result.swap.rate:
-                        net_aliases.append(name)
+                names.extend([name, f"{name}.land_value_tax"])
         else:
+            kind = "alternative_rates"
             for factor, change, tax in zip(
                 design.factors, design.net_change, design.land_value_tax
             ):
                 name = f"{scenario}.rate_factor_{_factor_id(factor)}"
                 reforms.add(name, change, tax)
-                if factor:
-                    tax_aliases.append(f"{name}.land_value_tax")
-                if factor == 1:
-                    net_aliases.append(name)
+                names.extend([name, f"{name}.land_value_tax"])
+        reforms.aliases.setdefault(scenario, []).extend(names)
+        reforms.metadata.append(
+            {
+                "design": kind,
+                "scenario": scenario,
+                "reforms": names,
+                "params_sha256": item.sha256 if isinstance(item, FileDesign) else None,
+            }
+        )
     return reforms
