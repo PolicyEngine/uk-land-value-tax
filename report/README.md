@@ -21,17 +21,38 @@ The build looks for latexmk, pdflatex and Tectonic in that order. Set
 `main.log` beside `main.pdf`. Tectonic keeps the log with `--keep-logs`.
 
 The guard checks the generated file against the recorded JSON. It builds
-a temporary copy of the report with every result macro set to `TBD` and
-uses `pdftotext -layout` to look for amounts that still print. It checks
-currency amounts, percentages, numbers with magnitude words or units such
-as pounds, and numerical assignments in equations. It checks the text
-Poppler can extract. It cannot inspect numbers in images or distinguish
-an unlabelled count from a date.
+a temporary copy with result macros and generated numerical metadata
+(stamp, coverage count and disclosure settings) replaced by `TBD`.
+Poppler extracts the printed text with `pdftotext -layout`. The guard
+checks amounts and numerical assignments first, then flags every remaining
+unexplained number, including bare table cells and numbers in maths.
 
-Each entry in [design_values.json](design_values.json) gives one exact
-printed phrase and its reason. Each entry covers one occurrence and an
-unused entry fails the check. The source check covers the restricted
-words in `main.tex` and `sections/`, including comments.
+The following numbers have a defined use in the report.
+
+- TeX uses Roman numerals for section, subsection, figure, table, equation,
+  footnote and page counters in this temporary build. This also covers
+  automatic cross-references. Written references need a label such as
+  “Figure 1”, “Equation (2)” or “page 3”.
+- Calendar and citation years from 1900 to 2099 may have a citation
+  suffix or a two-digit tax-year ending. Dates may use ISO order or a
+  day followed by a month name and year. A three-part software version
+  may include a release suffix.
+- The references list allows volume, issue, page ranges and report numbers,
+  the cited FOI identifier, project issue, draft and workstream numbers,
+  and “21st century” in a cited title. The data sources use the specific
+  series identifiers CTSOP1.1, CTSOP3.1, CTSOP4.1, TS054, MJF7, MJF8,
+  E44N, E44R and E46Y.
+- The geography has 650 seats and 12 regions. The three group definitions
+  cover tenths 1 to 3, 4 to 7 and 8 to 10. The guard matches the wording
+  around those numbers. It never exempts single digits in general.
+- [design_values.json](design_values.json) records the exact phrase and
+  reason for the annual gain or loss threshold. Each entry covers one
+  occurrence and an unused entry fails the check.
+
+Poppler cannot read numbers in images. A count that looks exactly like
+an allowed year can still pass. Review the rendered pages as well.
+The source check covers the restricted words in `main.tex` and `sections/`,
+including comments.
 
 The guard also reads the last LaTeX pass for unresolved citations and
 references. With `--pdf` it checks the supplied PDF and its log too.
@@ -41,8 +62,14 @@ Before release, run the stricter check.
 bash scripts/check_report.sh --pdf report/build/main.pdf --final
 ```
 
-This requires non-illustrative results, readable text, the report title and
-the full SHA256 of the current JSON in the printed stamp. It rejects
+This builds another clean copy using current sources and actual result
+macros. The supplied PDF's extracted layout text must match that fresh
+build exactly, including whitespace and page breaks. Use the same engine
+and packages for both. This comparison leaves the supplied PDF untouched
+and does not compare graphics or PDF metadata.
+
+The final check also requires non-illustrative results, readable text, the
+report title and the full SHA256 of the current JSON in the printed stamp. It rejects
 unfinished notes in the source, draft markers, the illustrative banner
 and missing figures. The checked-in draft intentionally fails this check.
 CI runs the draft check and uploads the built PDF.
@@ -66,9 +93,11 @@ repository so `--check` can verify the path, digest and generated text.
 Never edit the macros by hand.
 
 The report's own JSON has format `uk-lvt-report-results`, version 2.
-It carries a boolean `illustrative`, a `stamp` and the exact set of result
-macros the report uses in `values`. A non-illustrative stamp needs these
-fields.
+It carries a boolean `illustrative`, a `stamp`, the release metadata fields
+described below and the exact set of result macros the report uses in
+`values`. Each swap needs separate values for the government and NPISH
+land it excludes. The illustrative input leaves all four fields blank.
+A non-illustrative stamp needs these fields.
 
 | Field | Required format |
 | --- | --- |
@@ -89,6 +118,25 @@ The report JSON is a presentation input. Published data will come from the
 The public v2 files are `results.csv` and `results.meta.json`. The upstream
 release must pass the disclosure checks and public file validation. This
 draft does not run those checks or convert the public files to report JSON.
+
+Carry these top-level fields from the release metadata into the report JSON.
+
+- `northern_ireland` selects the national area. `exclude` gives Great Britain
+  (K03000001). The report shows the 18 Northern Ireland seats together
+  below each ranking and marks them, the region and its groups “not modelled”.
+  `replace_domestic_rates` gives the United Kingdom (K02000001). In both
+  cases the ranking thresholds use UK-wide tenths including Northern Ireland.
+  The historical macro name `resTabUK` denotes the national table.
+- `disclosure` supplies `min_sources`, `max_top_share`, `min_rest_share`
+  and `interval`. The last three are fractions. The illustrative JSON
+  records the shared defaults. If the layer supplies its separate matrix
+  threshold `min_n_eff`, the report prints it. Otherwise it describes the
+  effective-sample requirement without assuming it equals the source count.
+
+Keep the public `area_code` on constituency rows. When the run excludes Northern
+Ireland, the generator recognises seat codes starting N05, region N92000002
+and the stub's Northern Ireland region and group labels. Those rows take
+nulls or explicit `not_modelled` cells. An estimate in them fails generation.
 
 In [make_macros.py](make_macros.py), `TABLES` fixes the outcomes and their
 order for each table. `COLUMNS` gives each outcome's unit and printed
@@ -122,9 +170,9 @@ This illustrative excerpt shows a table entry in `values`.
 }
 ```
 
-Reported and approximate cells carry the released estimate and its 90%
+Reported and approximate cells carry the released estimate and its published
 interval. An asterisk marks approximate figures. A withheld cell prints
 only “withheld”. For areas outside the analysis use the report-only cell
 `{"tier": "not_modelled"}`, which prints “not modelled”. Neither state
-can carry an estimate or interval. A plain null fails in non-illustrative
-results.
+can carry an estimate or interval. A plain null within the modelled area
+fails in non-illustrative results.
