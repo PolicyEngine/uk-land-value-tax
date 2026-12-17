@@ -1,5 +1,9 @@
 import regions from "./westminster_2024_regions.json";
 
+export const GB_CODE = "K03000001";
+export const GB_NAME = "Great Britain";
+const NI_REGION = "N92000002";
+
 // Region codes used by policyengine.disclosure, including country codes
 // for Wales, Scotland and Northern Ireland.
 export const REGION_NAMES = {
@@ -14,9 +18,13 @@ export const REGION_NAMES = {
   E12000009: "South West",
   W92000004: "Wales",
   S92000003: "Scotland",
-  N92000002: "Northern Ireland",
+  [NI_REGION]: "Northern Ireland",
 };
 
 export function regionFor(code) {
   return Object.hasOwn(regions, code) ? regions[code] : undefined;
+}
+
+export function isNorthernIreland(code) {
+  return code === NI_REGION || regionFor(code) === NI_REGION;
 }

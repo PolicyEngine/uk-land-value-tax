@@ -90,6 +90,7 @@ export function getMeasure(id) {
 }
 
 export const WITHHELD_MESSAGE = "Figure withheld to protect survey respondents";
+export const NOT_MODELLED_MESSAGE = "Not modelled";
 export const APPROXIMATE_MESSAGE = "Approximate — few households in the survey";
 export const UNCERTAIN_MESSAGE =
   "The interval crosses zero, so the survey can’t tell whether households gain or lose on average.";

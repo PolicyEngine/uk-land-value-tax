@@ -6,7 +6,7 @@ import ConstituencyView from "../src/components/constituency/ConstituencyView";
 import { describeRow } from "../src/components/constituency/ConstituencyMap";
 import SelectedDetails, { AboutData } from "../src/components/constituency/SelectedDetails";
 import { BOUNDARY_ATTRIBUTION } from "../src/lib/constituency/attribution";
-import { WITHHELD_FILL } from "../src/lib/constituency/colorScale";
+import { NOT_MODELLED_FILL, WITHHELD_FILL } from "../src/lib/constituency/colorScale";
 import { prepareMapFeatures } from "../src/lib/constituency/geometry";
 import { getMeasure, MAP_MEASURES, WITHHELD_MESSAGE } from "../src/lib/constituency/measures";
 import { first, geojson, meta, results } from "./fixtures/illustrativeResults";
@@ -39,23 +39,26 @@ describe("synthetic land preview", () => {
     microcosmCommit: "abcdef1",
   });
 
-  for (const initialView of ["map", "table"]) {
-    test(`the ${initialView} shows only local land values`, () => {
-      const html = render({ data: null, preview, initialView });
+  for (const view of ["map", "table"]) {
+    test(`the ${view} shows only local land values`, () => {
+      const html = render({ data: null, preview, searchParams: new URLSearchParams({ view }) });
       expect(html).toContain("Local preview of land values");
       expect(html).toContain("Mean land value");
       expect(html).toContain("Microcosm commit");
       expect(html).toContain("abcdef1");
       expect(html).not.toMatch(/scenario|reform|replaces|council tax|land value tax|90% interval|Illustrative data/i);
-      if (initialView === "table") expect(count(html, 'scope="col"')).toBe(2);
-      else expect(count(html, 'data-status="missing"')).toBe(647);
+      if (view === "table") {
+        expect(count(html, 'scope="col"')).toBe(2);
+        expect(html).toContain("--measure-count:1");
+        expect(html).not.toContain("figure-interval");
+      } else expect(count(html, 'data-status="missing"')).toBe(647);
     });
   }
 });
 
 describe("published map and table", () => {
   const mapHtml = render();
-  const tableHtml = render({ initialView: "table" });
+  const tableHtml = render({ searchParams: new URLSearchParams({ view: "table" }) });
   const withheld = [...first.constituency.values()].filter((row) => row.average_change.tier === "withheld");
 
   test("labels both views illustrative only when the metadata says so", () => {
@@ -69,6 +72,18 @@ describe("published map and table", () => {
     expect(count(mapHtml, 'class="constituency-path" role="button" aria-label=')).toBe(650);
     expect(count(mapHtml, 'tabindex="0"')).toBe(1);
     expect(mapHtml).toContain("Aldershot. Average change (£ a year). −£333. 90% interval from −£355 to −£311");
+  });
+
+  test("the 18 Northern Ireland seats have their own fill, legend, labels and table text", () => {
+    expect(count(mapHtml, 'data-status="not-modelled"')).toBe(18);
+    expect(count(mapHtml, `fill="${NOT_MODELLED_FILL}"`)).toBe(18);
+    expect(mapHtml).toContain('aria-label="Belfast East. Not modelled"');
+    expect(mapHtml).toContain("</span>Not modelled</li>");
+    expect(count(tableHtml, "Not modelled")).toBe(18 * MAP_MEASURES.length);
+    const belfast = tableHtml.split('data-code="N05000001"')[1].split("</tr>")[0];
+    expect(belfast).toContain("Belfast East");
+    expect(belfast).toContain("Not modelled");
+    expect(belfast).not.toMatch(/withheld|No data|interval|£|%/);
   });
 
   test("offers both scenarios and all five published measures in each view", () => {
@@ -109,6 +124,17 @@ describe("published map and table", () => {
     expect(count(mixed, WITHHELD_MESSAGE)).toBe(2);
   });
 
+  test("stacked rows start with the seat and selected figure, then a separate small interval", () => {
+    expect(tableHtml).toContain(`--measure-count:${MAP_MEASURES.length}`);
+    const firstCell = tableHtml.split('data-code="E14001063"')[1].split("</td>")[0];
+    expect(firstCell).toContain('role="rowheader"');
+    expect(firstCell).toContain("Aldershot</button></th><td");
+    expect(firstCell).toMatch(/>−£333<span class="figure-interval [^"]*block text-xs[^"]*">90% interval from −£355 to −£311/);
+    const suppressed = tableHtml.split('data-code="E14001070"')[1].split("</td>")[0];
+    expect(suppressed).toContain(WITHHELD_MESSAGE);
+    expect(suppressed).not.toContain("figure-interval");
+  });
+
   test("the tooltip and accessible path label share interval and marker wording", () => {
     const approximate = first.constituency.get("E14001065");
     const text = describeRow(approximate, average);
@@ -122,19 +148,37 @@ describe("published map and table", () => {
 });
 
 describe("selected constituency", () => {
-  test("compares both scenarios beside the region and UK with a withheld component and visible total", () => {
+  test("a Northern Ireland selection explains domestic rates without comparisons", () => {
+    const html = details({ code: "N05000001" });
+    expect(html).toContain("Not modelled");
+    expect(html).toContain("We do not model domestic rates in Northern Ireland.");
+    expect(html).not.toMatch(/withheld|No data|interval|£|%|groups/);
+  });
+
+  test("compares both scenarios beside the region and Great Britain with a withheld component and visible total", () => {
     const html = details();
     expect(html).toContain(scenario.label);
     expect(html).toContain(second.label);
     expect(html).toContain("Aldershot");
     expect(html).toContain("South East");
-    expect(html).toContain(">UK<");
+    expect(html).toContain(">Great Britain<");
     expect(html).toContain("−£333");
     expect(html).toContain("Land value tax");
     expect(html).not.toContain("Council tax removed");
     expect(html).not.toContain("Other changes");
-    expect(html).toContain("Some parts are withheld");
-    expect(html).toContain("withholding or rounding");
+    expect(html).toContain("Some parts are withheld to protect survey respondents. The parts shown may not add up to the total because of withholding or rounding.");
+    expect(html).not.toContain("£555");
+  });
+
+  test("omits the second sentence when the visible parts add up despite withholding", () => {
+    // Only land value tax is shown for this seat. Make the displayed totals
+    // equal that part at each geography, keeping the other parts withheld.
+    const data = { ...results, byReform: new Map(results.byReform) };
+    const land = data.byReform.get("council_tax_swap.land_value_tax");
+    data.byReform.set(scenario.reform, land);
+    const html = details({ data });
+    expect(html).toContain("Some parts are withheld to protect survey respondents.");
+    expect(html).not.toMatch(/add up|rounding/);
   });
 
   test("includes stamp duty only in the second scenario and explains a rounding difference", () => {
@@ -157,14 +201,14 @@ describe("selected constituency", () => {
     expect(lower).toContain(WITHHELD_MESSAGE);
     expect(lower).toContain("South East");
     expect(lower).toContain("Use this regional figure");
-    expect(lower).toContain(">UK<");
+    expect(lower).toContain(">Great Britain<");
     const wealth = details({ code: "E14001064" }).split("Wealth groups")[1].split("Upper")[1];
     expect(wealth).toContain("No data");
     expect(wealth).toContain("West Midlands");
     expect(wealth).toContain("Use this regional figure");
   });
 
-  test("region and UK groups survive an absent constituency level, and absent breakdowns disappear", () => {
+  test("region and Great Britain groups survive an absent constituency level, and absent breakdowns disappear", () => {
     const data = { ...results, byReform: new Map(results.byReform) };
     const { constituency, region, national, region_by_income, national_by_income } = first;
     const core = { constituency, region, national };
@@ -174,6 +218,9 @@ describe("selected constituency", () => {
     expect(count(partial, "Use this regional figure")).toBe(3);
     expect(partial).not.toContain("Wealth groups");
     expect(partial).toContain("Tenth 10");
+    expect(partial).toContain(">Great Britain<");
+    const tenth = national_by_income.get("K03000001|10").average_change;
+    expect(partial.split("Tenth 10")[1]).toContain(average.format(tenth.value));
     data.byReform.set(scenario.reform, core);
     const plain = details({ data });
     expect(plain).not.toMatch(/Income groups|Wealth groups|Tenth|regional figure/);

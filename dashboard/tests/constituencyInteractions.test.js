@@ -1,9 +1,11 @@
 import { afterAll, beforeAll, expect, mock, test } from "bun:test";
+import { createHash } from "node:crypto";
 import ConstituencyView from "../src/components/constituency/ConstituencyView";
 import ConstituencyMap from "../src/components/constituency/ConstituencyMap";
 import ConstituencySearch from "../src/components/constituency/ConstituencySearch";
 import ConstituencyTable from "../src/components/constituency/ConstituencyTable";
 import ConstituencyTab, { loadConstituencies } from "../src/components/constituency/ConstituencyTab";
+import { readResults } from "../src/lib/constituency/contract";
 import { prepareMapFeatures, viewBoxForFeature } from "../src/lib/constituency/geometry";
 import { searchConstituencies } from "../src/lib/constituency/search";
 import { WITHHELD_MESSAGE } from "../src/lib/constituency/measures";
@@ -69,7 +71,13 @@ const geojson = {
     };
   }),
 };
-const meta = illustrativeMeta("0".repeat(64));
+
+function releaseMeta(csv) {
+  return illustrativeMeta(createHash("sha256").update(csv).digest("hex"));
+}
+
+const csv = [...illustrativeCsv(geojson)].join("");
+const meta = releaseMeta(csv);
 const data = {
   meta,
   byReform: new Map(meta.scenarios.map(({ reform }, i) => [reform, {
@@ -155,7 +163,7 @@ test("repeating a search frames the selection again after a manual zoom", () => 
 });
 
 test("a map click clears a stale table filter and a table row frames its constituency", () => {
-  const { choose, toggle, view, svg, expectFrame } = start();
+  const { choose, toggle, view, svg, expectFrame, params } = start();
   choose(rows[0]);
   svg().onClick({ target: { getAttribute: () => rows[1].code } });
   toggle("Table");
@@ -163,6 +171,7 @@ test("a map click clears a stale table filter and a table row frames its constit
   expect(table.rows).toEqual(rows);
   expect(table.selectedCode).toBe(rows[1].code);
   table.onShowOnMap(rows[0].code);
+  expect(params().get("view")).toBe("map");
   expectFrame(rows[0]);
 });
 
@@ -236,7 +245,7 @@ test("scenario and measure links keep the search, selection, frame and tab stop"
   expectFrame(rows[1]);
   expect(search().query).toBe(rows[1].name);
   expect(Object.fromEntries(params())).toEqual({
-    tab: "constituencies", scenario: "council_tax_sdlt_swap", measure: "share_gaining",
+    tab: "constituencies", scenario: "council_tax_sdlt_swap", measure: "share_gaining", view: "map",
   });
   const details = propsOf(view(), SelectedDetails);
   expect(details.code).toBe(rows[1].code);
@@ -247,23 +256,35 @@ test("scenario and measure links keep the search, selection, frame and tab stop"
   expect(table.selectedCode).toBe(rows[1].code);
   expect(table.rows[0].share_gaining.value).toBe(0.22);
   expect(table.columns[0].id).toBe("share_gaining");
+  expect(params().get("view")).toBe("table");
+  const reopened = start(null, params().toString());
+  const linkedTable = propsOf(reopened.view(), ConstituencyTable);
+  expect(linkedTable.columns[0].id).toBe("share_gaining");
+  expect(linkedTable.rows[0].share_gaining.value).toBe(0.22);
   toggle(meta.scenarios[0].label);
+  expect(params().get("view")).toBe("table");
+  toggle("Share losing");
+  expect(params().get("view")).toBe("table");
   expect(propsOf(view(), ConstituencyTable).selectedCode).toBe(rows[1].code);
   toggle("Map");
+  expect(params().get("view")).toBe("map");
   expectFrame(rows[1]);
 });
 
 test("old or missing URL choices are replaced together and valid links reopen", () => {
-  const { view, params } = start(null, "tab=constituencies&scenario=old&measure=missing&keep=yes");
+  const { view, params } = start(null, "tab=constituencies&scenario=old&measure=missing&view=chart&keep=yes");
   view();
   active.effect();
   expect(Object.fromEntries(params())).toEqual({
-    tab: "constituencies", scenario: "council_tax_swap", measure: "average_change", keep: "yes",
+    tab: "constituencies", scenario: "council_tax_swap", measure: "average_change", view: "map", keep: "yes",
   });
   const linked = start(null, "tab=constituencies&scenario=council_tax_sdlt_swap&measure=share_gaining");
   const map = propsOf(linked.view(), ConstituencyMap);
   expect(map.measure.id).toBe("share_gaining");
   expect(map.rowsByCode.get(rows[0].code).share_gaining.value).toBe(0.22);
+  linked.view();
+  active.effect();
+  expect(linked.params().get("view")).toBe("map");
 });
 
 test("keyboard selection follows focus, with Home, End, arrows and Escape", () => {
@@ -288,35 +309,128 @@ test("keyboard selection follows focus, with Home, End, arrows and Escape", () =
   expectFrame(rows[1]);
 });
 
-test("loads the v2 pair and boundaries and rejects a late invalid result without drawing a partial map", async () => {
+async function withRelease(run) {
   const original = globalThis.fetch;
   const files = [];
-  let csv = [...illustrativeCsv(geojson)].join("");
+  const release = { csv, meta, geojson };
   globalThis.fetch = async (url) => {
     files.push(url.split("/data/")[1]);
-    if (url.endsWith(".csv")) return new Response(csv);
-    return Response.json(url.endsWith(".meta.json") ? meta : geojson);
+    if (url.endsWith(".csv")) return new Response(release.csv);
+    return Response.json(url.endsWith(".meta.json") ? release.meta : release.geojson);
   };
   try {
+    await run(release, files);
+  } finally {
+    globalThis.fetch = original;
+  }
+}
+
+async function expectOnlyLoadError() {
+  const { promise, resolve } = Promise.withResolvers();
+  const tab = instance(ConstituencyTab, resolve);
+  tab();
+  const cleanup = active.effect();
+  await promise;
+  const failed = tab();
+  expect(failed.props.role).toBe("alert");
+  expect(failed.props.children).toContain("Could not show constituency results");
+  expect(elements(failed)).toHaveLength(1);
+  cleanup();
+}
+
+test("loads the v2 pair and boundaries and rejects a late invalid result without drawing a partial map", async () => {
+  await withRelease(async (release, files) => {
     const loaded = await loadConstituencies();
     expect(loaded.data.byReform.get("council_tax_swap").constituency.size).toBe(2);
     expect(files.sort()).toEqual([
       "constituency/results.csv", "constituency/results.meta.json", "geo/westminster_2024_buc.geo.json",
     ]);
-    csv += "constituency,E14001063,council_tax_swap,2026,total_change,3,,,,withheld,disclosure_control,,False,direct,Synthetic East\n";
-    const { promise, resolve } = Promise.withResolvers();
-    const tab = instance(ConstituencyTab, resolve);
-    tab();
-    const cleanup = active.effect();
-    await promise;
-    const failed = tab();
-    expect(failed.props.role).toBe("alert");
-    expect(failed.props.children).toContain("Could not show constituency results");
-    expect(elements(failed)).toHaveLength(1);
-    cleanup();
-  } finally {
-    globalThis.fetch = original;
-  }
+    release.csv += "constituency,E14001063,council_tax_swap,2026,total_change,3,,,,withheld,disclosure_control,,False,direct,Synthetic East\n";
+    release.meta = releaseMeta(release.csv);
+    await expect(loadConstituencies()).rejects.toThrow(/withheld/);
+    await expectOnlyLoadError();
+  });
+});
+
+test("a stale CSV cannot reveal figures withheld in the current release", async () => {
+  await withRelease(async (release) => {
+    async function average() {
+      const { data } = await loadConstituencies();
+      return data.byReform.get("council_tax_swap").constituency.get(rows[0].code).average_change;
+    }
+    expect((await average()).tier).toBe("reported");
+    release.csv = csv.replace(
+      /^(constituency,E14001063,council_tax_swap,2026,(?:average_change|relative_change),).+?,False,direct,/gm,
+      "$1,,,,withheld,disclosure_control,,False,direct,",
+    );
+    release.meta = releaseMeta(release.csv);
+    expect(await average()).toEqual({ tier: "withheld" });
+
+    release.csv = csv;
+    await expect(loadConstituencies()).rejects.toThrow(/checksum/);
+    await expectOnlyLoadError();
+  });
+});
+
+test("transition rows have a specific loader error and one general page error", async () => {
+  await withRelease(async (release) => {
+    const reform = "council_tax_swap.deferral";
+    const region = csv.split("\n").find((line) => line.startsWith("region,"));
+    release.csv += region.replace("council_tax_swap", reform) + "\n";
+    release.meta = releaseMeta(release.csv);
+    await expect(loadConstituencies()).rejects.toThrow(`Unknown reform: ${reform}`);
+    await expectOnlyLoadError();
+  });
+});
+
+test("search, table and selection use the boundary names, including seats outside the model", async () => {
+  await withRelease(async (release) => {
+    const belfast = { code: "N05000001", name: "Belfast East" };
+    release.geojson = { features: [...geojson.features, { ...geojson.features[0], properties: belfast }] };
+    release.csv = csv.replaceAll("Synthetic East", "  Synthetic   East ");
+    release.meta = releaseMeta(release.csv);
+    const loaded = await loadConstituencies();
+    const render = instance(ConstituencyView);
+    const view = () => render({ ...loaded, searchParams: new URLSearchParams("view=table") });
+    const search = propsOf(view(), ConstituencySearch);
+    const table = propsOf(view(), ConstituencyTable);
+    expect(search.items.map(({ name }) => name)).toEqual(loaded.map.features.map(({ name }) => name));
+    expect(table.rows).toEqual(search.items);
+    const [match] = searchConstituencies(search.items, "belfast");
+    expect(match).toEqual({ ...belfast, notModelled: true });
+    search.onSelect(match.code);
+    expect(propsOf(view(), "h3").children).toBe(belfast.name);
+    expect(propsOf(view(), SelectedDetails).code).toBe(belfast.code);
+    expect(propsOf(view(), ConstituencyTable).selectedCode).toBe(belfast.code);
+  });
+});
+
+test("one leading BOM can span chunks and is part of the checksum", async () => {
+  await withRelease(async (release) => {
+    const name = 'Synthetic, "East"';
+    const properties = { code: rows[0].code, name };
+    release.geojson = { features: [{ ...geojson.features[0], properties }] };
+    const text = [...illustrativeCsv(release.geojson)].join("").replaceAll("\n", "\r\n");
+    release.csv = "\uFEFF" + text;
+    release.meta = releaseMeta(release.csv);
+
+    const bytes = new TextEncoder().encode(release.csv);
+    const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+    const chunks = [
+      decoder.decode(bytes.slice(0, 1), { stream: true }),
+      decoder.decode(bytes.slice(1, 2), { stream: true }),
+      decoder.decode(bytes.slice(2, 3), { stream: true }),
+      decoder.decode(bytes.slice(3)),
+    ];
+    const parsed = await readResults(release.meta, release.geojson, chunks);
+    expect(parsed.byReform.get("council_tax_swap").constituency.get(properties.code).name).toBe(name);
+    await expect(readResults(release.meta, release.geojson, ["\uFEFF", release.csv])).rejects.toThrow(/columns/);
+
+    const loaded = await loadConstituencies();
+    expect(loaded.data.byReform.get("council_tax_swap").constituency.get(properties.code).name).toBe(name);
+    release.csv = text;
+    await expect(loadConstituencies()).rejects.toThrow(/checksum/);
+  });
 });
 
 test("the local picker is absent in production", () => {

@@ -28772,960 +28772,6 @@ constituency_by_wealth,E14001605|middle,council_tax_sdlt_swap,2026,share_losing,
 constituency_by_wealth,E14001605|upper,council_tax_sdlt_swap,2026,average_change,-111,-133,-89,loss,approximate,thin_support,10–29,False,direct,York Outer
 constituency_by_wealth,E14001605|upper,council_tax_sdlt_swap,2026,share_gaining,0.33,0.22,0.44,,approximate,thin_support,10–29,False,direct,York Outer
 constituency_by_wealth,E14001605|upper,council_tax_sdlt_swap,2026,share_losing,0.66,0.55,0.77,,approximate,thin_support,10–29,False,direct,York Outer
-constituency,N05000001,council_tax_swap,2026,average_change,111,89,133,gain,reported,,30+,False,direct,Belfast East
-constituency,N05000001,council_tax_swap,2026,relative_change,0.0111,0.0089,0.0133,gain,reported,,30+,False,direct,Belfast East
-constituency,N05000001,council_tax_swap,2026,share_gaining,0.55,0.44,0.66,,reported,,30+,False,direct,Belfast East
-constituency,N05000001,council_tax_swap,2026,share_losing,0.44,0.33,0.55,,reported,,30+,False,direct,Belfast East
-constituency,N05000001,council_tax_swap,2026,share_no_change,0.01,0,0.02,,reported,,30+,False,direct,Belfast East
-constituency,N05000001,council_tax_swap.council_tax,2026,average_change,444,422,466,gain,reported,,30+,False,direct,Belfast East
-constituency,N05000001,council_tax_swap.land_value_tax,2026,average_change,-444,-466,-422,loss,reported,,30+,False,direct,Belfast East
-constituency,N05000001,council_tax_swap.other,2026,average_change,111,89,133,gain,reported,,30+,False,direct,Belfast East
-constituency_by_income,N05000001|lower,council_tax_swap,2026,average_change,111,89,133,gain,reported,,30+,False,direct,Belfast East
-constituency_by_income,N05000001|lower,council_tax_swap,2026,share_gaining,0.55,0.44,0.66,,reported,,30+,False,direct,Belfast East
-constituency_by_income,N05000001|lower,council_tax_swap,2026,share_losing,0.44,0.33,0.55,,reported,,30+,False,direct,Belfast East
-constituency_by_income,N05000001|middle,council_tax_swap,2026,average_change,222,200,244,gain,reported,,30+,False,direct,Belfast East
-constituency_by_income,N05000001|middle,council_tax_swap,2026,share_gaining,0.66,0.55,0.77,,reported,,30+,False,direct,Belfast East
-constituency_by_income,N05000001|middle,council_tax_swap,2026,share_losing,0.33,0.22,0.44,,reported,,30+,False,direct,Belfast East
-constituency_by_income,N05000001|upper,council_tax_swap,2026,average_change,,,,,withheld,disclosure_control,,False,direct,Belfast East
-constituency_by_income,N05000001|upper,council_tax_swap,2026,share_gaining,,,,,withheld,disclosure_control,,False,direct,Belfast East
-constituency_by_income,N05000001|upper,council_tax_swap,2026,share_losing,,,,,withheld,disclosure_control,,False,direct,Belfast East
-constituency_by_wealth,N05000001|lower,council_tax_swap,2026,average_change,222,200,244,gain,reported,,30+,False,direct,Belfast East
-constituency_by_wealth,N05000001|lower,council_tax_swap,2026,share_gaining,0.66,0.55,0.77,,reported,,30+,False,direct,Belfast East
-constituency_by_wealth,N05000001|lower,council_tax_swap,2026,share_losing,0.33,0.22,0.44,,reported,,30+,False,direct,Belfast East
-constituency_by_wealth,N05000001|middle,council_tax_swap,2026,average_change,,,,,withheld,disclosure_control,,False,direct,Belfast East
-constituency_by_wealth,N05000001|middle,council_tax_swap,2026,share_gaining,,,,,withheld,disclosure_control,,False,direct,Belfast East
-constituency_by_wealth,N05000001|middle,council_tax_swap,2026,share_losing,,,,,withheld,disclosure_control,,False,direct,Belfast East
-constituency_by_wealth,N05000001|upper,council_tax_swap,2026,average_change,-333,-355,-311,loss,reported,,30+,False,direct,Belfast East
-constituency_by_wealth,N05000001|upper,council_tax_swap,2026,share_gaining,0.11,0,0.22,,reported,,30+,False,direct,Belfast East
-constituency_by_wealth,N05000001|upper,council_tax_swap,2026,share_losing,0.88,0.77,0.99,,reported,,30+,False,direct,Belfast East
-constituency,N05000001,council_tax_sdlt_swap,2026,average_change,-333,-355,-311,loss,reported,,30+,False,direct,Belfast East
-constituency,N05000001,council_tax_sdlt_swap,2026,relative_change,-0.0333,-0.0355,-0.0311,loss,reported,,30+,False,direct,Belfast East
-constituency,N05000001,council_tax_sdlt_swap,2026,share_gaining,0.11,0,0.22,,reported,,30+,False,direct,Belfast East
-constituency,N05000001,council_tax_sdlt_swap,2026,share_losing,0.88,0.77,0.99,,reported,,30+,False,direct,Belfast East
-constituency,N05000001,council_tax_sdlt_swap,2026,share_no_change,0.01,0,0.02,,reported,,30+,False,direct,Belfast East
-constituency,N05000001,council_tax_sdlt_swap.council_tax,2026,average_change,444,422,466,gain,reported,,30+,False,direct,Belfast East
-constituency,N05000001,council_tax_sdlt_swap.stamp_duty,2026,average_change,111,89,133,gain,reported,,30+,False,direct,Belfast East
-constituency,N05000001,council_tax_sdlt_swap.land_value_tax,2026,average_change,-999,-1021,-977,loss,reported,,30+,False,direct,Belfast East
-constituency,N05000001,council_tax_sdlt_swap.other,2026,average_change,111,89,133,gain,reported,,30+,False,direct,Belfast East
-constituency_by_income,N05000001|lower,council_tax_sdlt_swap,2026,average_change,-333,-355,-311,loss,reported,,30+,False,direct,Belfast East
-constituency_by_income,N05000001|lower,council_tax_sdlt_swap,2026,share_gaining,0.11,0,0.22,,reported,,30+,False,direct,Belfast East
-constituency_by_income,N05000001|lower,council_tax_sdlt_swap,2026,share_losing,0.88,0.77,0.99,,reported,,30+,False,direct,Belfast East
-constituency_by_income,N05000001|middle,council_tax_sdlt_swap,2026,average_change,-222,-244,-200,loss,reported,,30+,False,direct,Belfast East
-constituency_by_income,N05000001|middle,council_tax_sdlt_swap,2026,share_gaining,0.22,0.11,0.33,,reported,,30+,False,direct,Belfast East
-constituency_by_income,N05000001|middle,council_tax_sdlt_swap,2026,share_losing,0.77,0.66,0.88,,reported,,30+,False,direct,Belfast East
-constituency_by_income,N05000001|upper,council_tax_sdlt_swap,2026,average_change,-111,-133,-89,loss,approximate,thin_support,10–29,False,direct,Belfast East
-constituency_by_income,N05000001|upper,council_tax_sdlt_swap,2026,share_gaining,0.33,0.22,0.44,,approximate,thin_support,10–29,False,direct,Belfast East
-constituency_by_income,N05000001|upper,council_tax_sdlt_swap,2026,share_losing,0.66,0.55,0.77,,approximate,thin_support,10–29,False,direct,Belfast East
-constituency_by_wealth,N05000001|lower,council_tax_sdlt_swap,2026,average_change,-222,-244,-200,loss,reported,,30+,False,direct,Belfast East
-constituency_by_wealth,N05000001|lower,council_tax_sdlt_swap,2026,share_gaining,0.22,0.11,0.33,,reported,,30+,False,direct,Belfast East
-constituency_by_wealth,N05000001|lower,council_tax_sdlt_swap,2026,share_losing,0.77,0.66,0.88,,reported,,30+,False,direct,Belfast East
-constituency_by_wealth,N05000001|middle,council_tax_sdlt_swap,2026,average_change,-111,-133,-89,loss,approximate,thin_support,10–29,False,direct,Belfast East
-constituency_by_wealth,N05000001|middle,council_tax_sdlt_swap,2026,share_gaining,0.33,0.22,0.44,,approximate,thin_support,10–29,False,direct,Belfast East
-constituency_by_wealth,N05000001|middle,council_tax_sdlt_swap,2026,share_losing,0.66,0.55,0.77,,approximate,thin_support,10–29,False,direct,Belfast East
-constituency_by_wealth,N05000001|upper,council_tax_sdlt_swap,2026,average_change,0,0,0,no_change,reported,,<10,False,direct,Belfast East
-constituency_by_wealth,N05000001|upper,council_tax_sdlt_swap,2026,share_gaining,0,0,0,,reported,,<10,False,direct,Belfast East
-constituency_by_wealth,N05000001|upper,council_tax_sdlt_swap,2026,share_losing,0,0,0,,reported,,<10,False,direct,Belfast East
-constituency,N05000002,council_tax_swap,2026,average_change,222,200,244,gain,reported,,30+,False,direct,Belfast North
-constituency,N05000002,council_tax_swap,2026,relative_change,0.0222,0.02,0.0244,gain,reported,,30+,False,direct,Belfast North
-constituency,N05000002,council_tax_swap,2026,share_gaining,0.66,0.55,0.77,,reported,,30+,False,direct,Belfast North
-constituency,N05000002,council_tax_swap,2026,share_losing,0.33,0.22,0.44,,reported,,30+,False,direct,Belfast North
-constituency,N05000002,council_tax_swap,2026,share_no_change,0.01,0,0.02,,reported,,30+,False,direct,Belfast North
-constituency,N05000002,council_tax_swap.council_tax,2026,average_change,444,422,466,gain,reported,,30+,False,direct,Belfast North
-constituency,N05000002,council_tax_swap.land_value_tax,2026,average_change,-333,-355,-311,loss,reported,,30+,False,direct,Belfast North
-constituency,N05000002,council_tax_swap.other,2026,average_change,111,89,133,gain,reported,,30+,False,direct,Belfast North
-constituency_by_income,N05000002|lower,council_tax_swap,2026,average_change,222,200,244,gain,reported,,30+,False,direct,Belfast North
-constituency_by_income,N05000002|lower,council_tax_swap,2026,share_gaining,0.66,0.55,0.77,,reported,,30+,False,direct,Belfast North
-constituency_by_income,N05000002|lower,council_tax_swap,2026,share_losing,0.33,0.22,0.44,,reported,,30+,False,direct,Belfast North
-constituency_by_income,N05000002|middle,council_tax_swap,2026,average_change,,,,,withheld,disclosure_control,,False,direct,Belfast North
-constituency_by_income,N05000002|middle,council_tax_swap,2026,share_gaining,,,,,withheld,disclosure_control,,False,direct,Belfast North
-constituency_by_income,N05000002|middle,council_tax_swap,2026,share_losing,,,,,withheld,disclosure_control,,False,direct,Belfast North
-constituency_by_income,N05000002|upper,council_tax_swap,2026,average_change,-333,-355,-311,loss,reported,,30+,False,direct,Belfast North
-constituency_by_income,N05000002|upper,council_tax_swap,2026,share_gaining,0.11,0,0.22,,reported,,30+,False,direct,Belfast North
-constituency_by_income,N05000002|upper,council_tax_swap,2026,share_losing,0.88,0.77,0.99,,reported,,30+,False,direct,Belfast North
-constituency_by_wealth,N05000002|lower,council_tax_swap,2026,average_change,,,,,withheld,disclosure_control,,False,direct,Belfast North
-constituency_by_wealth,N05000002|lower,council_tax_swap,2026,share_gaining,,,,,withheld,disclosure_control,,False,direct,Belfast North
-constituency_by_wealth,N05000002|lower,council_tax_swap,2026,share_losing,,,,,withheld,disclosure_control,,False,direct,Belfast North
-constituency_by_wealth,N05000002|middle,council_tax_swap,2026,average_change,-333,-355,-311,loss,reported,,30+,False,direct,Belfast North
-constituency_by_wealth,N05000002|middle,council_tax_swap,2026,share_gaining,0.11,0,0.22,,reported,,30+,False,direct,Belfast North
-constituency_by_wealth,N05000002|middle,council_tax_swap,2026,share_losing,0.88,0.77,0.99,,reported,,30+,False,direct,Belfast North
-constituency_by_wealth,N05000002|upper,council_tax_swap,2026,average_change,-222,-244,-200,loss,reported,,30+,False,direct,Belfast North
-constituency_by_wealth,N05000002|upper,council_tax_swap,2026,share_gaining,0.22,0.11,0.33,,reported,,30+,False,direct,Belfast North
-constituency_by_wealth,N05000002|upper,council_tax_swap,2026,share_losing,0.77,0.66,0.88,,reported,,30+,False,direct,Belfast North
-constituency,N05000002,council_tax_sdlt_swap,2026,average_change,-222,-244,-200,loss,reported,,30+,False,direct,Belfast North
-constituency,N05000002,council_tax_sdlt_swap,2026,relative_change,-0.0222,-0.0244,-0.02,loss,reported,,30+,False,direct,Belfast North
-constituency,N05000002,council_tax_sdlt_swap,2026,share_gaining,0.22,0.11,0.33,,reported,,30+,False,direct,Belfast North
-constituency,N05000002,council_tax_sdlt_swap,2026,share_losing,0.77,0.66,0.88,,reported,,30+,False,direct,Belfast North
-constituency,N05000002,council_tax_sdlt_swap,2026,share_no_change,0.01,0,0.02,,reported,,30+,False,direct,Belfast North
-constituency,N05000002,council_tax_sdlt_swap.council_tax,2026,average_change,444,422,466,gain,reported,,30+,False,direct,Belfast North
-constituency,N05000002,council_tax_sdlt_swap.stamp_duty,2026,average_change,111,89,133,gain,reported,,30+,False,direct,Belfast North
-constituency,N05000002,council_tax_sdlt_swap.land_value_tax,2026,average_change,-888,-910,-866,loss,reported,,30+,False,direct,Belfast North
-constituency,N05000002,council_tax_sdlt_swap.other,2026,average_change,111,89,133,gain,reported,,30+,False,direct,Belfast North
-constituency_by_income,N05000002|lower,council_tax_sdlt_swap,2026,average_change,-222,-244,-200,loss,reported,,30+,False,direct,Belfast North
-constituency_by_income,N05000002|lower,council_tax_sdlt_swap,2026,share_gaining,0.22,0.11,0.33,,reported,,30+,False,direct,Belfast North
-constituency_by_income,N05000002|lower,council_tax_sdlt_swap,2026,share_losing,0.77,0.66,0.88,,reported,,30+,False,direct,Belfast North
-constituency_by_income,N05000002|middle,council_tax_sdlt_swap,2026,average_change,-111,-133,-89,loss,approximate,thin_support,10–29,False,direct,Belfast North
-constituency_by_income,N05000002|middle,council_tax_sdlt_swap,2026,share_gaining,0.33,0.22,0.44,,approximate,thin_support,10–29,False,direct,Belfast North
-constituency_by_income,N05000002|middle,council_tax_sdlt_swap,2026,share_losing,0.66,0.55,0.77,,approximate,thin_support,10–29,False,direct,Belfast North
-constituency_by_income,N05000002|upper,council_tax_sdlt_swap,2026,average_change,0,0,0,no_change,reported,,<10,False,direct,Belfast North
-constituency_by_income,N05000002|upper,council_tax_sdlt_swap,2026,share_gaining,0,0,0,,reported,,<10,False,direct,Belfast North
-constituency_by_income,N05000002|upper,council_tax_sdlt_swap,2026,share_losing,0,0,0,,reported,,<10,False,direct,Belfast North
-constituency_by_wealth,N05000002|lower,council_tax_sdlt_swap,2026,average_change,-111,-133,-89,loss,approximate,thin_support,10–29,False,direct,Belfast North
-constituency_by_wealth,N05000002|lower,council_tax_sdlt_swap,2026,share_gaining,0.33,0.22,0.44,,approximate,thin_support,10–29,False,direct,Belfast North
-constituency_by_wealth,N05000002|lower,council_tax_sdlt_swap,2026,share_losing,0.66,0.55,0.77,,approximate,thin_support,10–29,False,direct,Belfast North
-constituency_by_wealth,N05000002|middle,council_tax_sdlt_swap,2026,average_change,0,0,0,no_change,reported,,<10,False,direct,Belfast North
-constituency_by_wealth,N05000002|middle,council_tax_sdlt_swap,2026,share_gaining,0,0,0,,reported,,<10,False,direct,Belfast North
-constituency_by_wealth,N05000002|middle,council_tax_sdlt_swap,2026,share_losing,0,0,0,,reported,,<10,False,direct,Belfast North
-constituency_by_wealth,N05000002|upper,council_tax_sdlt_swap,2026,average_change,,,,,withheld,disclosure_control,,False,direct,Belfast North
-constituency_by_wealth,N05000002|upper,council_tax_sdlt_swap,2026,share_gaining,,,,,withheld,disclosure_control,,False,direct,Belfast North
-constituency_by_wealth,N05000002|upper,council_tax_sdlt_swap,2026,share_losing,,,,,withheld,disclosure_control,,False,direct,Belfast North
-constituency,N05000003,council_tax_swap,2026,average_change,333,311,355,gain,reported,,30+,False,direct,Belfast South and Mid Down
-constituency,N05000003,council_tax_swap,2026,relative_change,0.0333,0.0311,0.0355,gain,reported,,30+,False,direct,Belfast South and Mid Down
-constituency,N05000003,council_tax_swap,2026,share_gaining,0.77,0.66,0.88,,reported,,30+,False,direct,Belfast South and Mid Down
-constituency,N05000003,council_tax_swap,2026,share_losing,0.22,0.11,0.33,,reported,,30+,False,direct,Belfast South and Mid Down
-constituency,N05000003,council_tax_swap,2026,share_no_change,0.01,0,0.02,,reported,,30+,False,direct,Belfast South and Mid Down
-constituency,N05000003,council_tax_swap.council_tax,2026,average_change,444,422,466,gain,reported,,30+,False,direct,Belfast South and Mid Down
-constituency,N05000003,council_tax_swap.land_value_tax,2026,average_change,-222,-244,-200,loss,reported,,30+,False,direct,Belfast South and Mid Down
-constituency,N05000003,council_tax_swap.other,2026,average_change,111,89,133,gain,reported,,30+,False,direct,Belfast South and Mid Down
-constituency_by_income,N05000003|lower,council_tax_swap,2026,average_change,,,,,withheld,disclosure_control,,False,direct,Belfast South and Mid Down
-constituency_by_income,N05000003|lower,council_tax_swap,2026,share_gaining,,,,,withheld,disclosure_control,,False,direct,Belfast South and Mid Down
-constituency_by_income,N05000003|lower,council_tax_swap,2026,share_losing,,,,,withheld,disclosure_control,,False,direct,Belfast South and Mid Down
-constituency_by_income,N05000003|middle,council_tax_swap,2026,average_change,-333,-355,-311,loss,reported,,30+,False,direct,Belfast South and Mid Down
-constituency_by_income,N05000003|middle,council_tax_swap,2026,share_gaining,0.11,0,0.22,,reported,,30+,False,direct,Belfast South and Mid Down
-constituency_by_income,N05000003|middle,council_tax_swap,2026,share_losing,0.88,0.77,0.99,,reported,,30+,False,direct,Belfast South and Mid Down
-constituency_by_income,N05000003|upper,council_tax_swap,2026,average_change,-222,-244,-200,loss,reported,,30+,False,direct,Belfast South and Mid Down
-constituency_by_income,N05000003|upper,council_tax_swap,2026,share_gaining,0.22,0.11,0.33,,reported,,30+,False,direct,Belfast South and Mid Down
-constituency_by_income,N05000003|upper,council_tax_swap,2026,share_losing,0.77,0.66,0.88,,reported,,30+,False,direct,Belfast South and Mid Down
-constituency_by_wealth,N05000003|lower,council_tax_swap,2026,average_change,-333,-355,-311,loss,reported,,30+,False,direct,Belfast South and Mid Down
-constituency_by_wealth,N05000003|lower,council_tax_swap,2026,share_gaining,0.11,0,0.22,,reported,,30+,False,direct,Belfast South and Mid Down
-constituency_by_wealth,N05000003|lower,council_tax_swap,2026,share_losing,0.88,0.77,0.99,,reported,,30+,False,direct,Belfast South and Mid Down
-constituency_by_wealth,N05000003|middle,council_tax_swap,2026,average_change,-222,-244,-200,loss,reported,,30+,False,direct,Belfast South and Mid Down
-constituency_by_wealth,N05000003|middle,council_tax_swap,2026,share_gaining,0.22,0.11,0.33,,reported,,30+,False,direct,Belfast South and Mid Down
-constituency_by_wealth,N05000003|middle,council_tax_swap,2026,share_losing,0.77,0.66,0.88,,reported,,30+,False,direct,Belfast South and Mid Down
-constituency_by_wealth,N05000003|upper,council_tax_swap,2026,average_change,-111,-133,-89,loss,approximate,thin_support,10–29,False,direct,Belfast South and Mid Down
-constituency_by_wealth,N05000003|upper,council_tax_swap,2026,share_gaining,0.33,0.22,0.44,,approximate,thin_support,10–29,False,direct,Belfast South and Mid Down
-constituency_by_wealth,N05000003|upper,council_tax_swap,2026,share_losing,0.66,0.55,0.77,,approximate,thin_support,10–29,False,direct,Belfast South and Mid Down
-constituency,N05000003,council_tax_sdlt_swap,2026,average_change,-111,-133,-89,loss,reported,,30+,False,direct,Belfast South and Mid Down
-constituency,N05000003,council_tax_sdlt_swap,2026,relative_change,-0.0111,-0.0133,-0.0089,loss,reported,,30+,False,direct,Belfast South and Mid Down
-constituency,N05000003,council_tax_sdlt_swap,2026,share_gaining,0.33,0.22,0.44,,reported,,30+,False,direct,Belfast South and Mid Down
-constituency,N05000003,council_tax_sdlt_swap,2026,share_losing,0.66,0.55,0.77,,reported,,30+,False,direct,Belfast South and Mid Down
-constituency,N05000003,council_tax_sdlt_swap,2026,share_no_change,0.01,0,0.02,,reported,,30+,False,direct,Belfast South and Mid Down
-constituency,N05000003,council_tax_sdlt_swap.council_tax,2026,average_change,444,422,466,gain,reported,,30+,False,direct,Belfast South and Mid Down
-constituency,N05000003,council_tax_sdlt_swap.stamp_duty,2026,average_change,111,89,133,gain,reported,,30+,False,direct,Belfast South and Mid Down
-constituency,N05000003,council_tax_sdlt_swap.land_value_tax,2026,average_change,-777,-799,-755,loss,reported,,30+,False,direct,Belfast South and Mid Down
-constituency,N05000003,council_tax_sdlt_swap.other,2026,average_change,111,89,133,gain,reported,,30+,False,direct,Belfast South and Mid Down
-constituency_by_income,N05000003|lower,council_tax_sdlt_swap,2026,average_change,-111,-133,-89,loss,approximate,thin_support,10–29,False,direct,Belfast South and Mid Down
-constituency_by_income,N05000003|lower,council_tax_sdlt_swap,2026,share_gaining,0.33,0.22,0.44,,approximate,thin_support,10–29,False,direct,Belfast South and Mid Down
-constituency_by_income,N05000003|lower,council_tax_sdlt_swap,2026,share_losing,0.66,0.55,0.77,,approximate,thin_support,10–29,False,direct,Belfast South and Mid Down
-constituency_by_income,N05000003|middle,council_tax_sdlt_swap,2026,average_change,0,0,0,no_change,reported,,<10,False,direct,Belfast South and Mid Down
-constituency_by_income,N05000003|middle,council_tax_sdlt_swap,2026,share_gaining,0,0,0,,reported,,<10,False,direct,Belfast South and Mid Down
-constituency_by_income,N05000003|middle,council_tax_sdlt_swap,2026,share_losing,0,0,0,,reported,,<10,False,direct,Belfast South and Mid Down
-constituency_by_income,N05000003|upper,council_tax_sdlt_swap,2026,average_change,,,,,withheld,disclosure_control,,False,direct,Belfast South and Mid Down
-constituency_by_income,N05000003|upper,council_tax_sdlt_swap,2026,share_gaining,,,,,withheld,disclosure_control,,False,direct,Belfast South and Mid Down
-constituency_by_income,N05000003|upper,council_tax_sdlt_swap,2026,share_losing,,,,,withheld,disclosure_control,,False,direct,Belfast South and Mid Down
-constituency_by_wealth,N05000003|lower,council_tax_sdlt_swap,2026,average_change,0,0,0,no_change,reported,,<10,False,direct,Belfast South and Mid Down
-constituency_by_wealth,N05000003|lower,council_tax_sdlt_swap,2026,share_gaining,0,0,0,,reported,,<10,False,direct,Belfast South and Mid Down
-constituency_by_wealth,N05000003|lower,council_tax_sdlt_swap,2026,share_losing,0,0,0,,reported,,<10,False,direct,Belfast South and Mid Down
-constituency_by_wealth,N05000003|middle,council_tax_sdlt_swap,2026,average_change,,,,,withheld,disclosure_control,,False,direct,Belfast South and Mid Down
-constituency_by_wealth,N05000003|middle,council_tax_sdlt_swap,2026,share_gaining,,,,,withheld,disclosure_control,,False,direct,Belfast South and Mid Down
-constituency_by_wealth,N05000003|middle,council_tax_sdlt_swap,2026,share_losing,,,,,withheld,disclosure_control,,False,direct,Belfast South and Mid Down
-constituency_by_wealth,N05000003|upper,council_tax_sdlt_swap,2026,average_change,222,200,244,gain,approximate,thin_support,10–29,False,direct,Belfast South and Mid Down
-constituency_by_wealth,N05000003|upper,council_tax_sdlt_swap,2026,share_gaining,0.66,0.55,0.77,,approximate,thin_support,10–29,False,direct,Belfast South and Mid Down
-constituency_by_wealth,N05000003|upper,council_tax_sdlt_swap,2026,share_losing,0.33,0.22,0.44,,approximate,thin_support,10–29,False,direct,Belfast South and Mid Down
-constituency,N05000004,council_tax_swap,2026,average_change,-333,-355,-311,loss,reported,,30+,False,direct,Belfast West
-constituency,N05000004,council_tax_swap,2026,relative_change,-0.0333,-0.0355,-0.0311,loss,reported,,30+,False,direct,Belfast West
-constituency,N05000004,council_tax_swap,2026,share_gaining,0.11,0,0.22,,reported,,30+,False,direct,Belfast West
-constituency,N05000004,council_tax_swap,2026,share_losing,0.88,0.77,0.99,,reported,,30+,False,direct,Belfast West
-constituency,N05000004,council_tax_swap,2026,share_no_change,0.01,0,0.02,,reported,,30+,False,direct,Belfast West
-constituency,N05000004,council_tax_swap.council_tax,2026,average_change,444,422,466,gain,reported,,30+,False,direct,Belfast West
-constituency,N05000004,council_tax_swap.land_value_tax,2026,average_change,-888,-910,-866,loss,reported,,30+,False,direct,Belfast West
-constituency,N05000004,council_tax_swap.other,2026,average_change,111,89,133,gain,reported,,30+,False,direct,Belfast West
-constituency_by_income,N05000004|lower,council_tax_swap,2026,average_change,-333,-355,-311,loss,reported,,30+,False,direct,Belfast West
-constituency_by_income,N05000004|lower,council_tax_swap,2026,share_gaining,0.11,0,0.22,,reported,,30+,False,direct,Belfast West
-constituency_by_income,N05000004|lower,council_tax_swap,2026,share_losing,0.88,0.77,0.99,,reported,,30+,False,direct,Belfast West
-constituency_by_income,N05000004|middle,council_tax_swap,2026,average_change,-222,-244,-200,loss,reported,,30+,False,direct,Belfast West
-constituency_by_income,N05000004|middle,council_tax_swap,2026,share_gaining,0.22,0.11,0.33,,reported,,30+,False,direct,Belfast West
-constituency_by_income,N05000004|middle,council_tax_swap,2026,share_losing,0.77,0.66,0.88,,reported,,30+,False,direct,Belfast West
-constituency_by_income,N05000004|upper,council_tax_swap,2026,average_change,-111,-133,-89,loss,approximate,thin_support,10–29,False,direct,Belfast West
-constituency_by_income,N05000004|upper,council_tax_swap,2026,share_gaining,0.33,0.22,0.44,,approximate,thin_support,10–29,False,direct,Belfast West
-constituency_by_income,N05000004|upper,council_tax_swap,2026,share_losing,0.66,0.55,0.77,,approximate,thin_support,10–29,False,direct,Belfast West
-constituency_by_wealth,N05000004|lower,council_tax_swap,2026,average_change,-222,-244,-200,loss,reported,,30+,False,direct,Belfast West
-constituency_by_wealth,N05000004|lower,council_tax_swap,2026,share_gaining,0.22,0.11,0.33,,reported,,30+,False,direct,Belfast West
-constituency_by_wealth,N05000004|lower,council_tax_swap,2026,share_losing,0.77,0.66,0.88,,reported,,30+,False,direct,Belfast West
-constituency_by_wealth,N05000004|middle,council_tax_swap,2026,average_change,-111,-133,-89,loss,approximate,thin_support,10–29,False,direct,Belfast West
-constituency_by_wealth,N05000004|middle,council_tax_swap,2026,share_gaining,0.33,0.22,0.44,,approximate,thin_support,10–29,False,direct,Belfast West
-constituency_by_wealth,N05000004|middle,council_tax_swap,2026,share_losing,0.66,0.55,0.77,,approximate,thin_support,10–29,False,direct,Belfast West
-constituency_by_wealth,N05000004|upper,council_tax_swap,2026,average_change,0,0,0,no_change,reported,,<10,False,direct,Belfast West
-constituency_by_wealth,N05000004|upper,council_tax_swap,2026,share_gaining,0,0,0,,reported,,<10,False,direct,Belfast West
-constituency_by_wealth,N05000004|upper,council_tax_swap,2026,share_losing,0,0,0,,reported,,<10,False,direct,Belfast West
-constituency,N05000004,council_tax_sdlt_swap,2026,average_change,0,0,0,no_change,reported,,<10,False,direct,Belfast West
-constituency,N05000004,council_tax_sdlt_swap,2026,relative_change,0,0,0,no_change,reported,,<10,False,direct,Belfast West
-constituency,N05000004,council_tax_sdlt_swap,2026,share_gaining,0,0,0,,reported,,<10,False,direct,Belfast West
-constituency,N05000004,council_tax_sdlt_swap,2026,share_losing,0,0,0,,reported,,<10,False,direct,Belfast West
-constituency,N05000004,council_tax_sdlt_swap,2026,share_no_change,1,1,1,,reported,,30+,False,direct,Belfast West
-constituency,N05000004,council_tax_sdlt_swap.council_tax,2026,average_change,444,422,466,gain,reported,,30+,False,direct,Belfast West
-constituency,N05000004,council_tax_sdlt_swap.stamp_duty,2026,average_change,111,89,133,gain,reported,,30+,False,direct,Belfast West
-constituency,N05000004,council_tax_sdlt_swap.land_value_tax,2026,average_change,-666,-688,-644,loss,reported,,30+,False,direct,Belfast West
-constituency,N05000004,council_tax_sdlt_swap.other,2026,average_change,111,89,133,gain,reported,,30+,False,direct,Belfast West
-constituency_by_income,N05000004|lower,council_tax_sdlt_swap,2026,average_change,0,0,0,no_change,reported,,<10,False,direct,Belfast West
-constituency_by_income,N05000004|lower,council_tax_sdlt_swap,2026,share_gaining,0,0,0,,reported,,<10,False,direct,Belfast West
-constituency_by_income,N05000004|lower,council_tax_sdlt_swap,2026,share_losing,0,0,0,,reported,,<10,False,direct,Belfast West
-constituency_by_income,N05000004|middle,council_tax_sdlt_swap,2026,average_change,,,,,withheld,disclosure_control,,False,direct,Belfast West
-constituency_by_income,N05000004|middle,council_tax_sdlt_swap,2026,share_gaining,,,,,withheld,disclosure_control,,False,direct,Belfast West
-constituency_by_income,N05000004|middle,council_tax_sdlt_swap,2026,share_losing,,,,,withheld,disclosure_control,,False,direct,Belfast West
-constituency_by_income,N05000004|upper,council_tax_sdlt_swap,2026,average_change,222,200,244,gain,approximate,thin_support,10–29,False,direct,Belfast West
-constituency_by_income,N05000004|upper,council_tax_sdlt_swap,2026,share_gaining,0.66,0.55,0.77,,approximate,thin_support,10–29,False,direct,Belfast West
-constituency_by_income,N05000004|upper,council_tax_sdlt_swap,2026,share_losing,0.33,0.22,0.44,,approximate,thin_support,10–29,False,direct,Belfast West
-constituency_by_wealth,N05000004|lower,council_tax_sdlt_swap,2026,average_change,,,,,withheld,disclosure_control,,False,direct,Belfast West
-constituency_by_wealth,N05000004|lower,council_tax_sdlt_swap,2026,share_gaining,,,,,withheld,disclosure_control,,False,direct,Belfast West
-constituency_by_wealth,N05000004|lower,council_tax_sdlt_swap,2026,share_losing,,,,,withheld,disclosure_control,,False,direct,Belfast West
-constituency_by_wealth,N05000004|middle,council_tax_sdlt_swap,2026,average_change,222,200,244,gain,approximate,thin_support,10–29,False,direct,Belfast West
-constituency_by_wealth,N05000004|middle,council_tax_sdlt_swap,2026,share_gaining,0.66,0.55,0.77,,approximate,thin_support,10–29,False,direct,Belfast West
-constituency_by_wealth,N05000004|middle,council_tax_sdlt_swap,2026,share_losing,0.33,0.22,0.44,,approximate,thin_support,10–29,False,direct,Belfast West
-constituency_by_wealth,N05000004|upper,council_tax_sdlt_swap,2026,average_change,333,311,355,gain,reported,,30+,False,direct,Belfast West
-constituency_by_wealth,N05000004|upper,council_tax_sdlt_swap,2026,share_gaining,0.77,0.66,0.88,,reported,,30+,False,direct,Belfast West
-constituency_by_wealth,N05000004|upper,council_tax_sdlt_swap,2026,share_losing,0.22,0.11,0.33,,reported,,30+,False,direct,Belfast West
-constituency,N05000005,council_tax_swap,2026,average_change,-222,-244,-200,loss,reported,,30+,False,direct,East Antrim
-constituency,N05000005,council_tax_swap,2026,relative_change,-0.0222,-0.0244,-0.02,loss,reported,,30+,False,direct,East Antrim
-constituency,N05000005,council_tax_swap,2026,share_gaining,0.22,0.11,0.33,,reported,,30+,False,direct,East Antrim
-constituency,N05000005,council_tax_swap,2026,share_losing,0.77,0.66,0.88,,reported,,30+,False,direct,East Antrim
-constituency,N05000005,council_tax_swap,2026,share_no_change,0.01,0,0.02,,reported,,30+,False,direct,East Antrim
-constituency,N05000005,council_tax_swap.council_tax,2026,average_change,444,422,466,gain,reported,,30+,False,direct,East Antrim
-constituency,N05000005,council_tax_swap.land_value_tax,2026,average_change,-777,-799,-755,loss,reported,,30+,False,direct,East Antrim
-constituency,N05000005,council_tax_swap.other,2026,average_change,111,89,133,gain,reported,,30+,False,direct,East Antrim
-constituency_by_income,N05000005|lower,council_tax_swap,2026,average_change,-222,-244,-200,loss,reported,,30+,False,direct,East Antrim
-constituency_by_income,N05000005|lower,council_tax_swap,2026,share_gaining,0.22,0.11,0.33,,reported,,30+,False,direct,East Antrim
-constituency_by_income,N05000005|lower,council_tax_swap,2026,share_losing,0.77,0.66,0.88,,reported,,30+,False,direct,East Antrim
-constituency_by_income,N05000005|middle,council_tax_swap,2026,average_change,-111,-133,-89,loss,approximate,thin_support,10–29,False,direct,East Antrim
-constituency_by_income,N05000005|middle,council_tax_swap,2026,share_gaining,0.33,0.22,0.44,,approximate,thin_support,10–29,False,direct,East Antrim
-constituency_by_income,N05000005|middle,council_tax_swap,2026,share_losing,0.66,0.55,0.77,,approximate,thin_support,10–29,False,direct,East Antrim
-constituency_by_income,N05000005|upper,council_tax_swap,2026,average_change,0,0,0,no_change,reported,,<10,False,direct,East Antrim
-constituency_by_income,N05000005|upper,council_tax_swap,2026,share_gaining,0,0,0,,reported,,<10,False,direct,East Antrim
-constituency_by_income,N05000005|upper,council_tax_swap,2026,share_losing,0,0,0,,reported,,<10,False,direct,East Antrim
-constituency_by_wealth,N05000005|lower,council_tax_swap,2026,average_change,-111,-133,-89,loss,approximate,thin_support,10–29,False,direct,East Antrim
-constituency_by_wealth,N05000005|lower,council_tax_swap,2026,share_gaining,0.33,0.22,0.44,,approximate,thin_support,10–29,False,direct,East Antrim
-constituency_by_wealth,N05000005|lower,council_tax_swap,2026,share_losing,0.66,0.55,0.77,,approximate,thin_support,10–29,False,direct,East Antrim
-constituency_by_wealth,N05000005|middle,council_tax_swap,2026,average_change,0,0,0,no_change,reported,,<10,False,direct,East Antrim
-constituency_by_wealth,N05000005|middle,council_tax_swap,2026,share_gaining,0,0,0,,reported,,<10,False,direct,East Antrim
-constituency_by_wealth,N05000005|middle,council_tax_swap,2026,share_losing,0,0,0,,reported,,<10,False,direct,East Antrim
-constituency_by_wealth,N05000005|upper,council_tax_swap,2026,average_change,,,,,withheld,disclosure_control,,False,direct,East Antrim
-constituency_by_wealth,N05000005|upper,council_tax_swap,2026,share_gaining,,,,,withheld,disclosure_control,,False,direct,East Antrim
-constituency_by_wealth,N05000005|upper,council_tax_swap,2026,share_losing,,,,,withheld,disclosure_control,,False,direct,East Antrim
-constituency,N05000005,council_tax_sdlt_swap,2026,average_change,111,89,133,gain,reported,,30+,False,direct,East Antrim
-constituency,N05000005,council_tax_sdlt_swap,2026,relative_change,0.0111,0.0089,0.0133,gain,reported,,30+,False,direct,East Antrim
-constituency,N05000005,council_tax_sdlt_swap,2026,share_gaining,0.55,0.44,0.66,,reported,,30+,False,direct,East Antrim
-constituency,N05000005,council_tax_sdlt_swap,2026,share_losing,0.44,0.33,0.55,,reported,,30+,False,direct,East Antrim
-constituency,N05000005,council_tax_sdlt_swap,2026,share_no_change,0.01,0,0.02,,reported,,30+,False,direct,East Antrim
-constituency,N05000005,council_tax_sdlt_swap.council_tax,2026,average_change,444,422,466,gain,reported,,30+,False,direct,East Antrim
-constituency,N05000005,council_tax_sdlt_swap.stamp_duty,2026,average_change,111,89,133,gain,reported,,30+,False,direct,East Antrim
-constituency,N05000005,council_tax_sdlt_swap.land_value_tax,2026,average_change,-555,-577,-533,loss,reported,,30+,False,direct,East Antrim
-constituency,N05000005,council_tax_sdlt_swap.other,2026,average_change,110,88,132,gain,reported,,30+,False,direct,East Antrim
-constituency_by_income,N05000005|lower,council_tax_sdlt_swap,2026,average_change,,,,,withheld,disclosure_control,,False,direct,East Antrim
-constituency_by_income,N05000005|lower,council_tax_sdlt_swap,2026,share_gaining,,,,,withheld,disclosure_control,,False,direct,East Antrim
-constituency_by_income,N05000005|lower,council_tax_sdlt_swap,2026,share_losing,,,,,withheld,disclosure_control,,False,direct,East Antrim
-constituency_by_income,N05000005|middle,council_tax_sdlt_swap,2026,average_change,222,200,244,gain,approximate,thin_support,10–29,False,direct,East Antrim
-constituency_by_income,N05000005|middle,council_tax_sdlt_swap,2026,share_gaining,0.66,0.55,0.77,,approximate,thin_support,10–29,False,direct,East Antrim
-constituency_by_income,N05000005|middle,council_tax_sdlt_swap,2026,share_losing,0.33,0.22,0.44,,approximate,thin_support,10–29,False,direct,East Antrim
-constituency_by_income,N05000005|upper,council_tax_sdlt_swap,2026,average_change,333,311,355,gain,reported,,30+,False,direct,East Antrim
-constituency_by_income,N05000005|upper,council_tax_sdlt_swap,2026,share_gaining,0.77,0.66,0.88,,reported,,30+,False,direct,East Antrim
-constituency_by_income,N05000005|upper,council_tax_sdlt_swap,2026,share_losing,0.22,0.11,0.33,,reported,,30+,False,direct,East Antrim
-constituency_by_wealth,N05000005|lower,council_tax_sdlt_swap,2026,average_change,222,200,244,gain,approximate,thin_support,10–29,False,direct,East Antrim
-constituency_by_wealth,N05000005|lower,council_tax_sdlt_swap,2026,share_gaining,0.66,0.55,0.77,,approximate,thin_support,10–29,False,direct,East Antrim
-constituency_by_wealth,N05000005|lower,council_tax_sdlt_swap,2026,share_losing,0.33,0.22,0.44,,approximate,thin_support,10–29,False,direct,East Antrim
-constituency_by_wealth,N05000005|middle,council_tax_sdlt_swap,2026,average_change,333,311,355,gain,reported,,30+,False,direct,East Antrim
-constituency_by_wealth,N05000005|middle,council_tax_sdlt_swap,2026,share_gaining,0.77,0.66,0.88,,reported,,30+,False,direct,East Antrim
-constituency_by_wealth,N05000005|middle,council_tax_sdlt_swap,2026,share_losing,0.22,0.11,0.33,,reported,,30+,False,direct,East Antrim
-constituency_by_wealth,N05000005|upper,council_tax_sdlt_swap,2026,average_change,-333,-355,-311,loss,reported,,30+,False,direct,East Antrim
-constituency_by_wealth,N05000005|upper,council_tax_sdlt_swap,2026,share_gaining,0.11,0,0.22,,reported,,30+,False,direct,East Antrim
-constituency_by_wealth,N05000005|upper,council_tax_sdlt_swap,2026,share_losing,0.88,0.77,0.99,,reported,,30+,False,direct,East Antrim
-constituency,N05000006,council_tax_swap,2026,average_change,-111,-133,-89,loss,reported,,30+,False,direct,East Londonderry
-constituency,N05000006,council_tax_swap,2026,relative_change,-0.0111,-0.0133,-0.0089,loss,reported,,30+,False,direct,East Londonderry
-constituency,N05000006,council_tax_swap,2026,share_gaining,0.33,0.22,0.44,,reported,,30+,False,direct,East Londonderry
-constituency,N05000006,council_tax_swap,2026,share_losing,0.66,0.55,0.77,,reported,,30+,False,direct,East Londonderry
-constituency,N05000006,council_tax_swap,2026,share_no_change,0.01,0,0.02,,reported,,30+,False,direct,East Londonderry
-constituency,N05000006,council_tax_swap.council_tax,2026,average_change,444,422,466,gain,reported,,30+,False,direct,East Londonderry
-constituency,N05000006,council_tax_swap.land_value_tax,2026,average_change,-666,-688,-644,loss,reported,,30+,False,direct,East Londonderry
-constituency,N05000006,council_tax_swap.other,2026,average_change,111,89,133,gain,reported,,30+,False,direct,East Londonderry
-constituency_by_income,N05000006|lower,council_tax_swap,2026,average_change,-111,-133,-89,loss,approximate,thin_support,10–29,False,direct,East Londonderry
-constituency_by_income,N05000006|lower,council_tax_swap,2026,share_gaining,0.33,0.22,0.44,,approximate,thin_support,10–29,False,direct,East Londonderry
-constituency_by_income,N05000006|lower,council_tax_swap,2026,share_losing,0.66,0.55,0.77,,approximate,thin_support,10–29,False,direct,East Londonderry
-constituency_by_income,N05000006|middle,council_tax_swap,2026,average_change,0,0,0,no_change,reported,,<10,False,direct,East Londonderry
-constituency_by_income,N05000006|middle,council_tax_swap,2026,share_gaining,0,0,0,,reported,,<10,False,direct,East Londonderry
-constituency_by_income,N05000006|middle,council_tax_swap,2026,share_losing,0,0,0,,reported,,<10,False,direct,East Londonderry
-constituency_by_income,N05000006|upper,council_tax_swap,2026,average_change,,,,,withheld,disclosure_control,,False,direct,East Londonderry
-constituency_by_income,N05000006|upper,council_tax_swap,2026,share_gaining,,,,,withheld,disclosure_control,,False,direct,East Londonderry
-constituency_by_income,N05000006|upper,council_tax_swap,2026,share_losing,,,,,withheld,disclosure_control,,False,direct,East Londonderry
-constituency_by_wealth,N05000006|lower,council_tax_swap,2026,average_change,0,0,0,no_change,reported,,<10,False,direct,East Londonderry
-constituency_by_wealth,N05000006|lower,council_tax_swap,2026,share_gaining,0,0,0,,reported,,<10,False,direct,East Londonderry
-constituency_by_wealth,N05000006|lower,council_tax_swap,2026,share_losing,0,0,0,,reported,,<10,False,direct,East Londonderry
-constituency_by_wealth,N05000006|middle,council_tax_swap,2026,average_change,,,,,withheld,disclosure_control,,False,direct,East Londonderry
-constituency_by_wealth,N05000006|middle,council_tax_swap,2026,share_gaining,,,,,withheld,disclosure_control,,False,direct,East Londonderry
-constituency_by_wealth,N05000006|middle,council_tax_swap,2026,share_losing,,,,,withheld,disclosure_control,,False,direct,East Londonderry
-constituency_by_wealth,N05000006|upper,council_tax_swap,2026,average_change,222,200,244,gain,approximate,thin_support,10–29,False,direct,East Londonderry
-constituency_by_wealth,N05000006|upper,council_tax_swap,2026,share_gaining,0.66,0.55,0.77,,approximate,thin_support,10–29,False,direct,East Londonderry
-constituency_by_wealth,N05000006|upper,council_tax_swap,2026,share_losing,0.33,0.22,0.44,,approximate,thin_support,10–29,False,direct,East Londonderry
-constituency,N05000006,council_tax_sdlt_swap,2026,average_change,222,200,244,gain,reported,,30+,False,direct,East Londonderry
-constituency,N05000006,council_tax_sdlt_swap,2026,relative_change,0.0222,0.02,0.0244,gain,reported,,30+,False,direct,East Londonderry
-constituency,N05000006,council_tax_sdlt_swap,2026,share_gaining,0.66,0.55,0.77,,reported,,30+,False,direct,East Londonderry
-constituency,N05000006,council_tax_sdlt_swap,2026,share_losing,0.33,0.22,0.44,,reported,,30+,False,direct,East Londonderry
-constituency,N05000006,council_tax_sdlt_swap,2026,share_no_change,0.01,0,0.02,,reported,,30+,False,direct,East Londonderry
-constituency,N05000006,council_tax_sdlt_swap.council_tax,2026,average_change,,,,,withheld,disclosure_control,,False,direct,East Londonderry
-constituency,N05000006,council_tax_sdlt_swap.stamp_duty,2026,average_change,111,89,133,gain,reported,,30+,False,direct,East Londonderry
-constituency,N05000006,council_tax_sdlt_swap.land_value_tax,2026,average_change,-444,-466,-422,loss,reported,,30+,False,direct,East Londonderry
-constituency,N05000006,council_tax_sdlt_swap.other,2026,average_change,,,,,withheld,disclosure_control,,False,direct,East Londonderry
-constituency_by_income,N05000006|lower,council_tax_sdlt_swap,2026,average_change,222,200,244,gain,approximate,thin_support,10–29,False,direct,East Londonderry
-constituency_by_income,N05000006|lower,council_tax_sdlt_swap,2026,share_gaining,0.66,0.55,0.77,,approximate,thin_support,10–29,False,direct,East Londonderry
-constituency_by_income,N05000006|lower,council_tax_sdlt_swap,2026,share_losing,0.33,0.22,0.44,,approximate,thin_support,10–29,False,direct,East Londonderry
-constituency_by_income,N05000006|middle,council_tax_sdlt_swap,2026,average_change,333,311,355,gain,reported,,30+,False,direct,East Londonderry
-constituency_by_income,N05000006|middle,council_tax_sdlt_swap,2026,share_gaining,0.77,0.66,0.88,,reported,,30+,False,direct,East Londonderry
-constituency_by_income,N05000006|middle,council_tax_sdlt_swap,2026,share_losing,0.22,0.11,0.33,,reported,,30+,False,direct,East Londonderry
-constituency_by_income,N05000006|upper,council_tax_sdlt_swap,2026,average_change,-333,-355,-311,loss,reported,,30+,False,direct,East Londonderry
-constituency_by_income,N05000006|upper,council_tax_sdlt_swap,2026,share_gaining,0.11,0,0.22,,reported,,30+,False,direct,East Londonderry
-constituency_by_income,N05000006|upper,council_tax_sdlt_swap,2026,share_losing,0.88,0.77,0.99,,reported,,30+,False,direct,East Londonderry
-constituency_by_wealth,N05000006|lower,council_tax_sdlt_swap,2026,average_change,333,311,355,gain,reported,,30+,False,direct,East Londonderry
-constituency_by_wealth,N05000006|lower,council_tax_sdlt_swap,2026,share_gaining,0.77,0.66,0.88,,reported,,30+,False,direct,East Londonderry
-constituency_by_wealth,N05000006|lower,council_tax_sdlt_swap,2026,share_losing,0.22,0.11,0.33,,reported,,30+,False,direct,East Londonderry
-constituency_by_wealth,N05000006|middle,council_tax_sdlt_swap,2026,average_change,-333,-355,-311,loss,reported,,30+,False,direct,East Londonderry
-constituency_by_wealth,N05000006|middle,council_tax_sdlt_swap,2026,share_gaining,0.11,0,0.22,,reported,,30+,False,direct,East Londonderry
-constituency_by_wealth,N05000006|middle,council_tax_sdlt_swap,2026,share_losing,0.88,0.77,0.99,,reported,,30+,False,direct,East Londonderry
-constituency_by_wealth,N05000006|upper,council_tax_sdlt_swap,2026,average_change,-222,-244,-200,loss,approximate,thin_support,10–29,False,direct,East Londonderry
-constituency_by_wealth,N05000006|upper,council_tax_sdlt_swap,2026,share_gaining,0.22,0.11,0.33,,approximate,thin_support,10–29,False,direct,East Londonderry
-constituency_by_wealth,N05000006|upper,council_tax_sdlt_swap,2026,share_losing,0.77,0.66,0.88,,approximate,thin_support,10–29,False,direct,East Londonderry
-constituency,N05000007,council_tax_swap,2026,average_change,0,0,0,no_change,reported,,<10,False,direct,Fermanagh and South Tyrone
-constituency,N05000007,council_tax_swap,2026,relative_change,0,0,0,no_change,reported,,<10,False,direct,Fermanagh and South Tyrone
-constituency,N05000007,council_tax_swap,2026,share_gaining,0,0,0,,reported,,<10,False,direct,Fermanagh and South Tyrone
-constituency,N05000007,council_tax_swap,2026,share_losing,0,0,0,,reported,,<10,False,direct,Fermanagh and South Tyrone
-constituency,N05000007,council_tax_swap,2026,share_no_change,1,1,1,,reported,,30+,False,direct,Fermanagh and South Tyrone
-constituency,N05000007,council_tax_swap.council_tax,2026,average_change,444,422,466,gain,reported,,30+,False,direct,Fermanagh and South Tyrone
-constituency,N05000007,council_tax_swap.land_value_tax,2026,average_change,-555,-577,-533,loss,reported,,30+,False,direct,Fermanagh and South Tyrone
-constituency,N05000007,council_tax_swap.other,2026,average_change,111,89,133,gain,reported,,30+,False,direct,Fermanagh and South Tyrone
-constituency_by_income,N05000007|lower,council_tax_swap,2026,average_change,0,0,0,no_change,reported,,<10,False,direct,Fermanagh and South Tyrone
-constituency_by_income,N05000007|lower,council_tax_swap,2026,share_gaining,0,0,0,,reported,,<10,False,direct,Fermanagh and South Tyrone
-constituency_by_income,N05000007|lower,council_tax_swap,2026,share_losing,0,0,0,,reported,,<10,False,direct,Fermanagh and South Tyrone
-constituency_by_income,N05000007|middle,council_tax_swap,2026,average_change,,,,,withheld,disclosure_control,,False,direct,Fermanagh and South Tyrone
-constituency_by_income,N05000007|middle,council_tax_swap,2026,share_gaining,,,,,withheld,disclosure_control,,False,direct,Fermanagh and South Tyrone
-constituency_by_income,N05000007|middle,council_tax_swap,2026,share_losing,,,,,withheld,disclosure_control,,False,direct,Fermanagh and South Tyrone
-constituency_by_income,N05000007|upper,council_tax_swap,2026,average_change,222,200,244,gain,approximate,thin_support,10–29,False,direct,Fermanagh and South Tyrone
-constituency_by_income,N05000007|upper,council_tax_swap,2026,share_gaining,0.66,0.55,0.77,,approximate,thin_support,10–29,False,direct,Fermanagh and South Tyrone
-constituency_by_income,N05000007|upper,council_tax_swap,2026,share_losing,0.33,0.22,0.44,,approximate,thin_support,10–29,False,direct,Fermanagh and South Tyrone
-constituency_by_wealth,N05000007|lower,council_tax_swap,2026,average_change,,,,,withheld,disclosure_control,,False,direct,Fermanagh and South Tyrone
-constituency_by_wealth,N05000007|lower,council_tax_swap,2026,share_gaining,,,,,withheld,disclosure_control,,False,direct,Fermanagh and South Tyrone
-constituency_by_wealth,N05000007|lower,council_tax_swap,2026,share_losing,,,,,withheld,disclosure_control,,False,direct,Fermanagh and South Tyrone
-constituency_by_wealth,N05000007|middle,council_tax_swap,2026,average_change,222,200,244,gain,approximate,thin_support,10–29,False,direct,Fermanagh and South Tyrone
-constituency_by_wealth,N05000007|middle,council_tax_swap,2026,share_gaining,0.66,0.55,0.77,,approximate,thin_support,10–29,False,direct,Fermanagh and South Tyrone
-constituency_by_wealth,N05000007|middle,council_tax_swap,2026,share_losing,0.33,0.22,0.44,,approximate,thin_support,10–29,False,direct,Fermanagh and South Tyrone
-constituency_by_wealth,N05000007|upper,council_tax_swap,2026,average_change,333,311,355,gain,reported,,30+,False,direct,Fermanagh and South Tyrone
-constituency_by_wealth,N05000007|upper,council_tax_swap,2026,share_gaining,0.77,0.66,0.88,,reported,,30+,False,direct,Fermanagh and South Tyrone
-constituency_by_wealth,N05000007|upper,council_tax_swap,2026,share_losing,0.22,0.11,0.33,,reported,,30+,False,direct,Fermanagh and South Tyrone
-constituency,N05000007,council_tax_sdlt_swap,2026,average_change,333,311,355,gain,approximate,thin_support,10–29,False,direct,Fermanagh and South Tyrone
-constituency,N05000007,council_tax_sdlt_swap,2026,relative_change,0.0333,0.0311,0.0355,gain,approximate,thin_support,10–29,False,direct,Fermanagh and South Tyrone
-constituency,N05000007,council_tax_sdlt_swap,2026,share_gaining,0.77,0.66,0.88,,approximate,thin_support,10–29,False,direct,Fermanagh and South Tyrone
-constituency,N05000007,council_tax_sdlt_swap,2026,share_losing,0.22,0.11,0.33,,approximate,thin_support,10–29,False,direct,Fermanagh and South Tyrone
-constituency,N05000007,council_tax_sdlt_swap,2026,share_no_change,0.01,0,0.02,,approximate,thin_support,10–29,False,direct,Fermanagh and South Tyrone
-constituency,N05000007,council_tax_sdlt_swap.council_tax,2026,average_change,444,422,466,gain,approximate,thin_support,10–29,False,direct,Fermanagh and South Tyrone
-constituency,N05000007,council_tax_sdlt_swap.stamp_duty,2026,average_change,111,89,133,gain,approximate,thin_support,10–29,False,direct,Fermanagh and South Tyrone
-constituency,N05000007,council_tax_sdlt_swap.land_value_tax,2026,average_change,-333,-355,-311,loss,approximate,thin_support,10–29,False,direct,Fermanagh and South Tyrone
-constituency,N05000007,council_tax_sdlt_swap.other,2026,average_change,111,89,133,gain,approximate,thin_support,10–29,False,direct,Fermanagh and South Tyrone
-constituency_by_income,N05000007|lower,council_tax_sdlt_swap,2026,average_change,333,311,355,gain,reported,,30+,False,direct,Fermanagh and South Tyrone
-constituency_by_income,N05000007|lower,council_tax_sdlt_swap,2026,share_gaining,0.77,0.66,0.88,,reported,,30+,False,direct,Fermanagh and South Tyrone
-constituency_by_income,N05000007|lower,council_tax_sdlt_swap,2026,share_losing,0.22,0.11,0.33,,reported,,30+,False,direct,Fermanagh and South Tyrone
-constituency_by_income,N05000007|middle,council_tax_sdlt_swap,2026,average_change,-333,-355,-311,loss,reported,,30+,False,direct,Fermanagh and South Tyrone
-constituency_by_income,N05000007|middle,council_tax_sdlt_swap,2026,share_gaining,0.11,0,0.22,,reported,,30+,False,direct,Fermanagh and South Tyrone
-constituency_by_income,N05000007|middle,council_tax_sdlt_swap,2026,share_losing,0.88,0.77,0.99,,reported,,30+,False,direct,Fermanagh and South Tyrone
-constituency_by_income,N05000007|upper,council_tax_sdlt_swap,2026,average_change,-222,-244,-200,loss,approximate,thin_support,10–29,False,direct,Fermanagh and South Tyrone
-constituency_by_income,N05000007|upper,council_tax_sdlt_swap,2026,share_gaining,0.22,0.11,0.33,,approximate,thin_support,10–29,False,direct,Fermanagh and South Tyrone
-constituency_by_income,N05000007|upper,council_tax_sdlt_swap,2026,share_losing,0.77,0.66,0.88,,approximate,thin_support,10–29,False,direct,Fermanagh and South Tyrone
-constituency_by_wealth,N05000007|lower,council_tax_sdlt_swap,2026,average_change,-333,-355,-311,loss,reported,,30+,False,direct,Fermanagh and South Tyrone
-constituency_by_wealth,N05000007|lower,council_tax_sdlt_swap,2026,share_gaining,0.11,0,0.22,,reported,,30+,False,direct,Fermanagh and South Tyrone
-constituency_by_wealth,N05000007|lower,council_tax_sdlt_swap,2026,share_losing,0.88,0.77,0.99,,reported,,30+,False,direct,Fermanagh and South Tyrone
-constituency_by_wealth,N05000007|middle,council_tax_sdlt_swap,2026,average_change,-222,-244,-200,loss,approximate,thin_support,10–29,False,direct,Fermanagh and South Tyrone
-constituency_by_wealth,N05000007|middle,council_tax_sdlt_swap,2026,share_gaining,0.22,0.11,0.33,,approximate,thin_support,10–29,False,direct,Fermanagh and South Tyrone
-constituency_by_wealth,N05000007|middle,council_tax_sdlt_swap,2026,share_losing,0.77,0.66,0.88,,approximate,thin_support,10–29,False,direct,Fermanagh and South Tyrone
-constituency_by_wealth,N05000007|upper,council_tax_sdlt_swap,2026,average_change,,,,,withheld,disclosure_control,,False,direct,Fermanagh and South Tyrone
-constituency_by_wealth,N05000007|upper,council_tax_sdlt_swap,2026,share_gaining,,,,,withheld,disclosure_control,,False,direct,Fermanagh and South Tyrone
-constituency_by_wealth,N05000007|upper,council_tax_sdlt_swap,2026,share_losing,,,,,withheld,disclosure_control,,False,direct,Fermanagh and South Tyrone
-constituency,N05000008,council_tax_swap,2026,average_change,111,89,133,gain,reported,,30+,False,direct,Foyle
-constituency,N05000008,council_tax_swap,2026,relative_change,0.0111,0.0089,0.0133,gain,reported,,30+,False,direct,Foyle
-constituency,N05000008,council_tax_swap,2026,share_gaining,0.55,0.44,0.66,,reported,,30+,False,direct,Foyle
-constituency,N05000008,council_tax_swap,2026,share_losing,0.44,0.33,0.55,,reported,,30+,False,direct,Foyle
-constituency,N05000008,council_tax_swap,2026,share_no_change,0.01,0,0.02,,reported,,30+,False,direct,Foyle
-constituency,N05000008,council_tax_swap.council_tax,2026,average_change,444,422,466,gain,reported,,30+,False,direct,Foyle
-constituency,N05000008,council_tax_swap.land_value_tax,2026,average_change,-444,-466,-422,loss,reported,,30+,False,direct,Foyle
-constituency,N05000008,council_tax_swap.other,2026,average_change,110,88,132,gain,reported,,30+,False,direct,Foyle
-constituency_by_income,N05000008|lower,council_tax_swap,2026,average_change,,,,,withheld,disclosure_control,,False,direct,Foyle
-constituency_by_income,N05000008|lower,council_tax_swap,2026,share_gaining,,,,,withheld,disclosure_control,,False,direct,Foyle
-constituency_by_income,N05000008|lower,council_tax_swap,2026,share_losing,,,,,withheld,disclosure_control,,False,direct,Foyle
-constituency_by_income,N05000008|middle,council_tax_swap,2026,average_change,222,200,244,gain,approximate,thin_support,10–29,False,direct,Foyle
-constituency_by_income,N05000008|middle,council_tax_swap,2026,share_gaining,0.66,0.55,0.77,,approximate,thin_support,10–29,False,direct,Foyle
-constituency_by_income,N05000008|middle,council_tax_swap,2026,share_losing,0.33,0.22,0.44,,approximate,thin_support,10–29,False,direct,Foyle
-constituency_by_income,N05000008|upper,council_tax_swap,2026,average_change,333,311,355,gain,reported,,30+,False,direct,Foyle
-constituency_by_income,N05000008|upper,council_tax_swap,2026,share_gaining,0.77,0.66,0.88,,reported,,30+,False,direct,Foyle
-constituency_by_income,N05000008|upper,council_tax_swap,2026,share_losing,0.22,0.11,0.33,,reported,,30+,False,direct,Foyle
-constituency_by_wealth,N05000008|lower,council_tax_swap,2026,average_change,222,200,244,gain,approximate,thin_support,10–29,False,direct,Foyle
-constituency_by_wealth,N05000008|lower,council_tax_swap,2026,share_gaining,0.66,0.55,0.77,,approximate,thin_support,10–29,False,direct,Foyle
-constituency_by_wealth,N05000008|lower,council_tax_swap,2026,share_losing,0.33,0.22,0.44,,approximate,thin_support,10–29,False,direct,Foyle
-constituency_by_wealth,N05000008|middle,council_tax_swap,2026,average_change,333,311,355,gain,reported,,30+,False,direct,Foyle
-constituency_by_wealth,N05000008|middle,council_tax_swap,2026,share_gaining,0.77,0.66,0.88,,reported,,30+,False,direct,Foyle
-constituency_by_wealth,N05000008|middle,council_tax_swap,2026,share_losing,0.22,0.11,0.33,,reported,,30+,False,direct,Foyle
-constituency_by_wealth,N05000008|upper,council_tax_swap,2026,average_change,-333,-355,-311,loss,reported,,30+,False,direct,Foyle
-constituency_by_wealth,N05000008|upper,council_tax_swap,2026,share_gaining,0.11,0,0.22,,reported,,30+,False,direct,Foyle
-constituency_by_wealth,N05000008|upper,council_tax_swap,2026,share_losing,0.88,0.77,0.99,,reported,,30+,False,direct,Foyle
-constituency,N05000008,council_tax_sdlt_swap,2026,average_change,-333,-355,-311,loss,reported,,30+,False,direct,Foyle
-constituency,N05000008,council_tax_sdlt_swap,2026,relative_change,-0.0333,-0.0355,-0.0311,loss,reported,,30+,False,direct,Foyle
-constituency,N05000008,council_tax_sdlt_swap,2026,share_gaining,0.11,0,0.22,,reported,,30+,False,direct,Foyle
-constituency,N05000008,council_tax_sdlt_swap,2026,share_losing,0.88,0.77,0.99,,reported,,30+,False,direct,Foyle
-constituency,N05000008,council_tax_sdlt_swap,2026,share_no_change,0.01,0,0.02,,reported,,30+,False,direct,Foyle
-constituency,N05000008,council_tax_sdlt_swap.council_tax,2026,average_change,444,422,466,gain,reported,,30+,False,direct,Foyle
-constituency,N05000008,council_tax_sdlt_swap.stamp_duty,2026,average_change,111,89,133,gain,reported,,30+,False,direct,Foyle
-constituency,N05000008,council_tax_sdlt_swap.land_value_tax,2026,average_change,-999,-1021,-977,loss,reported,,30+,False,direct,Foyle
-constituency,N05000008,council_tax_sdlt_swap.other,2026,average_change,111,89,133,gain,reported,,30+,False,direct,Foyle
-constituency_by_income,N05000008|lower,council_tax_sdlt_swap,2026,average_change,-333,-355,-311,loss,reported,,30+,False,direct,Foyle
-constituency_by_income,N05000008|lower,council_tax_sdlt_swap,2026,share_gaining,0.11,0,0.22,,reported,,30+,False,direct,Foyle
-constituency_by_income,N05000008|lower,council_tax_sdlt_swap,2026,share_losing,0.88,0.77,0.99,,reported,,30+,False,direct,Foyle
-constituency_by_income,N05000008|middle,council_tax_sdlt_swap,2026,average_change,-222,-244,-200,loss,approximate,thin_support,10–29,False,direct,Foyle
-constituency_by_income,N05000008|middle,council_tax_sdlt_swap,2026,share_gaining,0.22,0.11,0.33,,approximate,thin_support,10–29,False,direct,Foyle
-constituency_by_income,N05000008|middle,council_tax_sdlt_swap,2026,share_losing,0.77,0.66,0.88,,approximate,thin_support,10–29,False,direct,Foyle
-constituency_by_income,N05000008|upper,council_tax_sdlt_swap,2026,average_change,,,,,withheld,disclosure_control,,False,direct,Foyle
-constituency_by_income,N05000008|upper,council_tax_sdlt_swap,2026,share_gaining,,,,,withheld,disclosure_control,,False,direct,Foyle
-constituency_by_income,N05000008|upper,council_tax_sdlt_swap,2026,share_losing,,,,,withheld,disclosure_control,,False,direct,Foyle
-constituency_by_wealth,N05000008|lower,council_tax_sdlt_swap,2026,average_change,-222,-244,-200,loss,approximate,thin_support,10–29,False,direct,Foyle
-constituency_by_wealth,N05000008|lower,council_tax_sdlt_swap,2026,share_gaining,0.22,0.11,0.33,,approximate,thin_support,10–29,False,direct,Foyle
-constituency_by_wealth,N05000008|lower,council_tax_sdlt_swap,2026,share_losing,0.77,0.66,0.88,,approximate,thin_support,10–29,False,direct,Foyle
-constituency_by_wealth,N05000008|middle,council_tax_sdlt_swap,2026,average_change,,,,,withheld,disclosure_control,,False,direct,Foyle
-constituency_by_wealth,N05000008|middle,council_tax_sdlt_swap,2026,share_gaining,,,,,withheld,disclosure_control,,False,direct,Foyle
-constituency_by_wealth,N05000008|middle,council_tax_sdlt_swap,2026,share_losing,,,,,withheld,disclosure_control,,False,direct,Foyle
-constituency_by_wealth,N05000008|upper,council_tax_sdlt_swap,2026,average_change,0,-22,22,too_close_to_call,reported,,30+,False,direct,Foyle
-constituency_by_wealth,N05000008|upper,council_tax_sdlt_swap,2026,share_gaining,0.44,0.33,0.55,,reported,,30+,False,direct,Foyle
-constituency_by_wealth,N05000008|upper,council_tax_sdlt_swap,2026,share_losing,0.55,0.44,0.66,,reported,,30+,False,direct,Foyle
-constituency,N05000009,council_tax_swap,2026,average_change,222,200,244,gain,reported,,30+,False,direct,Lagan Valley
-constituency,N05000009,council_tax_swap,2026,relative_change,0.0222,0.02,0.0244,gain,reported,,30+,False,direct,Lagan Valley
-constituency,N05000009,council_tax_swap,2026,share_gaining,0.66,0.55,0.77,,reported,,30+,False,direct,Lagan Valley
-constituency,N05000009,council_tax_swap,2026,share_losing,0.33,0.22,0.44,,reported,,30+,False,direct,Lagan Valley
-constituency,N05000009,council_tax_swap,2026,share_no_change,0.01,0,0.02,,reported,,30+,False,direct,Lagan Valley
-constituency,N05000009,council_tax_swap.council_tax,2026,average_change,,,,,withheld,disclosure_control,,False,direct,Lagan Valley
-constituency,N05000009,council_tax_swap.land_value_tax,2026,average_change,-333,-355,-311,loss,reported,,30+,False,direct,Lagan Valley
-constituency,N05000009,council_tax_swap.other,2026,average_change,,,,,withheld,disclosure_control,,False,direct,Lagan Valley
-constituency_by_income,N05000009|lower,council_tax_swap,2026,average_change,222,200,244,gain,approximate,thin_support,10–29,False,direct,Lagan Valley
-constituency_by_income,N05000009|lower,council_tax_swap,2026,share_gaining,0.66,0.55,0.77,,approximate,thin_support,10–29,False,direct,Lagan Valley
-constituency_by_income,N05000009|lower,council_tax_swap,2026,share_losing,0.33,0.22,0.44,,approximate,thin_support,10–29,False,direct,Lagan Valley
-constituency_by_income,N05000009|middle,council_tax_swap,2026,average_change,333,311,355,gain,reported,,30+,False,direct,Lagan Valley
-constituency_by_income,N05000009|middle,council_tax_swap,2026,share_gaining,0.77,0.66,0.88,,reported,,30+,False,direct,Lagan Valley
-constituency_by_income,N05000009|middle,council_tax_swap,2026,share_losing,0.22,0.11,0.33,,reported,,30+,False,direct,Lagan Valley
-constituency_by_income,N05000009|upper,council_tax_swap,2026,average_change,-333,-355,-311,loss,reported,,30+,False,direct,Lagan Valley
-constituency_by_income,N05000009|upper,council_tax_swap,2026,share_gaining,0.11,0,0.22,,reported,,30+,False,direct,Lagan Valley
-constituency_by_income,N05000009|upper,council_tax_swap,2026,share_losing,0.88,0.77,0.99,,reported,,30+,False,direct,Lagan Valley
-constituency_by_wealth,N05000009|lower,council_tax_swap,2026,average_change,333,311,355,gain,reported,,30+,False,direct,Lagan Valley
-constituency_by_wealth,N05000009|lower,council_tax_swap,2026,share_gaining,0.77,0.66,0.88,,reported,,30+,False,direct,Lagan Valley
-constituency_by_wealth,N05000009|lower,council_tax_swap,2026,share_losing,0.22,0.11,0.33,,reported,,30+,False,direct,Lagan Valley
-constituency_by_wealth,N05000009|middle,council_tax_swap,2026,average_change,-333,-355,-311,loss,reported,,30+,False,direct,Lagan Valley
-constituency_by_wealth,N05000009|middle,council_tax_swap,2026,share_gaining,0.11,0,0.22,,reported,,30+,False,direct,Lagan Valley
-constituency_by_wealth,N05000009|middle,council_tax_swap,2026,share_losing,0.88,0.77,0.99,,reported,,30+,False,direct,Lagan Valley
-constituency_by_wealth,N05000009|upper,council_tax_swap,2026,average_change,-222,-244,-200,loss,approximate,thin_support,10–29,False,direct,Lagan Valley
-constituency_by_wealth,N05000009|upper,council_tax_swap,2026,share_gaining,0.22,0.11,0.33,,approximate,thin_support,10–29,False,direct,Lagan Valley
-constituency_by_wealth,N05000009|upper,council_tax_swap,2026,share_losing,0.77,0.66,0.88,,approximate,thin_support,10–29,False,direct,Lagan Valley
-constituency,N05000009,council_tax_sdlt_swap,2026,average_change,-222,-244,-200,loss,reported,,30+,False,direct,Lagan Valley
-constituency,N05000009,council_tax_sdlt_swap,2026,relative_change,-0.0222,-0.0244,-0.02,loss,reported,,30+,False,direct,Lagan Valley
-constituency,N05000009,council_tax_sdlt_swap,2026,share_gaining,0.22,0.11,0.33,,reported,,30+,False,direct,Lagan Valley
-constituency,N05000009,council_tax_sdlt_swap,2026,share_losing,0.77,0.66,0.88,,reported,,30+,False,direct,Lagan Valley
-constituency,N05000009,council_tax_sdlt_swap,2026,share_no_change,0.01,0,0.02,,reported,,30+,False,direct,Lagan Valley
-constituency,N05000009,council_tax_sdlt_swap.council_tax,2026,average_change,444,422,466,gain,reported,,30+,False,direct,Lagan Valley
-constituency,N05000009,council_tax_sdlt_swap.stamp_duty,2026,average_change,111,89,133,gain,reported,,30+,False,direct,Lagan Valley
-constituency,N05000009,council_tax_sdlt_swap.land_value_tax,2026,average_change,-888,-910,-866,loss,reported,,30+,False,direct,Lagan Valley
-constituency,N05000009,council_tax_sdlt_swap.other,2026,average_change,111,89,133,gain,reported,,30+,False,direct,Lagan Valley
-constituency_by_income,N05000009|lower,council_tax_sdlt_swap,2026,average_change,-222,-244,-200,loss,approximate,thin_support,10–29,False,direct,Lagan Valley
-constituency_by_income,N05000009|lower,council_tax_sdlt_swap,2026,share_gaining,0.22,0.11,0.33,,approximate,thin_support,10–29,False,direct,Lagan Valley
-constituency_by_income,N05000009|lower,council_tax_sdlt_swap,2026,share_losing,0.77,0.66,0.88,,approximate,thin_support,10–29,False,direct,Lagan Valley
-constituency_by_income,N05000009|middle,council_tax_sdlt_swap,2026,average_change,,,,,withheld,disclosure_control,,False,direct,Lagan Valley
-constituency_by_income,N05000009|middle,council_tax_sdlt_swap,2026,share_gaining,,,,,withheld,disclosure_control,,False,direct,Lagan Valley
-constituency_by_income,N05000009|middle,council_tax_sdlt_swap,2026,share_losing,,,,,withheld,disclosure_control,,False,direct,Lagan Valley
-constituency_by_income,N05000009|upper,council_tax_sdlt_swap,2026,average_change,0,-22,22,too_close_to_call,reported,,30+,False,direct,Lagan Valley
-constituency_by_income,N05000009|upper,council_tax_sdlt_swap,2026,share_gaining,0.44,0.33,0.55,,reported,,30+,False,direct,Lagan Valley
-constituency_by_income,N05000009|upper,council_tax_sdlt_swap,2026,share_losing,0.55,0.44,0.66,,reported,,30+,False,direct,Lagan Valley
-constituency_by_wealth,N05000009|lower,council_tax_sdlt_swap,2026,average_change,,,,,withheld,disclosure_control,,False,direct,Lagan Valley
-constituency_by_wealth,N05000009|lower,council_tax_sdlt_swap,2026,share_gaining,,,,,withheld,disclosure_control,,False,direct,Lagan Valley
-constituency_by_wealth,N05000009|lower,council_tax_sdlt_swap,2026,share_losing,,,,,withheld,disclosure_control,,False,direct,Lagan Valley
-constituency_by_wealth,N05000009|middle,council_tax_sdlt_swap,2026,average_change,0,-22,22,too_close_to_call,reported,,30+,False,direct,Lagan Valley
-constituency_by_wealth,N05000009|middle,council_tax_sdlt_swap,2026,share_gaining,0.44,0.33,0.55,,reported,,30+,False,direct,Lagan Valley
-constituency_by_wealth,N05000009|middle,council_tax_sdlt_swap,2026,share_losing,0.55,0.44,0.66,,reported,,30+,False,direct,Lagan Valley
-constituency_by_wealth,N05000009|upper,council_tax_sdlt_swap,2026,average_change,111,89,133,gain,approximate,thin_support,10–29,False,direct,Lagan Valley
-constituency_by_wealth,N05000009|upper,council_tax_sdlt_swap,2026,share_gaining,0.55,0.44,0.66,,approximate,thin_support,10–29,False,direct,Lagan Valley
-constituency_by_wealth,N05000009|upper,council_tax_sdlt_swap,2026,share_losing,0.44,0.33,0.55,,approximate,thin_support,10–29,False,direct,Lagan Valley
-constituency,N05000010,council_tax_swap,2026,average_change,333,311,355,gain,approximate,thin_support,10–29,False,direct,Mid Ulster
-constituency,N05000010,council_tax_swap,2026,relative_change,0.0333,0.0311,0.0355,gain,approximate,thin_support,10–29,False,direct,Mid Ulster
-constituency,N05000010,council_tax_swap,2026,share_gaining,0.77,0.66,0.88,,approximate,thin_support,10–29,False,direct,Mid Ulster
-constituency,N05000010,council_tax_swap,2026,share_losing,0.22,0.11,0.33,,approximate,thin_support,10–29,False,direct,Mid Ulster
-constituency,N05000010,council_tax_swap,2026,share_no_change,0.01,0,0.02,,approximate,thin_support,10–29,False,direct,Mid Ulster
-constituency,N05000010,council_tax_swap.council_tax,2026,average_change,444,422,466,gain,approximate,thin_support,10–29,False,direct,Mid Ulster
-constituency,N05000010,council_tax_swap.land_value_tax,2026,average_change,-222,-244,-200,loss,approximate,thin_support,10–29,False,direct,Mid Ulster
-constituency,N05000010,council_tax_swap.other,2026,average_change,111,89,133,gain,approximate,thin_support,10–29,False,direct,Mid Ulster
-constituency_by_income,N05000010|lower,council_tax_swap,2026,average_change,333,311,355,gain,reported,,30+,False,direct,Mid Ulster
-constituency_by_income,N05000010|lower,council_tax_swap,2026,share_gaining,0.77,0.66,0.88,,reported,,30+,False,direct,Mid Ulster
-constituency_by_income,N05000010|lower,council_tax_swap,2026,share_losing,0.22,0.11,0.33,,reported,,30+,False,direct,Mid Ulster
-constituency_by_income,N05000010|middle,council_tax_swap,2026,average_change,-333,-355,-311,loss,reported,,30+,False,direct,Mid Ulster
-constituency_by_income,N05000010|middle,council_tax_swap,2026,share_gaining,0.11,0,0.22,,reported,,30+,False,direct,Mid Ulster
-constituency_by_income,N05000010|middle,council_tax_swap,2026,share_losing,0.88,0.77,0.99,,reported,,30+,False,direct,Mid Ulster
-constituency_by_income,N05000010|upper,council_tax_swap,2026,average_change,-222,-244,-200,loss,approximate,thin_support,10–29,False,direct,Mid Ulster
-constituency_by_income,N05000010|upper,council_tax_swap,2026,share_gaining,0.22,0.11,0.33,,approximate,thin_support,10–29,False,direct,Mid Ulster
-constituency_by_income,N05000010|upper,council_tax_swap,2026,share_losing,0.77,0.66,0.88,,approximate,thin_support,10–29,False,direct,Mid Ulster
-constituency_by_wealth,N05000010|lower,council_tax_swap,2026,average_change,-333,-355,-311,loss,reported,,30+,False,direct,Mid Ulster
-constituency_by_wealth,N05000010|lower,council_tax_swap,2026,share_gaining,0.11,0,0.22,,reported,,30+,False,direct,Mid Ulster
-constituency_by_wealth,N05000010|lower,council_tax_swap,2026,share_losing,0.88,0.77,0.99,,reported,,30+,False,direct,Mid Ulster
-constituency_by_wealth,N05000010|middle,council_tax_swap,2026,average_change,-222,-244,-200,loss,approximate,thin_support,10–29,False,direct,Mid Ulster
-constituency_by_wealth,N05000010|middle,council_tax_swap,2026,share_gaining,0.22,0.11,0.33,,approximate,thin_support,10–29,False,direct,Mid Ulster
-constituency_by_wealth,N05000010|middle,council_tax_swap,2026,share_losing,0.77,0.66,0.88,,approximate,thin_support,10–29,False,direct,Mid Ulster
-constituency_by_wealth,N05000010|upper,council_tax_swap,2026,average_change,,,,,withheld,disclosure_control,,False,direct,Mid Ulster
-constituency_by_wealth,N05000010|upper,council_tax_swap,2026,share_gaining,,,,,withheld,disclosure_control,,False,direct,Mid Ulster
-constituency_by_wealth,N05000010|upper,council_tax_swap,2026,share_losing,,,,,withheld,disclosure_control,,False,direct,Mid Ulster
-constituency,N05000010,council_tax_sdlt_swap,2026,average_change,-111,-133,-89,loss,reported,,30+,False,direct,Mid Ulster
-constituency,N05000010,council_tax_sdlt_swap,2026,relative_change,-0.0111,-0.0133,-0.0089,loss,reported,,30+,False,direct,Mid Ulster
-constituency,N05000010,council_tax_sdlt_swap,2026,share_gaining,0.33,0.22,0.44,,reported,,30+,False,direct,Mid Ulster
-constituency,N05000010,council_tax_sdlt_swap,2026,share_losing,0.66,0.55,0.77,,reported,,30+,False,direct,Mid Ulster
-constituency,N05000010,council_tax_sdlt_swap,2026,share_no_change,0.01,0,0.02,,reported,,30+,False,direct,Mid Ulster
-constituency,N05000010,council_tax_sdlt_swap.council_tax,2026,average_change,444,422,466,gain,reported,,30+,False,direct,Mid Ulster
-constituency,N05000010,council_tax_sdlt_swap.stamp_duty,2026,average_change,111,89,133,gain,reported,,30+,False,direct,Mid Ulster
-constituency,N05000010,council_tax_sdlt_swap.land_value_tax,2026,average_change,-777,-799,-755,loss,reported,,30+,False,direct,Mid Ulster
-constituency,N05000010,council_tax_sdlt_swap.other,2026,average_change,111,89,133,gain,reported,,30+,False,direct,Mid Ulster
-constituency_by_income,N05000010|lower,council_tax_sdlt_swap,2026,average_change,,,,,withheld,disclosure_control,,False,direct,Mid Ulster
-constituency_by_income,N05000010|lower,council_tax_sdlt_swap,2026,share_gaining,,,,,withheld,disclosure_control,,False,direct,Mid Ulster
-constituency_by_income,N05000010|lower,council_tax_sdlt_swap,2026,share_losing,,,,,withheld,disclosure_control,,False,direct,Mid Ulster
-constituency_by_income,N05000010|middle,council_tax_sdlt_swap,2026,average_change,0,-22,22,too_close_to_call,reported,,30+,False,direct,Mid Ulster
-constituency_by_income,N05000010|middle,council_tax_sdlt_swap,2026,share_gaining,0.44,0.33,0.55,,reported,,30+,False,direct,Mid Ulster
-constituency_by_income,N05000010|middle,council_tax_sdlt_swap,2026,share_losing,0.55,0.44,0.66,,reported,,30+,False,direct,Mid Ulster
-constituency_by_income,N05000010|upper,council_tax_sdlt_swap,2026,average_change,111,89,133,gain,approximate,thin_support,10–29,False,direct,Mid Ulster
-constituency_by_income,N05000010|upper,council_tax_sdlt_swap,2026,share_gaining,0.55,0.44,0.66,,approximate,thin_support,10–29,False,direct,Mid Ulster
-constituency_by_income,N05000010|upper,council_tax_sdlt_swap,2026,share_losing,0.44,0.33,0.55,,approximate,thin_support,10–29,False,direct,Mid Ulster
-constituency_by_wealth,N05000010|lower,council_tax_sdlt_swap,2026,average_change,0,-22,22,too_close_to_call,reported,,30+,False,direct,Mid Ulster
-constituency_by_wealth,N05000010|lower,council_tax_sdlt_swap,2026,share_gaining,0.44,0.33,0.55,,reported,,30+,False,direct,Mid Ulster
-constituency_by_wealth,N05000010|lower,council_tax_sdlt_swap,2026,share_losing,0.55,0.44,0.66,,reported,,30+,False,direct,Mid Ulster
-constituency_by_wealth,N05000010|middle,council_tax_sdlt_swap,2026,average_change,111,89,133,gain,approximate,thin_support,10–29,False,direct,Mid Ulster
-constituency_by_wealth,N05000010|middle,council_tax_sdlt_swap,2026,share_gaining,0.55,0.44,0.66,,approximate,thin_support,10–29,False,direct,Mid Ulster
-constituency_by_wealth,N05000010|middle,council_tax_sdlt_swap,2026,share_losing,0.44,0.33,0.55,,approximate,thin_support,10–29,False,direct,Mid Ulster
-constituency_by_wealth,N05000010|upper,council_tax_sdlt_swap,2026,average_change,222,200,244,gain,reported,,30+,False,direct,Mid Ulster
-constituency_by_wealth,N05000010|upper,council_tax_sdlt_swap,2026,share_gaining,0.66,0.55,0.77,,reported,,30+,False,direct,Mid Ulster
-constituency_by_wealth,N05000010|upper,council_tax_sdlt_swap,2026,share_losing,0.33,0.22,0.44,,reported,,30+,False,direct,Mid Ulster
-constituency,N05000011,council_tax_swap,2026,average_change,-333,-355,-311,loss,reported,,30+,False,direct,Newry and Armagh
-constituency,N05000011,council_tax_swap,2026,relative_change,-0.0333,-0.0355,-0.0311,loss,reported,,30+,False,direct,Newry and Armagh
-constituency,N05000011,council_tax_swap,2026,share_gaining,0.11,0,0.22,,reported,,30+,False,direct,Newry and Armagh
-constituency,N05000011,council_tax_swap,2026,share_losing,0.88,0.77,0.99,,reported,,30+,False,direct,Newry and Armagh
-constituency,N05000011,council_tax_swap,2026,share_no_change,0.01,0,0.02,,reported,,30+,False,direct,Newry and Armagh
-constituency,N05000011,council_tax_swap.council_tax,2026,average_change,444,422,466,gain,reported,,30+,False,direct,Newry and Armagh
-constituency,N05000011,council_tax_swap.land_value_tax,2026,average_change,-888,-910,-866,loss,reported,,30+,False,direct,Newry and Armagh
-constituency,N05000011,council_tax_swap.other,2026,average_change,111,89,133,gain,reported,,30+,False,direct,Newry and Armagh
-constituency_by_income,N05000011|lower,council_tax_swap,2026,average_change,-333,-355,-311,loss,reported,,30+,False,direct,Newry and Armagh
-constituency_by_income,N05000011|lower,council_tax_swap,2026,share_gaining,0.11,0,0.22,,reported,,30+,False,direct,Newry and Armagh
-constituency_by_income,N05000011|lower,council_tax_swap,2026,share_losing,0.88,0.77,0.99,,reported,,30+,False,direct,Newry and Armagh
-constituency_by_income,N05000011|middle,council_tax_swap,2026,average_change,-222,-244,-200,loss,approximate,thin_support,10–29,False,direct,Newry and Armagh
-constituency_by_income,N05000011|middle,council_tax_swap,2026,share_gaining,0.22,0.11,0.33,,approximate,thin_support,10–29,False,direct,Newry and Armagh
-constituency_by_income,N05000011|middle,council_tax_swap,2026,share_losing,0.77,0.66,0.88,,approximate,thin_support,10–29,False,direct,Newry and Armagh
-constituency_by_income,N05000011|upper,council_tax_swap,2026,average_change,,,,,withheld,disclosure_control,,False,direct,Newry and Armagh
-constituency_by_income,N05000011|upper,council_tax_swap,2026,share_gaining,,,,,withheld,disclosure_control,,False,direct,Newry and Armagh
-constituency_by_income,N05000011|upper,council_tax_swap,2026,share_losing,,,,,withheld,disclosure_control,,False,direct,Newry and Armagh
-constituency_by_wealth,N05000011|lower,council_tax_swap,2026,average_change,-222,-244,-200,loss,approximate,thin_support,10–29,False,direct,Newry and Armagh
-constituency_by_wealth,N05000011|lower,council_tax_swap,2026,share_gaining,0.22,0.11,0.33,,approximate,thin_support,10–29,False,direct,Newry and Armagh
-constituency_by_wealth,N05000011|lower,council_tax_swap,2026,share_losing,0.77,0.66,0.88,,approximate,thin_support,10–29,False,direct,Newry and Armagh
-constituency_by_wealth,N05000011|middle,council_tax_swap,2026,average_change,,,,,withheld,disclosure_control,,False,direct,Newry and Armagh
-constituency_by_wealth,N05000011|middle,council_tax_swap,2026,share_gaining,,,,,withheld,disclosure_control,,False,direct,Newry and Armagh
-constituency_by_wealth,N05000011|middle,council_tax_swap,2026,share_losing,,,,,withheld,disclosure_control,,False,direct,Newry and Armagh
-constituency_by_wealth,N05000011|upper,council_tax_swap,2026,average_change,0,-22,22,too_close_to_call,reported,,30+,False,direct,Newry and Armagh
-constituency_by_wealth,N05000011|upper,council_tax_swap,2026,share_gaining,0.44,0.33,0.55,,reported,,30+,False,direct,Newry and Armagh
-constituency_by_wealth,N05000011|upper,council_tax_swap,2026,share_losing,0.55,0.44,0.66,,reported,,30+,False,direct,Newry and Armagh
-constituency,N05000011,council_tax_sdlt_swap,2026,average_change,0,-22,22,too_close_to_call,reported,,30+,False,direct,Newry and Armagh
-constituency,N05000011,council_tax_sdlt_swap,2026,relative_change,0,-0.0022,0.0022,too_close_to_call,reported,,30+,False,direct,Newry and Armagh
-constituency,N05000011,council_tax_sdlt_swap,2026,share_gaining,0.44,0.33,0.55,,reported,,30+,False,direct,Newry and Armagh
-constituency,N05000011,council_tax_sdlt_swap,2026,share_losing,0.55,0.44,0.66,,reported,,30+,False,direct,Newry and Armagh
-constituency,N05000011,council_tax_sdlt_swap,2026,share_no_change,0.01,0,0.02,,reported,,30+,False,direct,Newry and Armagh
-constituency,N05000011,council_tax_sdlt_swap.council_tax,2026,average_change,444,422,466,gain,reported,,30+,False,direct,Newry and Armagh
-constituency,N05000011,council_tax_sdlt_swap.stamp_duty,2026,average_change,111,89,133,gain,reported,,30+,False,direct,Newry and Armagh
-constituency,N05000011,council_tax_sdlt_swap.land_value_tax,2026,average_change,-666,-688,-644,loss,reported,,30+,False,direct,Newry and Armagh
-constituency,N05000011,council_tax_sdlt_swap.other,2026,average_change,111,89,133,gain,reported,,30+,False,direct,Newry and Armagh
-constituency_by_income,N05000011|lower,council_tax_sdlt_swap,2026,average_change,0,-22,22,too_close_to_call,reported,,30+,False,direct,Newry and Armagh
-constituency_by_income,N05000011|lower,council_tax_sdlt_swap,2026,share_gaining,0.44,0.33,0.55,,reported,,30+,False,direct,Newry and Armagh
-constituency_by_income,N05000011|lower,council_tax_sdlt_swap,2026,share_losing,0.55,0.44,0.66,,reported,,30+,False,direct,Newry and Armagh
-constituency_by_income,N05000011|middle,council_tax_sdlt_swap,2026,average_change,111,89,133,gain,approximate,thin_support,10–29,False,direct,Newry and Armagh
-constituency_by_income,N05000011|middle,council_tax_sdlt_swap,2026,share_gaining,0.55,0.44,0.66,,approximate,thin_support,10–29,False,direct,Newry and Armagh
-constituency_by_income,N05000011|middle,council_tax_sdlt_swap,2026,share_losing,0.44,0.33,0.55,,approximate,thin_support,10–29,False,direct,Newry and Armagh
-constituency_by_income,N05000011|upper,council_tax_sdlt_swap,2026,average_change,222,200,244,gain,reported,,30+,False,direct,Newry and Armagh
-constituency_by_income,N05000011|upper,council_tax_sdlt_swap,2026,share_gaining,0.66,0.55,0.77,,reported,,30+,False,direct,Newry and Armagh
-constituency_by_income,N05000011|upper,council_tax_sdlt_swap,2026,share_losing,0.33,0.22,0.44,,reported,,30+,False,direct,Newry and Armagh
-constituency_by_wealth,N05000011|lower,council_tax_sdlt_swap,2026,average_change,111,89,133,gain,approximate,thin_support,10–29,False,direct,Newry and Armagh
-constituency_by_wealth,N05000011|lower,council_tax_sdlt_swap,2026,share_gaining,0.55,0.44,0.66,,approximate,thin_support,10–29,False,direct,Newry and Armagh
-constituency_by_wealth,N05000011|lower,council_tax_sdlt_swap,2026,share_losing,0.44,0.33,0.55,,approximate,thin_support,10–29,False,direct,Newry and Armagh
-constituency_by_wealth,N05000011|middle,council_tax_sdlt_swap,2026,average_change,222,200,244,gain,reported,,30+,False,direct,Newry and Armagh
-constituency_by_wealth,N05000011|middle,council_tax_sdlt_swap,2026,share_gaining,0.66,0.55,0.77,,reported,,30+,False,direct,Newry and Armagh
-constituency_by_wealth,N05000011|middle,council_tax_sdlt_swap,2026,share_losing,0.33,0.22,0.44,,reported,,30+,False,direct,Newry and Armagh
-constituency_by_wealth,N05000011|upper,council_tax_sdlt_swap,2026,average_change,333,311,355,gain,reported,,30+,False,direct,Newry and Armagh
-constituency_by_wealth,N05000011|upper,council_tax_sdlt_swap,2026,share_gaining,0.77,0.66,0.88,,reported,,30+,False,direct,Newry and Armagh
-constituency_by_wealth,N05000011|upper,council_tax_sdlt_swap,2026,share_losing,0.22,0.11,0.33,,reported,,30+,False,direct,Newry and Armagh
-constituency,N05000012,council_tax_swap,2026,average_change,-222,-244,-200,loss,reported,,30+,False,direct,North Antrim
-constituency,N05000012,council_tax_swap,2026,relative_change,-0.0222,-0.0244,-0.02,loss,reported,,30+,False,direct,North Antrim
-constituency,N05000012,council_tax_swap,2026,share_gaining,0.22,0.11,0.33,,reported,,30+,False,direct,North Antrim
-constituency,N05000012,council_tax_swap,2026,share_losing,0.77,0.66,0.88,,reported,,30+,False,direct,North Antrim
-constituency,N05000012,council_tax_swap,2026,share_no_change,0.01,0,0.02,,reported,,30+,False,direct,North Antrim
-constituency,N05000012,council_tax_swap.council_tax,2026,average_change,444,422,466,gain,reported,,30+,False,direct,North Antrim
-constituency,N05000012,council_tax_swap.land_value_tax,2026,average_change,-777,-799,-755,loss,reported,,30+,False,direct,North Antrim
-constituency,N05000012,council_tax_swap.other,2026,average_change,111,89,133,gain,reported,,30+,False,direct,North Antrim
-constituency_by_income,N05000012|lower,council_tax_swap,2026,average_change,-222,-244,-200,loss,approximate,thin_support,10–29,False,direct,North Antrim
-constituency_by_income,N05000012|lower,council_tax_swap,2026,share_gaining,0.22,0.11,0.33,,approximate,thin_support,10–29,False,direct,North Antrim
-constituency_by_income,N05000012|lower,council_tax_swap,2026,share_losing,0.77,0.66,0.88,,approximate,thin_support,10–29,False,direct,North Antrim
-constituency_by_income,N05000012|middle,council_tax_swap,2026,average_change,,,,,withheld,disclosure_control,,False,direct,North Antrim
-constituency_by_income,N05000012|middle,council_tax_swap,2026,share_gaining,,,,,withheld,disclosure_control,,False,direct,North Antrim
-constituency_by_income,N05000012|middle,council_tax_swap,2026,share_losing,,,,,withheld,disclosure_control,,False,direct,North Antrim
-constituency_by_income,N05000012|upper,council_tax_swap,2026,average_change,0,-22,22,too_close_to_call,reported,,30+,False,direct,North Antrim
-constituency_by_income,N05000012|upper,council_tax_swap,2026,share_gaining,0.44,0.33,0.55,,reported,,30+,False,direct,North Antrim
-constituency_by_income,N05000012|upper,council_tax_swap,2026,share_losing,0.55,0.44,0.66,,reported,,30+,False,direct,North Antrim
-constituency_by_wealth,N05000012|lower,council_tax_swap,2026,average_change,,,,,withheld,disclosure_control,,False,direct,North Antrim
-constituency_by_wealth,N05000012|lower,council_tax_swap,2026,share_gaining,,,,,withheld,disclosure_control,,False,direct,North Antrim
-constituency_by_wealth,N05000012|lower,council_tax_swap,2026,share_losing,,,,,withheld,disclosure_control,,False,direct,North Antrim
-constituency_by_wealth,N05000012|middle,council_tax_swap,2026,average_change,0,-22,22,too_close_to_call,reported,,30+,False,direct,North Antrim
-constituency_by_wealth,N05000012|middle,council_tax_swap,2026,share_gaining,0.44,0.33,0.55,,reported,,30+,False,direct,North Antrim
-constituency_by_wealth,N05000012|middle,council_tax_swap,2026,share_losing,0.55,0.44,0.66,,reported,,30+,False,direct,North Antrim
-constituency_by_wealth,N05000012|upper,council_tax_swap,2026,average_change,111,89,133,gain,approximate,thin_support,10–29,False,direct,North Antrim
-constituency_by_wealth,N05000012|upper,council_tax_swap,2026,share_gaining,0.55,0.44,0.66,,approximate,thin_support,10–29,False,direct,North Antrim
-constituency_by_wealth,N05000012|upper,council_tax_swap,2026,share_losing,0.44,0.33,0.55,,approximate,thin_support,10–29,False,direct,North Antrim
-constituency,N05000012,council_tax_sdlt_swap,2026,average_change,111,89,133,gain,reported,,30+,False,direct,North Antrim
-constituency,N05000012,council_tax_sdlt_swap,2026,relative_change,0.0111,0.0089,0.0133,gain,reported,,30+,False,direct,North Antrim
-constituency,N05000012,council_tax_sdlt_swap,2026,share_gaining,0.55,0.44,0.66,,reported,,30+,False,direct,North Antrim
-constituency,N05000012,council_tax_sdlt_swap,2026,share_losing,0.44,0.33,0.55,,reported,,30+,False,direct,North Antrim
-constituency,N05000012,council_tax_sdlt_swap,2026,share_no_change,0.01,0,0.02,,reported,,30+,False,direct,North Antrim
-constituency,N05000012,council_tax_sdlt_swap.council_tax,2026,average_change,444,422,466,gain,reported,,30+,False,direct,North Antrim
-constituency,N05000012,council_tax_sdlt_swap.stamp_duty,2026,average_change,111,89,133,gain,reported,,30+,False,direct,North Antrim
-constituency,N05000012,council_tax_sdlt_swap.land_value_tax,2026,average_change,-555,-577,-533,loss,reported,,30+,False,direct,North Antrim
-constituency,N05000012,council_tax_sdlt_swap.other,2026,average_change,111,89,133,gain,reported,,30+,False,direct,North Antrim
-constituency_by_income,N05000012|lower,council_tax_sdlt_swap,2026,average_change,111,89,133,gain,approximate,thin_support,10–29,False,direct,North Antrim
-constituency_by_income,N05000012|lower,council_tax_sdlt_swap,2026,share_gaining,0.55,0.44,0.66,,approximate,thin_support,10–29,False,direct,North Antrim
-constituency_by_income,N05000012|lower,council_tax_sdlt_swap,2026,share_losing,0.44,0.33,0.55,,approximate,thin_support,10–29,False,direct,North Antrim
-constituency_by_income,N05000012|middle,council_tax_sdlt_swap,2026,average_change,222,200,244,gain,reported,,30+,False,direct,North Antrim
-constituency_by_income,N05000012|middle,council_tax_sdlt_swap,2026,share_gaining,0.66,0.55,0.77,,reported,,30+,False,direct,North Antrim
-constituency_by_income,N05000012|middle,council_tax_sdlt_swap,2026,share_losing,0.33,0.22,0.44,,reported,,30+,False,direct,North Antrim
-constituency_by_income,N05000012|upper,council_tax_sdlt_swap,2026,average_change,333,311,355,gain,reported,,30+,False,direct,North Antrim
-constituency_by_income,N05000012|upper,council_tax_sdlt_swap,2026,share_gaining,0.77,0.66,0.88,,reported,,30+,False,direct,North Antrim
-constituency_by_income,N05000012|upper,council_tax_sdlt_swap,2026,share_losing,0.22,0.11,0.33,,reported,,30+,False,direct,North Antrim
-constituency_by_wealth,N05000012|lower,council_tax_sdlt_swap,2026,average_change,222,200,244,gain,reported,,30+,False,direct,North Antrim
-constituency_by_wealth,N05000012|lower,council_tax_sdlt_swap,2026,share_gaining,0.66,0.55,0.77,,reported,,30+,False,direct,North Antrim
-constituency_by_wealth,N05000012|lower,council_tax_sdlt_swap,2026,share_losing,0.33,0.22,0.44,,reported,,30+,False,direct,North Antrim
-constituency_by_wealth,N05000012|middle,council_tax_sdlt_swap,2026,average_change,333,311,355,gain,reported,,30+,False,direct,North Antrim
-constituency_by_wealth,N05000012|middle,council_tax_sdlt_swap,2026,share_gaining,0.77,0.66,0.88,,reported,,30+,False,direct,North Antrim
-constituency_by_wealth,N05000012|middle,council_tax_sdlt_swap,2026,share_losing,0.22,0.11,0.33,,reported,,30+,False,direct,North Antrim
-constituency_by_wealth,N05000012|upper,council_tax_sdlt_swap,2026,average_change,,,,,withheld,disclosure_control,,False,direct,North Antrim
-constituency_by_wealth,N05000012|upper,council_tax_sdlt_swap,2026,share_gaining,,,,,withheld,disclosure_control,,False,direct,North Antrim
-constituency_by_wealth,N05000012|upper,council_tax_sdlt_swap,2026,share_losing,,,,,withheld,disclosure_control,,False,direct,North Antrim
-constituency,N05000013,council_tax_swap,2026,average_change,-111,-133,-89,loss,reported,,30+,False,direct,North Down
-constituency,N05000013,council_tax_swap,2026,relative_change,-0.0111,-0.0133,-0.0089,loss,reported,,30+,False,direct,North Down
-constituency,N05000013,council_tax_swap,2026,share_gaining,0.33,0.22,0.44,,reported,,30+,False,direct,North Down
-constituency,N05000013,council_tax_swap,2026,share_losing,0.66,0.55,0.77,,reported,,30+,False,direct,North Down
-constituency,N05000013,council_tax_swap,2026,share_no_change,0.01,0,0.02,,reported,,30+,False,direct,North Down
-constituency,N05000013,council_tax_swap.council_tax,2026,average_change,444,422,466,gain,reported,,30+,False,direct,North Down
-constituency,N05000013,council_tax_swap.land_value_tax,2026,average_change,-666,-688,-644,loss,reported,,30+,False,direct,North Down
-constituency,N05000013,council_tax_swap.other,2026,average_change,111,89,133,gain,reported,,30+,False,direct,North Down
-constituency_by_income,N05000013|lower,council_tax_swap,2026,average_change,,,,,withheld,disclosure_control,,False,direct,North Down
-constituency_by_income,N05000013|lower,council_tax_swap,2026,share_gaining,,,,,withheld,disclosure_control,,False,direct,North Down
-constituency_by_income,N05000013|lower,council_tax_swap,2026,share_losing,,,,,withheld,disclosure_control,,False,direct,North Down
-constituency_by_income,N05000013|middle,council_tax_swap,2026,average_change,0,-22,22,too_close_to_call,reported,,30+,False,direct,North Down
-constituency_by_income,N05000013|middle,council_tax_swap,2026,share_gaining,0.44,0.33,0.55,,reported,,30+,False,direct,North Down
-constituency_by_income,N05000013|middle,council_tax_swap,2026,share_losing,0.55,0.44,0.66,,reported,,30+,False,direct,North Down
-constituency_by_income,N05000013|upper,council_tax_swap,2026,average_change,111,89,133,gain,approximate,thin_support,10–29,False,direct,North Down
-constituency_by_income,N05000013|upper,council_tax_swap,2026,share_gaining,0.55,0.44,0.66,,approximate,thin_support,10–29,False,direct,North Down
-constituency_by_income,N05000013|upper,council_tax_swap,2026,share_losing,0.44,0.33,0.55,,approximate,thin_support,10–29,False,direct,North Down
-constituency_by_wealth,N05000013|lower,council_tax_swap,2026,average_change,0,-22,22,too_close_to_call,reported,,30+,False,direct,North Down
-constituency_by_wealth,N05000013|lower,council_tax_swap,2026,share_gaining,0.44,0.33,0.55,,reported,,30+,False,direct,North Down
-constituency_by_wealth,N05000013|lower,council_tax_swap,2026,share_losing,0.55,0.44,0.66,,reported,,30+,False,direct,North Down
-constituency_by_wealth,N05000013|middle,council_tax_swap,2026,average_change,111,89,133,gain,approximate,thin_support,10–29,False,direct,North Down
-constituency_by_wealth,N05000013|middle,council_tax_swap,2026,share_gaining,0.55,0.44,0.66,,approximate,thin_support,10–29,False,direct,North Down
-constituency_by_wealth,N05000013|middle,council_tax_swap,2026,share_losing,0.44,0.33,0.55,,approximate,thin_support,10–29,False,direct,North Down
-constituency_by_wealth,N05000013|upper,council_tax_swap,2026,average_change,222,200,244,gain,reported,,30+,False,direct,North Down
-constituency_by_wealth,N05000013|upper,council_tax_swap,2026,share_gaining,0.66,0.55,0.77,,reported,,30+,False,direct,North Down
-constituency_by_wealth,N05000013|upper,council_tax_swap,2026,share_losing,0.33,0.22,0.44,,reported,,30+,False,direct,North Down
-constituency,N05000013,council_tax_sdlt_swap,2026,average_change,222,200,244,gain,reported,,30+,False,direct,North Down
-constituency,N05000013,council_tax_sdlt_swap,2026,relative_change,0.0222,0.02,0.0244,gain,reported,,30+,False,direct,North Down
-constituency,N05000013,council_tax_sdlt_swap,2026,share_gaining,0.66,0.55,0.77,,reported,,30+,False,direct,North Down
-constituency,N05000013,council_tax_sdlt_swap,2026,share_losing,0.33,0.22,0.44,,reported,,30+,False,direct,North Down
-constituency,N05000013,council_tax_sdlt_swap,2026,share_no_change,0.01,0,0.02,,reported,,30+,False,direct,North Down
-constituency,N05000013,council_tax_sdlt_swap.council_tax,2026,average_change,444,422,466,gain,reported,,30+,False,direct,North Down
-constituency,N05000013,council_tax_sdlt_swap.stamp_duty,2026,average_change,111,89,133,gain,reported,,30+,False,direct,North Down
-constituency,N05000013,council_tax_sdlt_swap.land_value_tax,2026,average_change,-444,-466,-422,loss,reported,,30+,False,direct,North Down
-constituency,N05000013,council_tax_sdlt_swap.other,2026,average_change,111,89,133,gain,reported,,30+,False,direct,North Down
-constituency_by_income,N05000013|lower,council_tax_sdlt_swap,2026,average_change,222,200,244,gain,reported,,30+,False,direct,North Down
-constituency_by_income,N05000013|lower,council_tax_sdlt_swap,2026,share_gaining,0.66,0.55,0.77,,reported,,30+,False,direct,North Down
-constituency_by_income,N05000013|lower,council_tax_sdlt_swap,2026,share_losing,0.33,0.22,0.44,,reported,,30+,False,direct,North Down
-constituency_by_income,N05000013|middle,council_tax_sdlt_swap,2026,average_change,333,311,355,gain,reported,,30+,False,direct,North Down
-constituency_by_income,N05000013|middle,council_tax_sdlt_swap,2026,share_gaining,0.77,0.66,0.88,,reported,,30+,False,direct,North Down
-constituency_by_income,N05000013|middle,council_tax_sdlt_swap,2026,share_losing,0.22,0.11,0.33,,reported,,30+,False,direct,North Down
-constituency_by_income,N05000013|upper,council_tax_sdlt_swap,2026,average_change,,,,,withheld,disclosure_control,,False,direct,North Down
-constituency_by_income,N05000013|upper,council_tax_sdlt_swap,2026,share_gaining,,,,,withheld,disclosure_control,,False,direct,North Down
-constituency_by_income,N05000013|upper,council_tax_sdlt_swap,2026,share_losing,,,,,withheld,disclosure_control,,False,direct,North Down
-constituency_by_wealth,N05000013|lower,council_tax_sdlt_swap,2026,average_change,333,311,355,gain,reported,,30+,False,direct,North Down
-constituency_by_wealth,N05000013|lower,council_tax_sdlt_swap,2026,share_gaining,0.77,0.66,0.88,,reported,,30+,False,direct,North Down
-constituency_by_wealth,N05000013|lower,council_tax_sdlt_swap,2026,share_losing,0.22,0.11,0.33,,reported,,30+,False,direct,North Down
-constituency_by_wealth,N05000013|middle,council_tax_sdlt_swap,2026,average_change,,,,,withheld,disclosure_control,,False,direct,North Down
-constituency_by_wealth,N05000013|middle,council_tax_sdlt_swap,2026,share_gaining,,,,,withheld,disclosure_control,,False,direct,North Down
-constituency_by_wealth,N05000013|middle,council_tax_sdlt_swap,2026,share_losing,,,,,withheld,disclosure_control,,False,direct,North Down
-constituency_by_wealth,N05000013|upper,council_tax_sdlt_swap,2026,average_change,-222,-244,-200,loss,reported,,30+,False,direct,North Down
-constituency_by_wealth,N05000013|upper,council_tax_sdlt_swap,2026,share_gaining,0.22,0.11,0.33,,reported,,30+,False,direct,North Down
-constituency_by_wealth,N05000013|upper,council_tax_sdlt_swap,2026,share_losing,0.77,0.66,0.88,,reported,,30+,False,direct,North Down
-constituency,N05000014,council_tax_swap,2026,average_change,0,-22,22,too_close_to_call,reported,,30+,False,direct,South Antrim
-constituency,N05000014,council_tax_swap,2026,relative_change,0,-0.0022,0.0022,too_close_to_call,reported,,30+,False,direct,South Antrim
-constituency,N05000014,council_tax_swap,2026,share_gaining,0.44,0.33,0.55,,reported,,30+,False,direct,South Antrim
-constituency,N05000014,council_tax_swap,2026,share_losing,0.55,0.44,0.66,,reported,,30+,False,direct,South Antrim
-constituency,N05000014,council_tax_swap,2026,share_no_change,0.01,0,0.02,,reported,,30+,False,direct,South Antrim
-constituency,N05000014,council_tax_swap.council_tax,2026,average_change,444,422,466,gain,reported,,30+,False,direct,South Antrim
-constituency,N05000014,council_tax_swap.land_value_tax,2026,average_change,-555,-577,-533,loss,reported,,30+,False,direct,South Antrim
-constituency,N05000014,council_tax_swap.other,2026,average_change,111,89,133,gain,reported,,30+,False,direct,South Antrim
-constituency_by_income,N05000014|lower,council_tax_swap,2026,average_change,0,-22,22,too_close_to_call,reported,,30+,False,direct,South Antrim
-constituency_by_income,N05000014|lower,council_tax_swap,2026,share_gaining,0.44,0.33,0.55,,reported,,30+,False,direct,South Antrim
-constituency_by_income,N05000014|lower,council_tax_swap,2026,share_losing,0.55,0.44,0.66,,reported,,30+,False,direct,South Antrim
-constituency_by_income,N05000014|middle,council_tax_swap,2026,average_change,111,89,133,gain,approximate,thin_support,10–29,False,direct,South Antrim
-constituency_by_income,N05000014|middle,council_tax_swap,2026,share_gaining,0.55,0.44,0.66,,approximate,thin_support,10–29,False,direct,South Antrim
-constituency_by_income,N05000014|middle,council_tax_swap,2026,share_losing,0.44,0.33,0.55,,approximate,thin_support,10–29,False,direct,South Antrim
-constituency_by_income,N05000014|upper,council_tax_swap,2026,average_change,222,200,244,gain,reported,,30+,False,direct,South Antrim
-constituency_by_income,N05000014|upper,council_tax_swap,2026,share_gaining,0.66,0.55,0.77,,reported,,30+,False,direct,South Antrim
-constituency_by_income,N05000014|upper,council_tax_swap,2026,share_losing,0.33,0.22,0.44,,reported,,30+,False,direct,South Antrim
-constituency_by_wealth,N05000014|lower,council_tax_swap,2026,average_change,111,89,133,gain,approximate,thin_support,10–29,False,direct,South Antrim
-constituency_by_wealth,N05000014|lower,council_tax_swap,2026,share_gaining,0.55,0.44,0.66,,approximate,thin_support,10–29,False,direct,South Antrim
-constituency_by_wealth,N05000014|lower,council_tax_swap,2026,share_losing,0.44,0.33,0.55,,approximate,thin_support,10–29,False,direct,South Antrim
-constituency_by_wealth,N05000014|middle,council_tax_swap,2026,average_change,222,200,244,gain,reported,,30+,False,direct,South Antrim
-constituency_by_wealth,N05000014|middle,council_tax_swap,2026,share_gaining,0.66,0.55,0.77,,reported,,30+,False,direct,South Antrim
-constituency_by_wealth,N05000014|middle,council_tax_swap,2026,share_losing,0.33,0.22,0.44,,reported,,30+,False,direct,South Antrim
-constituency_by_wealth,N05000014|upper,council_tax_swap,2026,average_change,333,311,355,gain,reported,,30+,False,direct,South Antrim
-constituency_by_wealth,N05000014|upper,council_tax_swap,2026,share_gaining,0.77,0.66,0.88,,reported,,30+,False,direct,South Antrim
-constituency_by_wealth,N05000014|upper,council_tax_swap,2026,share_losing,0.22,0.11,0.33,,reported,,30+,False,direct,South Antrim
-constituency,N05000014,council_tax_sdlt_swap,2026,average_change,333,311,355,gain,reported,,30+,False,direct,South Antrim
-constituency,N05000014,council_tax_sdlt_swap,2026,relative_change,0.0333,0.0311,0.0355,gain,reported,,30+,False,direct,South Antrim
-constituency,N05000014,council_tax_sdlt_swap,2026,share_gaining,0.77,0.66,0.88,,reported,,30+,False,direct,South Antrim
-constituency,N05000014,council_tax_sdlt_swap,2026,share_losing,0.22,0.11,0.33,,reported,,30+,False,direct,South Antrim
-constituency,N05000014,council_tax_sdlt_swap,2026,share_no_change,0.01,0,0.02,,reported,,30+,False,direct,South Antrim
-constituency,N05000014,council_tax_sdlt_swap.council_tax,2026,average_change,444,422,466,gain,reported,,30+,False,direct,South Antrim
-constituency,N05000014,council_tax_sdlt_swap.stamp_duty,2026,average_change,111,89,133,gain,reported,,30+,False,direct,South Antrim
-constituency,N05000014,council_tax_sdlt_swap.land_value_tax,2026,average_change,-333,-355,-311,loss,reported,,30+,False,direct,South Antrim
-constituency,N05000014,council_tax_sdlt_swap.other,2026,average_change,111,89,133,gain,reported,,30+,False,direct,South Antrim
-constituency_by_income,N05000014|lower,council_tax_sdlt_swap,2026,average_change,333,311,355,gain,reported,,30+,False,direct,South Antrim
-constituency_by_income,N05000014|lower,council_tax_sdlt_swap,2026,share_gaining,0.77,0.66,0.88,,reported,,30+,False,direct,South Antrim
-constituency_by_income,N05000014|lower,council_tax_sdlt_swap,2026,share_losing,0.22,0.11,0.33,,reported,,30+,False,direct,South Antrim
-constituency_by_income,N05000014|middle,council_tax_sdlt_swap,2026,average_change,,,,,withheld,disclosure_control,,False,direct,South Antrim
-constituency_by_income,N05000014|middle,council_tax_sdlt_swap,2026,share_gaining,,,,,withheld,disclosure_control,,False,direct,South Antrim
-constituency_by_income,N05000014|middle,council_tax_sdlt_swap,2026,share_losing,,,,,withheld,disclosure_control,,False,direct,South Antrim
-constituency_by_income,N05000014|upper,council_tax_sdlt_swap,2026,average_change,-222,-244,-200,loss,reported,,30+,False,direct,South Antrim
-constituency_by_income,N05000014|upper,council_tax_sdlt_swap,2026,share_gaining,0.22,0.11,0.33,,reported,,30+,False,direct,South Antrim
-constituency_by_income,N05000014|upper,council_tax_sdlt_swap,2026,share_losing,0.77,0.66,0.88,,reported,,30+,False,direct,South Antrim
-constituency_by_wealth,N05000014|lower,council_tax_sdlt_swap,2026,average_change,,,,,withheld,disclosure_control,,False,direct,South Antrim
-constituency_by_wealth,N05000014|lower,council_tax_sdlt_swap,2026,share_gaining,,,,,withheld,disclosure_control,,False,direct,South Antrim
-constituency_by_wealth,N05000014|lower,council_tax_sdlt_swap,2026,share_losing,,,,,withheld,disclosure_control,,False,direct,South Antrim
-constituency_by_wealth,N05000014|middle,council_tax_sdlt_swap,2026,average_change,-222,-244,-200,loss,reported,,30+,False,direct,South Antrim
-constituency_by_wealth,N05000014|middle,council_tax_sdlt_swap,2026,share_gaining,0.22,0.11,0.33,,reported,,30+,False,direct,South Antrim
-constituency_by_wealth,N05000014|middle,council_tax_sdlt_swap,2026,share_losing,0.77,0.66,0.88,,reported,,30+,False,direct,South Antrim
-constituency_by_wealth,N05000014|upper,council_tax_sdlt_swap,2026,average_change,-111,-133,-89,loss,reported,,30+,False,direct,South Antrim
-constituency_by_wealth,N05000014|upper,council_tax_sdlt_swap,2026,share_gaining,0.33,0.22,0.44,,reported,,30+,False,direct,South Antrim
-constituency_by_wealth,N05000014|upper,council_tax_sdlt_swap,2026,share_losing,0.66,0.55,0.77,,reported,,30+,False,direct,South Antrim
-constituency,N05000015,council_tax_swap,2026,average_change,111,89,133,gain,reported,,30+,False,direct,South Down
-constituency,N05000015,council_tax_swap,2026,relative_change,0.0111,0.0089,0.0133,gain,reported,,30+,False,direct,South Down
-constituency,N05000015,council_tax_swap,2026,share_gaining,0.55,0.44,0.66,,reported,,30+,False,direct,South Down
-constituency,N05000015,council_tax_swap,2026,share_losing,0.44,0.33,0.55,,reported,,30+,False,direct,South Down
-constituency,N05000015,council_tax_swap,2026,share_no_change,0.01,0,0.02,,reported,,30+,False,direct,South Down
-constituency,N05000015,council_tax_swap.council_tax,2026,average_change,444,422,466,gain,reported,,30+,False,direct,South Down
-constituency,N05000015,council_tax_swap.land_value_tax,2026,average_change,-444,-466,-422,loss,reported,,30+,False,direct,South Down
-constituency,N05000015,council_tax_swap.other,2026,average_change,111,89,133,gain,reported,,30+,False,direct,South Down
-constituency_by_income,N05000015|lower,council_tax_swap,2026,average_change,111,89,133,gain,approximate,thin_support,10–29,False,direct,South Down
-constituency_by_income,N05000015|lower,council_tax_swap,2026,share_gaining,0.55,0.44,0.66,,approximate,thin_support,10–29,False,direct,South Down
-constituency_by_income,N05000015|lower,council_tax_swap,2026,share_losing,0.44,0.33,0.55,,approximate,thin_support,10–29,False,direct,South Down
-constituency_by_income,N05000015|middle,council_tax_swap,2026,average_change,222,200,244,gain,reported,,30+,False,direct,South Down
-constituency_by_income,N05000015|middle,council_tax_swap,2026,share_gaining,0.66,0.55,0.77,,reported,,30+,False,direct,South Down
-constituency_by_income,N05000015|middle,council_tax_swap,2026,share_losing,0.33,0.22,0.44,,reported,,30+,False,direct,South Down
-constituency_by_income,N05000015|upper,council_tax_swap,2026,average_change,333,311,355,gain,reported,,30+,False,direct,South Down
-constituency_by_income,N05000015|upper,council_tax_swap,2026,share_gaining,0.77,0.66,0.88,,reported,,30+,False,direct,South Down
-constituency_by_income,N05000015|upper,council_tax_swap,2026,share_losing,0.22,0.11,0.33,,reported,,30+,False,direct,South Down
-constituency_by_wealth,N05000015|lower,council_tax_swap,2026,average_change,222,200,244,gain,reported,,30+,False,direct,South Down
-constituency_by_wealth,N05000015|lower,council_tax_swap,2026,share_gaining,0.66,0.55,0.77,,reported,,30+,False,direct,South Down
-constituency_by_wealth,N05000015|lower,council_tax_swap,2026,share_losing,0.33,0.22,0.44,,reported,,30+,False,direct,South Down
-constituency_by_wealth,N05000015|middle,council_tax_swap,2026,average_change,333,311,355,gain,reported,,30+,False,direct,South Down
-constituency_by_wealth,N05000015|middle,council_tax_swap,2026,share_gaining,0.77,0.66,0.88,,reported,,30+,False,direct,South Down
-constituency_by_wealth,N05000015|middle,council_tax_swap,2026,share_losing,0.22,0.11,0.33,,reported,,30+,False,direct,South Down
-constituency_by_wealth,N05000015|upper,council_tax_swap,2026,average_change,,,,,withheld,disclosure_control,,False,direct,South Down
-constituency_by_wealth,N05000015|upper,council_tax_swap,2026,share_gaining,,,,,withheld,disclosure_control,,False,direct,South Down
-constituency_by_wealth,N05000015|upper,council_tax_swap,2026,share_losing,,,,,withheld,disclosure_control,,False,direct,South Down
-constituency,N05000015,council_tax_sdlt_swap,2026,average_change,-333,-355,-311,loss,reported,,30+,False,direct,South Down
-constituency,N05000015,council_tax_sdlt_swap,2026,relative_change,-0.0333,-0.0355,-0.0311,loss,reported,,30+,False,direct,South Down
-constituency,N05000015,council_tax_sdlt_swap,2026,share_gaining,0.11,0,0.22,,reported,,30+,False,direct,South Down
-constituency,N05000015,council_tax_sdlt_swap,2026,share_losing,,,,,withheld,disclosure_control,,False,direct,South Down
-constituency,N05000015,council_tax_sdlt_swap,2026,share_no_change,,,,,withheld,disclosure_control,,False,direct,South Down
-constituency,N05000015,council_tax_sdlt_swap.council_tax,2026,average_change,444,422,466,gain,reported,,30+,False,direct,South Down
-constituency,N05000015,council_tax_sdlt_swap.stamp_duty,2026,average_change,111,89,133,gain,reported,,30+,False,direct,South Down
-constituency,N05000015,council_tax_sdlt_swap.land_value_tax,2026,average_change,-999,-1021,-977,loss,reported,,30+,False,direct,South Down
-constituency,N05000015,council_tax_sdlt_swap.other,2026,average_change,111,89,133,gain,reported,,30+,False,direct,South Down
-constituency_by_income,N05000015|lower,council_tax_sdlt_swap,2026,average_change,,,,,withheld,disclosure_control,,False,direct,South Down
-constituency_by_income,N05000015|lower,council_tax_sdlt_swap,2026,share_gaining,,,,,withheld,disclosure_control,,False,direct,South Down
-constituency_by_income,N05000015|lower,council_tax_sdlt_swap,2026,share_losing,,,,,withheld,disclosure_control,,False,direct,South Down
-constituency_by_income,N05000015|middle,council_tax_sdlt_swap,2026,average_change,-222,-244,-200,loss,reported,,30+,False,direct,South Down
-constituency_by_income,N05000015|middle,council_tax_sdlt_swap,2026,share_gaining,0.22,0.11,0.33,,reported,,30+,False,direct,South Down
-constituency_by_income,N05000015|middle,council_tax_sdlt_swap,2026,share_losing,0.77,0.66,0.88,,reported,,30+,False,direct,South Down
-constituency_by_income,N05000015|upper,council_tax_sdlt_swap,2026,average_change,-111,-133,-89,loss,reported,,30+,False,direct,South Down
-constituency_by_income,N05000015|upper,council_tax_sdlt_swap,2026,share_gaining,0.33,0.22,0.44,,reported,,30+,False,direct,South Down
-constituency_by_income,N05000015|upper,council_tax_sdlt_swap,2026,share_losing,0.66,0.55,0.77,,reported,,30+,False,direct,South Down
-constituency_by_wealth,N05000015|lower,council_tax_sdlt_swap,2026,average_change,-222,-244,-200,loss,reported,,30+,False,direct,South Down
-constituency_by_wealth,N05000015|lower,council_tax_sdlt_swap,2026,share_gaining,0.22,0.11,0.33,,reported,,30+,False,direct,South Down
-constituency_by_wealth,N05000015|lower,council_tax_sdlt_swap,2026,share_losing,0.77,0.66,0.88,,reported,,30+,False,direct,South Down
-constituency_by_wealth,N05000015|middle,council_tax_sdlt_swap,2026,average_change,-111,-133,-89,loss,reported,,30+,False,direct,South Down
-constituency_by_wealth,N05000015|middle,council_tax_sdlt_swap,2026,share_gaining,0.33,0.22,0.44,,reported,,30+,False,direct,South Down
-constituency_by_wealth,N05000015|middle,council_tax_sdlt_swap,2026,share_losing,0.66,0.55,0.77,,reported,,30+,False,direct,South Down
-constituency_by_wealth,N05000015|upper,council_tax_sdlt_swap,2026,average_change,0,0,0,no_change,approximate,thin_support,10–29,False,direct,South Down
-constituency_by_wealth,N05000015|upper,council_tax_sdlt_swap,2026,share_gaining,0,0,0,,approximate,thin_support,10–29,False,direct,South Down
-constituency_by_wealth,N05000015|upper,council_tax_sdlt_swap,2026,share_losing,0,0,0,,approximate,thin_support,10–29,False,direct,South Down
-constituency,N05000016,council_tax_swap,2026,average_change,222,200,244,gain,reported,,30+,False,direct,Strangford
-constituency,N05000016,council_tax_swap,2026,relative_change,0.0222,0.02,0.0244,gain,reported,,30+,False,direct,Strangford
-constituency,N05000016,council_tax_swap,2026,share_gaining,0.66,0.55,0.77,,reported,,30+,False,direct,Strangford
-constituency,N05000016,council_tax_swap,2026,share_losing,0.33,0.22,0.44,,reported,,30+,False,direct,Strangford
-constituency,N05000016,council_tax_swap,2026,share_no_change,0.01,0,0.02,,reported,,30+,False,direct,Strangford
-constituency,N05000016,council_tax_swap.council_tax,2026,average_change,444,422,466,gain,reported,,30+,False,direct,Strangford
-constituency,N05000016,council_tax_swap.land_value_tax,2026,average_change,-333,-355,-311,loss,reported,,30+,False,direct,Strangford
-constituency,N05000016,council_tax_swap.other,2026,average_change,111,89,133,gain,reported,,30+,False,direct,Strangford
-constituency_by_income,N05000016|lower,council_tax_swap,2026,average_change,222,200,244,gain,reported,,30+,False,direct,Strangford
-constituency_by_income,N05000016|lower,council_tax_swap,2026,share_gaining,0.66,0.55,0.77,,reported,,30+,False,direct,Strangford
-constituency_by_income,N05000016|lower,council_tax_swap,2026,share_losing,0.33,0.22,0.44,,reported,,30+,False,direct,Strangford
-constituency_by_income,N05000016|middle,council_tax_swap,2026,average_change,333,311,355,gain,reported,,30+,False,direct,Strangford
-constituency_by_income,N05000016|middle,council_tax_swap,2026,share_gaining,0.77,0.66,0.88,,reported,,30+,False,direct,Strangford
-constituency_by_income,N05000016|middle,council_tax_swap,2026,share_losing,0.22,0.11,0.33,,reported,,30+,False,direct,Strangford
-constituency_by_income,N05000016|upper,council_tax_swap,2026,average_change,,,,,withheld,disclosure_control,,False,direct,Strangford
-constituency_by_income,N05000016|upper,council_tax_swap,2026,share_gaining,,,,,withheld,disclosure_control,,False,direct,Strangford
-constituency_by_income,N05000016|upper,council_tax_swap,2026,share_losing,,,,,withheld,disclosure_control,,False,direct,Strangford
-constituency_by_wealth,N05000016|lower,council_tax_swap,2026,average_change,333,311,355,gain,reported,,30+,False,direct,Strangford
-constituency_by_wealth,N05000016|lower,council_tax_swap,2026,share_gaining,0.77,0.66,0.88,,reported,,30+,False,direct,Strangford
-constituency_by_wealth,N05000016|lower,council_tax_swap,2026,share_losing,0.22,0.11,0.33,,reported,,30+,False,direct,Strangford
-constituency_by_wealth,N05000016|middle,council_tax_swap,2026,average_change,,,,,withheld,disclosure_control,,False,direct,Strangford
-constituency_by_wealth,N05000016|middle,council_tax_swap,2026,share_gaining,,,,,withheld,disclosure_control,,False,direct,Strangford
-constituency_by_wealth,N05000016|middle,council_tax_swap,2026,share_losing,,,,,withheld,disclosure_control,,False,direct,Strangford
-constituency_by_wealth,N05000016|upper,council_tax_swap,2026,average_change,-222,-244,-200,loss,reported,,30+,False,direct,Strangford
-constituency_by_wealth,N05000016|upper,council_tax_swap,2026,share_gaining,0.22,0.11,0.33,,reported,,30+,False,direct,Strangford
-constituency_by_wealth,N05000016|upper,council_tax_swap,2026,share_losing,0.77,0.66,0.88,,reported,,30+,False,direct,Strangford
-constituency,N05000016,council_tax_sdlt_swap,2026,average_change,-222,-244,-200,loss,reported,,30+,False,direct,Strangford
-constituency,N05000016,council_tax_sdlt_swap,2026,relative_change,-0.0222,-0.0244,-0.02,loss,reported,,30+,False,direct,Strangford
-constituency,N05000016,council_tax_sdlt_swap,2026,share_gaining,0.22,0.11,0.33,,reported,,30+,False,direct,Strangford
-constituency,N05000016,council_tax_sdlt_swap,2026,share_losing,0.77,0.66,0.88,,reported,,30+,False,direct,Strangford
-constituency,N05000016,council_tax_sdlt_swap,2026,share_no_change,0.01,0,0.02,,reported,,30+,False,direct,Strangford
-constituency,N05000016,council_tax_sdlt_swap.council_tax,2026,average_change,444,422,466,gain,reported,,30+,False,direct,Strangford
-constituency,N05000016,council_tax_sdlt_swap.stamp_duty,2026,average_change,111,89,133,gain,reported,,30+,False,direct,Strangford
-constituency,N05000016,council_tax_sdlt_swap.land_value_tax,2026,average_change,-888,-910,-866,loss,reported,,30+,False,direct,Strangford
-constituency,N05000016,council_tax_sdlt_swap.other,2026,average_change,111,89,133,gain,reported,,30+,False,direct,Strangford
-constituency_by_income,N05000016|lower,council_tax_sdlt_swap,2026,average_change,-222,-244,-200,loss,reported,,30+,False,direct,Strangford
-constituency_by_income,N05000016|lower,council_tax_sdlt_swap,2026,share_gaining,0.22,0.11,0.33,,reported,,30+,False,direct,Strangford
-constituency_by_income,N05000016|lower,council_tax_sdlt_swap,2026,share_losing,0.77,0.66,0.88,,reported,,30+,False,direct,Strangford
-constituency_by_income,N05000016|middle,council_tax_sdlt_swap,2026,average_change,-111,-133,-89,loss,reported,,30+,False,direct,Strangford
-constituency_by_income,N05000016|middle,council_tax_sdlt_swap,2026,share_gaining,0.33,0.22,0.44,,reported,,30+,False,direct,Strangford
-constituency_by_income,N05000016|middle,council_tax_sdlt_swap,2026,share_losing,0.66,0.55,0.77,,reported,,30+,False,direct,Strangford
-constituency_by_income,N05000016|upper,council_tax_sdlt_swap,2026,average_change,0,0,0,no_change,approximate,thin_support,10–29,False,direct,Strangford
-constituency_by_income,N05000016|upper,council_tax_sdlt_swap,2026,share_gaining,0,0,0,,approximate,thin_support,10–29,False,direct,Strangford
-constituency_by_income,N05000016|upper,council_tax_sdlt_swap,2026,share_losing,0,0,0,,approximate,thin_support,10–29,False,direct,Strangford
-constituency_by_wealth,N05000016|lower,council_tax_sdlt_swap,2026,average_change,-111,-133,-89,loss,reported,,30+,False,direct,Strangford
-constituency_by_wealth,N05000016|lower,council_tax_sdlt_swap,2026,share_gaining,0.33,0.22,0.44,,reported,,30+,False,direct,Strangford
-constituency_by_wealth,N05000016|lower,council_tax_sdlt_swap,2026,share_losing,0.66,0.55,0.77,,reported,,30+,False,direct,Strangford
-constituency_by_wealth,N05000016|middle,council_tax_sdlt_swap,2026,average_change,0,0,0,no_change,approximate,thin_support,10–29,False,direct,Strangford
-constituency_by_wealth,N05000016|middle,council_tax_sdlt_swap,2026,share_gaining,0,0,0,,approximate,thin_support,10–29,False,direct,Strangford
-constituency_by_wealth,N05000016|middle,council_tax_sdlt_swap,2026,share_losing,0,0,0,,approximate,thin_support,10–29,False,direct,Strangford
-constituency_by_wealth,N05000016|upper,council_tax_sdlt_swap,2026,average_change,111,89,133,gain,reported,,30+,False,direct,Strangford
-constituency_by_wealth,N05000016|upper,council_tax_sdlt_swap,2026,share_gaining,0.55,0.44,0.66,,reported,,30+,False,direct,Strangford
-constituency_by_wealth,N05000016|upper,council_tax_sdlt_swap,2026,share_losing,0.44,0.33,0.55,,reported,,30+,False,direct,Strangford
-constituency,N05000017,council_tax_swap,2026,average_change,333,311,355,gain,reported,,30+,False,direct,Upper Bann
-constituency,N05000017,council_tax_swap,2026,relative_change,0.0333,0.0311,0.0355,gain,reported,,30+,False,direct,Upper Bann
-constituency,N05000017,council_tax_swap,2026,share_gaining,0.77,0.66,0.88,,reported,,30+,False,direct,Upper Bann
-constituency,N05000017,council_tax_swap,2026,share_losing,0.22,0.11,0.33,,reported,,30+,False,direct,Upper Bann
-constituency,N05000017,council_tax_swap,2026,share_no_change,0.01,0,0.02,,reported,,30+,False,direct,Upper Bann
-constituency,N05000017,council_tax_swap.council_tax,2026,average_change,444,422,466,gain,reported,,30+,False,direct,Upper Bann
-constituency,N05000017,council_tax_swap.land_value_tax,2026,average_change,-222,-244,-200,loss,reported,,30+,False,direct,Upper Bann
-constituency,N05000017,council_tax_swap.other,2026,average_change,111,89,133,gain,reported,,30+,False,direct,Upper Bann
-constituency_by_income,N05000017|lower,council_tax_swap,2026,average_change,333,311,355,gain,reported,,30+,False,direct,Upper Bann
-constituency_by_income,N05000017|lower,council_tax_swap,2026,share_gaining,0.77,0.66,0.88,,reported,,30+,False,direct,Upper Bann
-constituency_by_income,N05000017|lower,council_tax_swap,2026,share_losing,0.22,0.11,0.33,,reported,,30+,False,direct,Upper Bann
-constituency_by_income,N05000017|middle,council_tax_swap,2026,average_change,,,,,withheld,disclosure_control,,False,direct,Upper Bann
-constituency_by_income,N05000017|middle,council_tax_swap,2026,share_gaining,,,,,withheld,disclosure_control,,False,direct,Upper Bann
-constituency_by_income,N05000017|middle,council_tax_swap,2026,share_losing,,,,,withheld,disclosure_control,,False,direct,Upper Bann
-constituency_by_income,N05000017|upper,council_tax_swap,2026,average_change,-222,-244,-200,loss,reported,,30+,False,direct,Upper Bann
-constituency_by_income,N05000017|upper,council_tax_swap,2026,share_gaining,0.22,0.11,0.33,,reported,,30+,False,direct,Upper Bann
-constituency_by_income,N05000017|upper,council_tax_swap,2026,share_losing,0.77,0.66,0.88,,reported,,30+,False,direct,Upper Bann
-constituency_by_wealth,N05000017|lower,council_tax_swap,2026,average_change,,,,,withheld,disclosure_control,,False,direct,Upper Bann
-constituency_by_wealth,N05000017|lower,council_tax_swap,2026,share_gaining,,,,,withheld,disclosure_control,,False,direct,Upper Bann
-constituency_by_wealth,N05000017|lower,council_tax_swap,2026,share_losing,,,,,withheld,disclosure_control,,False,direct,Upper Bann
-constituency_by_wealth,N05000017|middle,council_tax_swap,2026,average_change,-222,-244,-200,loss,reported,,30+,False,direct,Upper Bann
-constituency_by_wealth,N05000017|middle,council_tax_swap,2026,share_gaining,0.22,0.11,0.33,,reported,,30+,False,direct,Upper Bann
-constituency_by_wealth,N05000017|middle,council_tax_swap,2026,share_losing,0.77,0.66,0.88,,reported,,30+,False,direct,Upper Bann
-constituency_by_wealth,N05000017|upper,council_tax_swap,2026,average_change,-111,-133,-89,loss,reported,,30+,False,direct,Upper Bann
-constituency_by_wealth,N05000017|upper,council_tax_swap,2026,share_gaining,0.33,0.22,0.44,,reported,,30+,False,direct,Upper Bann
-constituency_by_wealth,N05000017|upper,council_tax_swap,2026,share_losing,0.66,0.55,0.77,,reported,,30+,False,direct,Upper Bann
-constituency,N05000017,council_tax_sdlt_swap,2026,average_change,-111,-133,-89,loss,reported,,30+,False,direct,Upper Bann
-constituency,N05000017,council_tax_sdlt_swap,2026,relative_change,-0.0111,-0.0133,-0.0089,loss,reported,,30+,False,direct,Upper Bann
-constituency,N05000017,council_tax_sdlt_swap,2026,share_gaining,0.33,0.22,0.44,,reported,,30+,False,direct,Upper Bann
-constituency,N05000017,council_tax_sdlt_swap,2026,share_losing,0.66,0.55,0.77,,reported,,30+,False,direct,Upper Bann
-constituency,N05000017,council_tax_sdlt_swap,2026,share_no_change,0.01,0,0.02,,reported,,30+,False,direct,Upper Bann
-constituency,N05000017,council_tax_sdlt_swap.council_tax,2026,average_change,444,422,466,gain,reported,,30+,False,direct,Upper Bann
-constituency,N05000017,council_tax_sdlt_swap.stamp_duty,2026,average_change,111,89,133,gain,reported,,30+,False,direct,Upper Bann
-constituency,N05000017,council_tax_sdlt_swap.land_value_tax,2026,average_change,-777,-799,-755,loss,reported,,30+,False,direct,Upper Bann
-constituency,N05000017,council_tax_sdlt_swap.other,2026,average_change,111,89,133,gain,reported,,30+,False,direct,Upper Bann
-constituency_by_income,N05000017|lower,council_tax_sdlt_swap,2026,average_change,-111,-133,-89,loss,reported,,30+,False,direct,Upper Bann
-constituency_by_income,N05000017|lower,council_tax_sdlt_swap,2026,share_gaining,0.33,0.22,0.44,,reported,,30+,False,direct,Upper Bann
-constituency_by_income,N05000017|lower,council_tax_sdlt_swap,2026,share_losing,0.66,0.55,0.77,,reported,,30+,False,direct,Upper Bann
-constituency_by_income,N05000017|middle,council_tax_sdlt_swap,2026,average_change,0,0,0,no_change,approximate,thin_support,10–29,False,direct,Upper Bann
-constituency_by_income,N05000017|middle,council_tax_sdlt_swap,2026,share_gaining,0,0,0,,approximate,thin_support,10–29,False,direct,Upper Bann
-constituency_by_income,N05000017|middle,council_tax_sdlt_swap,2026,share_losing,0,0,0,,approximate,thin_support,10–29,False,direct,Upper Bann
-constituency_by_income,N05000017|upper,council_tax_sdlt_swap,2026,average_change,111,89,133,gain,reported,,30+,False,direct,Upper Bann
-constituency_by_income,N05000017|upper,council_tax_sdlt_swap,2026,share_gaining,0.55,0.44,0.66,,reported,,30+,False,direct,Upper Bann
-constituency_by_income,N05000017|upper,council_tax_sdlt_swap,2026,share_losing,0.44,0.33,0.55,,reported,,30+,False,direct,Upper Bann
-constituency_by_wealth,N05000017|lower,council_tax_sdlt_swap,2026,average_change,0,0,0,no_change,approximate,thin_support,10–29,False,direct,Upper Bann
-constituency_by_wealth,N05000017|lower,council_tax_sdlt_swap,2026,share_gaining,0,0,0,,approximate,thin_support,10–29,False,direct,Upper Bann
-constituency_by_wealth,N05000017|lower,council_tax_sdlt_swap,2026,share_losing,0,0,0,,approximate,thin_support,10–29,False,direct,Upper Bann
-constituency_by_wealth,N05000017|middle,council_tax_sdlt_swap,2026,average_change,111,89,133,gain,reported,,30+,False,direct,Upper Bann
-constituency_by_wealth,N05000017|middle,council_tax_sdlt_swap,2026,share_gaining,0.55,0.44,0.66,,reported,,30+,False,direct,Upper Bann
-constituency_by_wealth,N05000017|middle,council_tax_sdlt_swap,2026,share_losing,0.44,0.33,0.55,,reported,,30+,False,direct,Upper Bann
-constituency_by_wealth,N05000017|upper,council_tax_sdlt_swap,2026,average_change,,,,,withheld,disclosure_control,,False,direct,Upper Bann
-constituency_by_wealth,N05000017|upper,council_tax_sdlt_swap,2026,share_gaining,,,,,withheld,disclosure_control,,False,direct,Upper Bann
-constituency_by_wealth,N05000017|upper,council_tax_sdlt_swap,2026,share_losing,,,,,withheld,disclosure_control,,False,direct,Upper Bann
-constituency,N05000018,council_tax_swap,2026,average_change,-333,-355,-311,loss,reported,,30+,False,direct,West Tyrone
-constituency,N05000018,council_tax_swap,2026,relative_change,-0.0333,-0.0355,-0.0311,loss,reported,,30+,False,direct,West Tyrone
-constituency,N05000018,council_tax_swap,2026,share_gaining,0.11,0,0.22,,reported,,30+,False,direct,West Tyrone
-constituency,N05000018,council_tax_swap,2026,share_losing,,,,,withheld,disclosure_control,,False,direct,West Tyrone
-constituency,N05000018,council_tax_swap,2026,share_no_change,,,,,withheld,disclosure_control,,False,direct,West Tyrone
-constituency,N05000018,council_tax_swap.council_tax,2026,average_change,444,422,466,gain,reported,,30+,False,direct,West Tyrone
-constituency,N05000018,council_tax_swap.land_value_tax,2026,average_change,-888,-910,-866,loss,reported,,30+,False,direct,West Tyrone
-constituency,N05000018,council_tax_swap.other,2026,average_change,111,89,133,gain,reported,,30+,False,direct,West Tyrone
-constituency_by_income,N05000018|lower,council_tax_swap,2026,average_change,,,,,withheld,disclosure_control,,False,direct,West Tyrone
-constituency_by_income,N05000018|lower,council_tax_swap,2026,share_gaining,,,,,withheld,disclosure_control,,False,direct,West Tyrone
-constituency_by_income,N05000018|lower,council_tax_swap,2026,share_losing,,,,,withheld,disclosure_control,,False,direct,West Tyrone
-constituency_by_income,N05000018|middle,council_tax_swap,2026,average_change,-222,-244,-200,loss,reported,,30+,False,direct,West Tyrone
-constituency_by_income,N05000018|middle,council_tax_swap,2026,share_gaining,0.22,0.11,0.33,,reported,,30+,False,direct,West Tyrone
-constituency_by_income,N05000018|middle,council_tax_swap,2026,share_losing,0.77,0.66,0.88,,reported,,30+,False,direct,West Tyrone
-constituency_by_income,N05000018|upper,council_tax_swap,2026,average_change,-111,-133,-89,loss,reported,,30+,False,direct,West Tyrone
-constituency_by_income,N05000018|upper,council_tax_swap,2026,share_gaining,0.33,0.22,0.44,,reported,,30+,False,direct,West Tyrone
-constituency_by_income,N05000018|upper,council_tax_swap,2026,share_losing,0.66,0.55,0.77,,reported,,30+,False,direct,West Tyrone
-constituency_by_wealth,N05000018|lower,council_tax_swap,2026,average_change,-222,-244,-200,loss,reported,,30+,False,direct,West Tyrone
-constituency_by_wealth,N05000018|lower,council_tax_swap,2026,share_gaining,0.22,0.11,0.33,,reported,,30+,False,direct,West Tyrone
-constituency_by_wealth,N05000018|lower,council_tax_swap,2026,share_losing,0.77,0.66,0.88,,reported,,30+,False,direct,West Tyrone
-constituency_by_wealth,N05000018|middle,council_tax_swap,2026,average_change,-111,-133,-89,loss,reported,,30+,False,direct,West Tyrone
-constituency_by_wealth,N05000018|middle,council_tax_swap,2026,share_gaining,0.33,0.22,0.44,,reported,,30+,False,direct,West Tyrone
-constituency_by_wealth,N05000018|middle,council_tax_swap,2026,share_losing,0.66,0.55,0.77,,reported,,30+,False,direct,West Tyrone
-constituency_by_wealth,N05000018|upper,council_tax_swap,2026,average_change,0,0,0,no_change,approximate,thin_support,10–29,False,direct,West Tyrone
-constituency_by_wealth,N05000018|upper,council_tax_swap,2026,share_gaining,0,0,0,,approximate,thin_support,10–29,False,direct,West Tyrone
-constituency_by_wealth,N05000018|upper,council_tax_swap,2026,share_losing,0,0,0,,approximate,thin_support,10–29,False,direct,West Tyrone
-constituency,N05000018,council_tax_sdlt_swap,2026,average_change,0,0,0,no_change,approximate,thin_support,10–29,False,direct,West Tyrone
-constituency,N05000018,council_tax_sdlt_swap,2026,relative_change,0,0,0,no_change,approximate,thin_support,10–29,False,direct,West Tyrone
-constituency,N05000018,council_tax_sdlt_swap,2026,share_gaining,0,0,0,,approximate,thin_support,10–29,False,direct,West Tyrone
-constituency,N05000018,council_tax_sdlt_swap,2026,share_losing,0,0,0,,approximate,thin_support,10–29,False,direct,West Tyrone
-constituency,N05000018,council_tax_sdlt_swap,2026,share_no_change,1,1,1,,approximate,thin_support,10–29,False,direct,West Tyrone
-constituency,N05000018,council_tax_sdlt_swap.council_tax,2026,average_change,444,422,466,gain,approximate,thin_support,10–29,False,direct,West Tyrone
-constituency,N05000018,council_tax_sdlt_swap.stamp_duty,2026,average_change,111,89,133,gain,approximate,thin_support,10–29,False,direct,West Tyrone
-constituency,N05000018,council_tax_sdlt_swap.land_value_tax,2026,average_change,-666,-688,-644,loss,approximate,thin_support,10–29,False,direct,West Tyrone
-constituency,N05000018,council_tax_sdlt_swap.other,2026,average_change,110,88,132,gain,approximate,thin_support,10–29,False,direct,West Tyrone
-constituency_by_income,N05000018|lower,council_tax_sdlt_swap,2026,average_change,0,0,0,no_change,approximate,thin_support,10–29,False,direct,West Tyrone
-constituency_by_income,N05000018|lower,council_tax_sdlt_swap,2026,share_gaining,0,0,0,,approximate,thin_support,10–29,False,direct,West Tyrone
-constituency_by_income,N05000018|lower,council_tax_sdlt_swap,2026,share_losing,0,0,0,,approximate,thin_support,10–29,False,direct,West Tyrone
-constituency_by_income,N05000018|middle,council_tax_sdlt_swap,2026,average_change,111,89,133,gain,reported,,30+,False,direct,West Tyrone
-constituency_by_income,N05000018|middle,council_tax_sdlt_swap,2026,share_gaining,0.55,0.44,0.66,,reported,,30+,False,direct,West Tyrone
-constituency_by_income,N05000018|middle,council_tax_sdlt_swap,2026,share_losing,0.44,0.33,0.55,,reported,,30+,False,direct,West Tyrone
-constituency_by_income,N05000018|upper,council_tax_sdlt_swap,2026,average_change,,,,,withheld,disclosure_control,,False,direct,West Tyrone
-constituency_by_income,N05000018|upper,council_tax_sdlt_swap,2026,share_gaining,,,,,withheld,disclosure_control,,False,direct,West Tyrone
-constituency_by_income,N05000018|upper,council_tax_sdlt_swap,2026,share_losing,,,,,withheld,disclosure_control,,False,direct,West Tyrone
-constituency_by_wealth,N05000018|lower,council_tax_sdlt_swap,2026,average_change,111,89,133,gain,reported,,30+,False,direct,West Tyrone
-constituency_by_wealth,N05000018|lower,council_tax_sdlt_swap,2026,share_gaining,0.55,0.44,0.66,,reported,,30+,False,direct,West Tyrone
-constituency_by_wealth,N05000018|lower,council_tax_sdlt_swap,2026,share_losing,0.44,0.33,0.55,,reported,,30+,False,direct,West Tyrone
-constituency_by_wealth,N05000018|middle,council_tax_sdlt_swap,2026,average_change,,,,,withheld,disclosure_control,,False,direct,West Tyrone
-constituency_by_wealth,N05000018|middle,council_tax_sdlt_swap,2026,share_gaining,,,,,withheld,disclosure_control,,False,direct,West Tyrone
-constituency_by_wealth,N05000018|middle,council_tax_sdlt_swap,2026,share_losing,,,,,withheld,disclosure_control,,False,direct,West Tyrone
-constituency_by_wealth,N05000018|upper,council_tax_sdlt_swap,2026,average_change,333,311,355,gain,approximate,thin_support,10–29,False,direct,West Tyrone
-constituency_by_wealth,N05000018|upper,council_tax_sdlt_swap,2026,share_gaining,0.77,0.66,0.88,,approximate,thin_support,10–29,False,direct,West Tyrone
-constituency_by_wealth,N05000018|upper,council_tax_sdlt_swap,2026,share_losing,0.22,0.11,0.33,,approximate,thin_support,10–29,False,direct,West Tyrone
 constituency,S14000021,council_tax_swap,2026,average_change,-222,-244,-200,loss,reported,,30+,False,direct,East Renfrewshire
 constituency,S14000021,council_tax_swap,2026,relative_change,-0.0222,-0.0244,-0.02,loss,reported,,30+,False,direct,East Renfrewshire
 constituency,S14000021,council_tax_swap,2026,share_gaining,0.22,0.11,0.33,,reported,,30+,False,direct,East Renfrewshire
@@ -35026,229 +34072,176 @@ region_by_wealth,S92000003|middle,council_tax_sdlt_swap,2026,share_losing,0.77,0
 region_by_wealth,S92000003|upper,council_tax_sdlt_swap,2026,average_change,-111,-133,-89,loss,reported,,30+,False,direct,Scotland
 region_by_wealth,S92000003|upper,council_tax_sdlt_swap,2026,share_gaining,0.33,0.22,0.44,,reported,,30+,False,direct,Scotland
 region_by_wealth,S92000003|upper,council_tax_sdlt_swap,2026,share_losing,0.66,0.55,0.77,,reported,,30+,False,direct,Scotland
-region,N92000002,council_tax_swap,2026,average_change,111,89,133,gain,reported,,30+,False,direct,Northern Ireland
-region,N92000002,council_tax_swap,2026,relative_change,0.0111,0.0089,0.0133,gain,reported,,30+,False,direct,Northern Ireland
-region,N92000002,council_tax_swap,2026,share_gaining,0.55,0.44,0.66,,reported,,30+,False,direct,Northern Ireland
-region,N92000002,council_tax_swap,2026,share_losing,0.44,0.33,0.55,,reported,,30+,False,direct,Northern Ireland
-region,N92000002,council_tax_swap,2026,share_no_change,0.01,0,0.02,,reported,,30+,False,direct,Northern Ireland
-region,N92000002,council_tax_swap.council_tax,2026,average_change,444,422,466,gain,reported,,30+,False,direct,Northern Ireland
-region,N92000002,council_tax_swap.land_value_tax,2026,average_change,-444,-466,-422,loss,reported,,30+,False,direct,Northern Ireland
-region,N92000002,council_tax_swap.other,2026,average_change,111,89,133,gain,reported,,30+,False,direct,Northern Ireland
-region_by_income,N92000002|lower,council_tax_swap,2026,average_change,111,89,133,gain,reported,,30+,False,direct,Northern Ireland
-region_by_income,N92000002|lower,council_tax_swap,2026,share_gaining,0.55,0.44,0.66,,reported,,30+,False,direct,Northern Ireland
-region_by_income,N92000002|lower,council_tax_swap,2026,share_losing,0.44,0.33,0.55,,reported,,30+,False,direct,Northern Ireland
-region_by_income,N92000002|middle,council_tax_swap,2026,average_change,222,200,244,gain,reported,,30+,False,direct,Northern Ireland
-region_by_income,N92000002|middle,council_tax_swap,2026,share_gaining,0.66,0.55,0.77,,reported,,30+,False,direct,Northern Ireland
-region_by_income,N92000002|middle,council_tax_swap,2026,share_losing,0.33,0.22,0.44,,reported,,30+,False,direct,Northern Ireland
-region_by_income,N92000002|upper,council_tax_swap,2026,average_change,333,311,355,gain,reported,,30+,False,direct,Northern Ireland
-region_by_income,N92000002|upper,council_tax_swap,2026,share_gaining,0.77,0.66,0.88,,reported,,30+,False,direct,Northern Ireland
-region_by_income,N92000002|upper,council_tax_swap,2026,share_losing,0.22,0.11,0.33,,reported,,30+,False,direct,Northern Ireland
-region_by_wealth,N92000002|lower,council_tax_swap,2026,average_change,222,200,244,gain,reported,,30+,False,direct,Northern Ireland
-region_by_wealth,N92000002|lower,council_tax_swap,2026,share_gaining,0.66,0.55,0.77,,reported,,30+,False,direct,Northern Ireland
-region_by_wealth,N92000002|lower,council_tax_swap,2026,share_losing,0.33,0.22,0.44,,reported,,30+,False,direct,Northern Ireland
-region_by_wealth,N92000002|middle,council_tax_swap,2026,average_change,333,311,355,gain,reported,,30+,False,direct,Northern Ireland
-region_by_wealth,N92000002|middle,council_tax_swap,2026,share_gaining,0.77,0.66,0.88,,reported,,30+,False,direct,Northern Ireland
-region_by_wealth,N92000002|middle,council_tax_swap,2026,share_losing,0.22,0.11,0.33,,reported,,30+,False,direct,Northern Ireland
-region_by_wealth,N92000002|upper,council_tax_swap,2026,average_change,-333,-355,-311,loss,reported,,30+,False,direct,Northern Ireland
-region_by_wealth,N92000002|upper,council_tax_swap,2026,share_gaining,0.11,0,0.22,,reported,,30+,False,direct,Northern Ireland
-region_by_wealth,N92000002|upper,council_tax_swap,2026,share_losing,0.88,0.77,0.99,,reported,,30+,False,direct,Northern Ireland
-region,N92000002,council_tax_sdlt_swap,2026,average_change,-333,-355,-311,loss,reported,,30+,False,direct,Northern Ireland
-region,N92000002,council_tax_sdlt_swap,2026,relative_change,-0.0333,-0.0355,-0.0311,loss,reported,,30+,False,direct,Northern Ireland
-region,N92000002,council_tax_sdlt_swap,2026,share_gaining,0.11,0,0.22,,reported,,30+,False,direct,Northern Ireland
-region,N92000002,council_tax_sdlt_swap,2026,share_losing,0.88,0.77,0.99,,reported,,30+,False,direct,Northern Ireland
-region,N92000002,council_tax_sdlt_swap,2026,share_no_change,0.01,0,0.02,,reported,,30+,False,direct,Northern Ireland
-region,N92000002,council_tax_sdlt_swap.council_tax,2026,average_change,444,422,466,gain,reported,,30+,False,direct,Northern Ireland
-region,N92000002,council_tax_sdlt_swap.stamp_duty,2026,average_change,111,89,133,gain,reported,,30+,False,direct,Northern Ireland
-region,N92000002,council_tax_sdlt_swap.land_value_tax,2026,average_change,-999,-1021,-977,loss,reported,,30+,False,direct,Northern Ireland
-region,N92000002,council_tax_sdlt_swap.other,2026,average_change,111,89,133,gain,reported,,30+,False,direct,Northern Ireland
-region_by_income,N92000002|lower,council_tax_sdlt_swap,2026,average_change,-333,-355,-311,loss,reported,,30+,False,direct,Northern Ireland
-region_by_income,N92000002|lower,council_tax_sdlt_swap,2026,share_gaining,0.11,0,0.22,,reported,,30+,False,direct,Northern Ireland
-region_by_income,N92000002|lower,council_tax_sdlt_swap,2026,share_losing,0.88,0.77,0.99,,reported,,30+,False,direct,Northern Ireland
-region_by_income,N92000002|middle,council_tax_sdlt_swap,2026,average_change,-222,-244,-200,loss,reported,,30+,False,direct,Northern Ireland
-region_by_income,N92000002|middle,council_tax_sdlt_swap,2026,share_gaining,0.22,0.11,0.33,,reported,,30+,False,direct,Northern Ireland
-region_by_income,N92000002|middle,council_tax_sdlt_swap,2026,share_losing,0.77,0.66,0.88,,reported,,30+,False,direct,Northern Ireland
-region_by_income,N92000002|upper,council_tax_sdlt_swap,2026,average_change,-111,-133,-89,loss,reported,,30+,False,direct,Northern Ireland
-region_by_income,N92000002|upper,council_tax_sdlt_swap,2026,share_gaining,0.33,0.22,0.44,,reported,,30+,False,direct,Northern Ireland
-region_by_income,N92000002|upper,council_tax_sdlt_swap,2026,share_losing,0.66,0.55,0.77,,reported,,30+,False,direct,Northern Ireland
-region_by_wealth,N92000002|lower,council_tax_sdlt_swap,2026,average_change,-222,-244,-200,loss,reported,,30+,False,direct,Northern Ireland
-region_by_wealth,N92000002|lower,council_tax_sdlt_swap,2026,share_gaining,0.22,0.11,0.33,,reported,,30+,False,direct,Northern Ireland
-region_by_wealth,N92000002|lower,council_tax_sdlt_swap,2026,share_losing,0.77,0.66,0.88,,reported,,30+,False,direct,Northern Ireland
-region_by_wealth,N92000002|middle,council_tax_sdlt_swap,2026,average_change,-111,-133,-89,loss,reported,,30+,False,direct,Northern Ireland
-region_by_wealth,N92000002|middle,council_tax_sdlt_swap,2026,share_gaining,0.33,0.22,0.44,,reported,,30+,False,direct,Northern Ireland
-region_by_wealth,N92000002|middle,council_tax_sdlt_swap,2026,share_losing,0.66,0.55,0.77,,reported,,30+,False,direct,Northern Ireland
-region_by_wealth,N92000002|upper,council_tax_sdlt_swap,2026,average_change,0,0,0,no_change,reported,,<10,False,direct,Northern Ireland
-region_by_wealth,N92000002|upper,council_tax_sdlt_swap,2026,share_gaining,0,0,0,,reported,,<10,False,direct,Northern Ireland
-region_by_wealth,N92000002|upper,council_tax_sdlt_swap,2026,share_losing,0,0,0,,reported,,<10,False,direct,Northern Ireland
-national,K02000001,council_tax_swap,2026,average_change,222,200,244,gain,reported,,30+,False,direct,United Kingdom
-national,K02000001,council_tax_swap,2026,relative_change,0.0222,0.02,0.0244,gain,reported,,30+,False,direct,United Kingdom
-national,K02000001,council_tax_swap,2026,share_gaining,0.66,0.55,0.77,,reported,,30+,False,direct,United Kingdom
-national,K02000001,council_tax_swap,2026,share_losing,0.33,0.22,0.44,,reported,,30+,False,direct,United Kingdom
-national,K02000001,council_tax_swap,2026,share_no_change,0.01,0,0.02,,reported,,30+,False,direct,United Kingdom
-national,K02000001,council_tax_swap.council_tax,2026,average_change,444,422,466,gain,reported,,30+,False,direct,United Kingdom
-national,K02000001,council_tax_swap.land_value_tax,2026,average_change,-333,-355,-311,loss,reported,,30+,False,direct,United Kingdom
-national,K02000001,council_tax_swap.other,2026,average_change,111,89,133,gain,reported,,30+,False,direct,United Kingdom
-national_by_income_group,K02000001|lower,council_tax_swap,2026,average_change,111,89,133,gain,reported,,30+,False,direct,United Kingdom
-national_by_income_group,K02000001|lower,council_tax_swap,2026,share_gaining,0.55,0.44,0.66,,reported,,30+,False,direct,United Kingdom
-national_by_income_group,K02000001|lower,council_tax_swap,2026,share_losing,0.44,0.33,0.55,,reported,,30+,False,direct,United Kingdom
-national_by_income,K02000001|1,council_tax_swap,2026,average_change,111,89,133,gain,reported,,30+,False,direct,United Kingdom
-national_by_income,K02000001|1,council_tax_swap,2026,share_gaining,0.55,0.44,0.66,,reported,,30+,False,direct,United Kingdom
-national_by_income,K02000001|1,council_tax_swap,2026,share_losing,0.44,0.33,0.55,,reported,,30+,False,direct,United Kingdom
-national_by_income,K02000001|2,council_tax_swap,2026,average_change,111,89,133,gain,reported,,30+,False,direct,United Kingdom
-national_by_income,K02000001|2,council_tax_swap,2026,share_gaining,0.55,0.44,0.66,,reported,,30+,False,direct,United Kingdom
-national_by_income,K02000001|2,council_tax_swap,2026,share_losing,0.44,0.33,0.55,,reported,,30+,False,direct,United Kingdom
-national_by_income,K02000001|3,council_tax_swap,2026,average_change,111,89,133,gain,reported,,30+,False,direct,United Kingdom
-national_by_income,K02000001|3,council_tax_swap,2026,share_gaining,0.55,0.44,0.66,,reported,,30+,False,direct,United Kingdom
-national_by_income,K02000001|3,council_tax_swap,2026,share_losing,0.44,0.33,0.55,,reported,,30+,False,direct,United Kingdom
-national_by_income_group,K02000001|middle,council_tax_swap,2026,average_change,222,200,244,gain,reported,,30+,False,direct,United Kingdom
-national_by_income_group,K02000001|middle,council_tax_swap,2026,share_gaining,0.66,0.55,0.77,,reported,,30+,False,direct,United Kingdom
-national_by_income_group,K02000001|middle,council_tax_swap,2026,share_losing,0.33,0.22,0.44,,reported,,30+,False,direct,United Kingdom
-national_by_income,K02000001|4,council_tax_swap,2026,average_change,222,200,244,gain,reported,,30+,False,direct,United Kingdom
-national_by_income,K02000001|4,council_tax_swap,2026,share_gaining,0.66,0.55,0.77,,reported,,30+,False,direct,United Kingdom
-national_by_income,K02000001|4,council_tax_swap,2026,share_losing,0.33,0.22,0.44,,reported,,30+,False,direct,United Kingdom
-national_by_income,K02000001|5,council_tax_swap,2026,average_change,222,200,244,gain,reported,,30+,False,direct,United Kingdom
-national_by_income,K02000001|5,council_tax_swap,2026,share_gaining,0.66,0.55,0.77,,reported,,30+,False,direct,United Kingdom
-national_by_income,K02000001|5,council_tax_swap,2026,share_losing,0.33,0.22,0.44,,reported,,30+,False,direct,United Kingdom
-national_by_income,K02000001|6,council_tax_swap,2026,average_change,222,200,244,gain,reported,,30+,False,direct,United Kingdom
-national_by_income,K02000001|6,council_tax_swap,2026,share_gaining,0.66,0.55,0.77,,reported,,30+,False,direct,United Kingdom
-national_by_income,K02000001|6,council_tax_swap,2026,share_losing,0.33,0.22,0.44,,reported,,30+,False,direct,United Kingdom
-national_by_income,K02000001|7,council_tax_swap,2026,average_change,222,200,244,gain,reported,,30+,False,direct,United Kingdom
-national_by_income,K02000001|7,council_tax_swap,2026,share_gaining,0.66,0.55,0.77,,reported,,30+,False,direct,United Kingdom
-national_by_income,K02000001|7,council_tax_swap,2026,share_losing,0.33,0.22,0.44,,reported,,30+,False,direct,United Kingdom
-national_by_income_group,K02000001|upper,council_tax_swap,2026,average_change,333,311,355,gain,reported,,30+,False,direct,United Kingdom
-national_by_income_group,K02000001|upper,council_tax_swap,2026,share_gaining,0.77,0.66,0.88,,reported,,30+,False,direct,United Kingdom
-national_by_income_group,K02000001|upper,council_tax_swap,2026,share_losing,0.22,0.11,0.33,,reported,,30+,False,direct,United Kingdom
-national_by_income,K02000001|8,council_tax_swap,2026,average_change,333,311,355,gain,reported,,30+,False,direct,United Kingdom
-national_by_income,K02000001|8,council_tax_swap,2026,share_gaining,0.77,0.66,0.88,,reported,,30+,False,direct,United Kingdom
-national_by_income,K02000001|8,council_tax_swap,2026,share_losing,0.22,0.11,0.33,,reported,,30+,False,direct,United Kingdom
-national_by_income,K02000001|9,council_tax_swap,2026,average_change,333,311,355,gain,reported,,30+,False,direct,United Kingdom
-national_by_income,K02000001|9,council_tax_swap,2026,share_gaining,0.77,0.66,0.88,,reported,,30+,False,direct,United Kingdom
-national_by_income,K02000001|9,council_tax_swap,2026,share_losing,0.22,0.11,0.33,,reported,,30+,False,direct,United Kingdom
-national_by_income,K02000001|10,council_tax_swap,2026,average_change,333,311,355,gain,reported,,30+,False,direct,United Kingdom
-national_by_income,K02000001|10,council_tax_swap,2026,share_gaining,0.77,0.66,0.88,,reported,,30+,False,direct,United Kingdom
-national_by_income,K02000001|10,council_tax_swap,2026,share_losing,0.22,0.11,0.33,,reported,,30+,False,direct,United Kingdom
-national_by_wealth_group,K02000001|lower,council_tax_swap,2026,average_change,333,311,355,gain,reported,,30+,False,direct,United Kingdom
-national_by_wealth_group,K02000001|lower,council_tax_swap,2026,share_gaining,0.77,0.66,0.88,,reported,,30+,False,direct,United Kingdom
-national_by_wealth_group,K02000001|lower,council_tax_swap,2026,share_losing,0.22,0.11,0.33,,reported,,30+,False,direct,United Kingdom
-national_by_wealth,K02000001|1,council_tax_swap,2026,average_change,333,311,355,gain,reported,,30+,False,direct,United Kingdom
-national_by_wealth,K02000001|1,council_tax_swap,2026,share_gaining,0.77,0.66,0.88,,reported,,30+,False,direct,United Kingdom
-national_by_wealth,K02000001|1,council_tax_swap,2026,share_losing,0.22,0.11,0.33,,reported,,30+,False,direct,United Kingdom
-national_by_wealth,K02000001|2,council_tax_swap,2026,average_change,333,311,355,gain,reported,,30+,False,direct,United Kingdom
-national_by_wealth,K02000001|2,council_tax_swap,2026,share_gaining,0.77,0.66,0.88,,reported,,30+,False,direct,United Kingdom
-national_by_wealth,K02000001|2,council_tax_swap,2026,share_losing,0.22,0.11,0.33,,reported,,30+,False,direct,United Kingdom
-national_by_wealth,K02000001|3,council_tax_swap,2026,average_change,333,311,355,gain,reported,,30+,False,direct,United Kingdom
-national_by_wealth,K02000001|3,council_tax_swap,2026,share_gaining,0.77,0.66,0.88,,reported,,30+,False,direct,United Kingdom
-national_by_wealth,K02000001|3,council_tax_swap,2026,share_losing,0.22,0.11,0.33,,reported,,30+,False,direct,United Kingdom
-national_by_wealth_group,K02000001|middle,council_tax_swap,2026,average_change,222,200,244,gain,reported,,30+,False,direct,United Kingdom
-national_by_wealth_group,K02000001|middle,council_tax_swap,2026,share_gaining,0.66,0.55,0.77,,reported,,30+,False,direct,United Kingdom
-national_by_wealth_group,K02000001|middle,council_tax_swap,2026,share_losing,0.33,0.22,0.44,,reported,,30+,False,direct,United Kingdom
-national_by_wealth,K02000001|4,council_tax_swap,2026,average_change,222,200,244,gain,reported,,30+,False,direct,United Kingdom
-national_by_wealth,K02000001|4,council_tax_swap,2026,share_gaining,0.66,0.55,0.77,,reported,,30+,False,direct,United Kingdom
-national_by_wealth,K02000001|4,council_tax_swap,2026,share_losing,0.33,0.22,0.44,,reported,,30+,False,direct,United Kingdom
-national_by_wealth,K02000001|5,council_tax_swap,2026,average_change,222,200,244,gain,reported,,30+,False,direct,United Kingdom
-national_by_wealth,K02000001|5,council_tax_swap,2026,share_gaining,0.66,0.55,0.77,,reported,,30+,False,direct,United Kingdom
-national_by_wealth,K02000001|5,council_tax_swap,2026,share_losing,0.33,0.22,0.44,,reported,,30+,False,direct,United Kingdom
-national_by_wealth,K02000001|6,council_tax_swap,2026,average_change,222,200,244,gain,reported,,30+,False,direct,United Kingdom
-national_by_wealth,K02000001|6,council_tax_swap,2026,share_gaining,0.66,0.55,0.77,,reported,,30+,False,direct,United Kingdom
-national_by_wealth,K02000001|6,council_tax_swap,2026,share_losing,0.33,0.22,0.44,,reported,,30+,False,direct,United Kingdom
-national_by_wealth,K02000001|7,council_tax_swap,2026,average_change,222,200,244,gain,reported,,30+,False,direct,United Kingdom
-national_by_wealth,K02000001|7,council_tax_swap,2026,share_gaining,0.66,0.55,0.77,,reported,,30+,False,direct,United Kingdom
-national_by_wealth,K02000001|7,council_tax_swap,2026,share_losing,0.33,0.22,0.44,,reported,,30+,False,direct,United Kingdom
-national_by_wealth_group,K02000001|upper,council_tax_swap,2026,average_change,111,89,133,gain,reported,,30+,False,direct,United Kingdom
-national_by_wealth_group,K02000001|upper,council_tax_swap,2026,share_gaining,0.55,0.44,0.66,,reported,,30+,False,direct,United Kingdom
-national_by_wealth_group,K02000001|upper,council_tax_swap,2026,share_losing,0.44,0.33,0.55,,reported,,30+,False,direct,United Kingdom
-national_by_wealth,K02000001|8,council_tax_swap,2026,average_change,111,89,133,gain,reported,,30+,False,direct,United Kingdom
-national_by_wealth,K02000001|8,council_tax_swap,2026,share_gaining,0.55,0.44,0.66,,reported,,30+,False,direct,United Kingdom
-national_by_wealth,K02000001|8,council_tax_swap,2026,share_losing,0.44,0.33,0.55,,reported,,30+,False,direct,United Kingdom
-national_by_wealth,K02000001|9,council_tax_swap,2026,average_change,111,89,133,gain,reported,,30+,False,direct,United Kingdom
-national_by_wealth,K02000001|9,council_tax_swap,2026,share_gaining,0.55,0.44,0.66,,reported,,30+,False,direct,United Kingdom
-national_by_wealth,K02000001|9,council_tax_swap,2026,share_losing,0.44,0.33,0.55,,reported,,30+,False,direct,United Kingdom
-national_by_wealth,K02000001|10,council_tax_swap,2026,average_change,111,89,133,gain,reported,,30+,False,direct,United Kingdom
-national_by_wealth,K02000001|10,council_tax_swap,2026,share_gaining,0.55,0.44,0.66,,reported,,30+,False,direct,United Kingdom
-national_by_wealth,K02000001|10,council_tax_swap,2026,share_losing,0.44,0.33,0.55,,reported,,30+,False,direct,United Kingdom
-national,K02000001,council_tax_sdlt_swap,2026,average_change,-222,-244,-200,loss,reported,,30+,False,direct,United Kingdom
-national,K02000001,council_tax_sdlt_swap,2026,relative_change,-0.0222,-0.0244,-0.02,loss,reported,,30+,False,direct,United Kingdom
-national,K02000001,council_tax_sdlt_swap,2026,share_gaining,0.22,0.11,0.33,,reported,,30+,False,direct,United Kingdom
-national,K02000001,council_tax_sdlt_swap,2026,share_losing,0.77,0.66,0.88,,reported,,30+,False,direct,United Kingdom
-national,K02000001,council_tax_sdlt_swap,2026,share_no_change,0.01,0,0.02,,reported,,30+,False,direct,United Kingdom
-national,K02000001,council_tax_sdlt_swap.council_tax,2026,average_change,444,422,466,gain,reported,,30+,False,direct,United Kingdom
-national,K02000001,council_tax_sdlt_swap.stamp_duty,2026,average_change,111,89,133,gain,reported,,30+,False,direct,United Kingdom
-national,K02000001,council_tax_sdlt_swap.land_value_tax,2026,average_change,-888,-910,-866,loss,reported,,30+,False,direct,United Kingdom
-national,K02000001,council_tax_sdlt_swap.other,2026,average_change,111,89,133,gain,reported,,30+,False,direct,United Kingdom
-national_by_income_group,K02000001|lower,council_tax_sdlt_swap,2026,average_change,-333,-355,-311,loss,reported,,30+,False,direct,United Kingdom
-national_by_income_group,K02000001|lower,council_tax_sdlt_swap,2026,share_gaining,0.11,0,0.22,,reported,,30+,False,direct,United Kingdom
-national_by_income_group,K02000001|lower,council_tax_sdlt_swap,2026,share_losing,0.88,0.77,0.99,,reported,,30+,False,direct,United Kingdom
-national_by_income,K02000001|1,council_tax_sdlt_swap,2026,average_change,-333,-355,-311,loss,reported,,30+,False,direct,United Kingdom
-national_by_income,K02000001|1,council_tax_sdlt_swap,2026,share_gaining,0.11,0,0.22,,reported,,30+,False,direct,United Kingdom
-national_by_income,K02000001|1,council_tax_sdlt_swap,2026,share_losing,0.88,0.77,0.99,,reported,,30+,False,direct,United Kingdom
-national_by_income,K02000001|2,council_tax_sdlt_swap,2026,average_change,-333,-355,-311,loss,reported,,30+,False,direct,United Kingdom
-national_by_income,K02000001|2,council_tax_sdlt_swap,2026,share_gaining,0.11,0,0.22,,reported,,30+,False,direct,United Kingdom
-national_by_income,K02000001|2,council_tax_sdlt_swap,2026,share_losing,0.88,0.77,0.99,,reported,,30+,False,direct,United Kingdom
-national_by_income,K02000001|3,council_tax_sdlt_swap,2026,average_change,-333,-355,-311,loss,reported,,30+,False,direct,United Kingdom
-national_by_income,K02000001|3,council_tax_sdlt_swap,2026,share_gaining,0.11,0,0.22,,reported,,30+,False,direct,United Kingdom
-national_by_income,K02000001|3,council_tax_sdlt_swap,2026,share_losing,0.88,0.77,0.99,,reported,,30+,False,direct,United Kingdom
-national_by_income_group,K02000001|middle,council_tax_sdlt_swap,2026,average_change,-222,-244,-200,loss,reported,,30+,False,direct,United Kingdom
-national_by_income_group,K02000001|middle,council_tax_sdlt_swap,2026,share_gaining,0.22,0.11,0.33,,reported,,30+,False,direct,United Kingdom
-national_by_income_group,K02000001|middle,council_tax_sdlt_swap,2026,share_losing,0.77,0.66,0.88,,reported,,30+,False,direct,United Kingdom
-national_by_income,K02000001|4,council_tax_sdlt_swap,2026,average_change,-222,-244,-200,loss,reported,,30+,False,direct,United Kingdom
-national_by_income,K02000001|4,council_tax_sdlt_swap,2026,share_gaining,0.22,0.11,0.33,,reported,,30+,False,direct,United Kingdom
-national_by_income,K02000001|4,council_tax_sdlt_swap,2026,share_losing,0.77,0.66,0.88,,reported,,30+,False,direct,United Kingdom
-national_by_income,K02000001|5,council_tax_sdlt_swap,2026,average_change,-222,-244,-200,loss,reported,,30+,False,direct,United Kingdom
-national_by_income,K02000001|5,council_tax_sdlt_swap,2026,share_gaining,0.22,0.11,0.33,,reported,,30+,False,direct,United Kingdom
-national_by_income,K02000001|5,council_tax_sdlt_swap,2026,share_losing,0.77,0.66,0.88,,reported,,30+,False,direct,United Kingdom
-national_by_income,K02000001|6,council_tax_sdlt_swap,2026,average_change,-222,-244,-200,loss,reported,,30+,False,direct,United Kingdom
-national_by_income,K02000001|6,council_tax_sdlt_swap,2026,share_gaining,0.22,0.11,0.33,,reported,,30+,False,direct,United Kingdom
-national_by_income,K02000001|6,council_tax_sdlt_swap,2026,share_losing,0.77,0.66,0.88,,reported,,30+,False,direct,United Kingdom
-national_by_income,K02000001|7,council_tax_sdlt_swap,2026,average_change,-222,-244,-200,loss,reported,,30+,False,direct,United Kingdom
-national_by_income,K02000001|7,council_tax_sdlt_swap,2026,share_gaining,0.22,0.11,0.33,,reported,,30+,False,direct,United Kingdom
-national_by_income,K02000001|7,council_tax_sdlt_swap,2026,share_losing,0.77,0.66,0.88,,reported,,30+,False,direct,United Kingdom
-national_by_income_group,K02000001|upper,council_tax_sdlt_swap,2026,average_change,-111,-133,-89,loss,reported,,30+,False,direct,United Kingdom
-national_by_income_group,K02000001|upper,council_tax_sdlt_swap,2026,share_gaining,0.33,0.22,0.44,,reported,,30+,False,direct,United Kingdom
-national_by_income_group,K02000001|upper,council_tax_sdlt_swap,2026,share_losing,0.66,0.55,0.77,,reported,,30+,False,direct,United Kingdom
-national_by_income,K02000001|8,council_tax_sdlt_swap,2026,average_change,-111,-133,-89,loss,reported,,30+,False,direct,United Kingdom
-national_by_income,K02000001|8,council_tax_sdlt_swap,2026,share_gaining,0.33,0.22,0.44,,reported,,30+,False,direct,United Kingdom
-national_by_income,K02000001|8,council_tax_sdlt_swap,2026,share_losing,0.66,0.55,0.77,,reported,,30+,False,direct,United Kingdom
-national_by_income,K02000001|9,council_tax_sdlt_swap,2026,average_change,-111,-133,-89,loss,reported,,30+,False,direct,United Kingdom
-national_by_income,K02000001|9,council_tax_sdlt_swap,2026,share_gaining,0.33,0.22,0.44,,reported,,30+,False,direct,United Kingdom
-national_by_income,K02000001|9,council_tax_sdlt_swap,2026,share_losing,0.66,0.55,0.77,,reported,,30+,False,direct,United Kingdom
-national_by_income,K02000001|10,council_tax_sdlt_swap,2026,average_change,-111,-133,-89,loss,reported,,30+,False,direct,United Kingdom
-national_by_income,K02000001|10,council_tax_sdlt_swap,2026,share_gaining,0.33,0.22,0.44,,reported,,30+,False,direct,United Kingdom
-national_by_income,K02000001|10,council_tax_sdlt_swap,2026,share_losing,0.66,0.55,0.77,,reported,,30+,False,direct,United Kingdom
-national_by_wealth_group,K02000001|lower,council_tax_sdlt_swap,2026,average_change,-111,-133,-89,loss,reported,,30+,False,direct,United Kingdom
-national_by_wealth_group,K02000001|lower,council_tax_sdlt_swap,2026,share_gaining,0.33,0.22,0.44,,reported,,30+,False,direct,United Kingdom
-national_by_wealth_group,K02000001|lower,council_tax_sdlt_swap,2026,share_losing,0.66,0.55,0.77,,reported,,30+,False,direct,United Kingdom
-national_by_wealth,K02000001|1,council_tax_sdlt_swap,2026,average_change,-111,-133,-89,loss,reported,,30+,False,direct,United Kingdom
-national_by_wealth,K02000001|1,council_tax_sdlt_swap,2026,share_gaining,0.33,0.22,0.44,,reported,,30+,False,direct,United Kingdom
-national_by_wealth,K02000001|1,council_tax_sdlt_swap,2026,share_losing,0.66,0.55,0.77,,reported,,30+,False,direct,United Kingdom
-national_by_wealth,K02000001|2,council_tax_sdlt_swap,2026,average_change,-111,-133,-89,loss,reported,,30+,False,direct,United Kingdom
-national_by_wealth,K02000001|2,council_tax_sdlt_swap,2026,share_gaining,0.33,0.22,0.44,,reported,,30+,False,direct,United Kingdom
-national_by_wealth,K02000001|2,council_tax_sdlt_swap,2026,share_losing,0.66,0.55,0.77,,reported,,30+,False,direct,United Kingdom
-national_by_wealth,K02000001|3,council_tax_sdlt_swap,2026,average_change,-111,-133,-89,loss,reported,,30+,False,direct,United Kingdom
-national_by_wealth,K02000001|3,council_tax_sdlt_swap,2026,share_gaining,0.33,0.22,0.44,,reported,,30+,False,direct,United Kingdom
-national_by_wealth,K02000001|3,council_tax_sdlt_swap,2026,share_losing,0.66,0.55,0.77,,reported,,30+,False,direct,United Kingdom
-national_by_wealth_group,K02000001|middle,council_tax_sdlt_swap,2026,average_change,-222,-244,-200,loss,reported,,30+,False,direct,United Kingdom
-national_by_wealth_group,K02000001|middle,council_tax_sdlt_swap,2026,share_gaining,0.22,0.11,0.33,,reported,,30+,False,direct,United Kingdom
-national_by_wealth_group,K02000001|middle,council_tax_sdlt_swap,2026,share_losing,0.77,0.66,0.88,,reported,,30+,False,direct,United Kingdom
-national_by_wealth,K02000001|4,council_tax_sdlt_swap,2026,average_change,-222,-244,-200,loss,reported,,30+,False,direct,United Kingdom
-national_by_wealth,K02000001|4,council_tax_sdlt_swap,2026,share_gaining,0.22,0.11,0.33,,reported,,30+,False,direct,United Kingdom
-national_by_wealth,K02000001|4,council_tax_sdlt_swap,2026,share_losing,0.77,0.66,0.88,,reported,,30+,False,direct,United Kingdom
-national_by_wealth,K02000001|5,council_tax_sdlt_swap,2026,average_change,-222,-244,-200,loss,reported,,30+,False,direct,United Kingdom
-national_by_wealth,K02000001|5,council_tax_sdlt_swap,2026,share_gaining,0.22,0.11,0.33,,reported,,30+,False,direct,United Kingdom
-national_by_wealth,K02000001|5,council_tax_sdlt_swap,2026,share_losing,0.77,0.66,0.88,,reported,,30+,False,direct,United Kingdom
-national_by_wealth,K02000001|6,council_tax_sdlt_swap,2026,average_change,-222,-244,-200,loss,reported,,30+,False,direct,United Kingdom
-national_by_wealth,K02000001|6,council_tax_sdlt_swap,2026,share_gaining,0.22,0.11,0.33,,reported,,30+,False,direct,United Kingdom
-national_by_wealth,K02000001|6,council_tax_sdlt_swap,2026,share_losing,0.77,0.66,0.88,,reported,,30+,False,direct,United Kingdom
-national_by_wealth,K02000001|7,council_tax_sdlt_swap,2026,average_change,-222,-244,-200,loss,reported,,30+,False,direct,United Kingdom
-national_by_wealth,K02000001|7,council_tax_sdlt_swap,2026,share_gaining,0.22,0.11,0.33,,reported,,30+,False,direct,United Kingdom
-national_by_wealth,K02000001|7,council_tax_sdlt_swap,2026,share_losing,0.77,0.66,0.88,,reported,,30+,False,direct,United Kingdom
-national_by_wealth_group,K02000001|upper,council_tax_sdlt_swap,2026,average_change,-333,-355,-311,loss,reported,,30+,False,direct,United Kingdom
-national_by_wealth_group,K02000001|upper,council_tax_sdlt_swap,2026,share_gaining,0.11,0,0.22,,reported,,30+,False,direct,United Kingdom
-national_by_wealth_group,K02000001|upper,council_tax_sdlt_swap,2026,share_losing,0.88,0.77,0.99,,reported,,30+,False,direct,United Kingdom
-national_by_wealth,K02000001|8,council_tax_sdlt_swap,2026,average_change,-333,-355,-311,loss,reported,,30+,False,direct,United Kingdom
-national_by_wealth,K02000001|8,council_tax_sdlt_swap,2026,share_gaining,0.11,0,0.22,,reported,,30+,False,direct,United Kingdom
-national_by_wealth,K02000001|8,council_tax_sdlt_swap,2026,share_losing,0.88,0.77,0.99,,reported,,30+,False,direct,United Kingdom
-national_by_wealth,K02000001|9,council_tax_sdlt_swap,2026,average_change,-333,-355,-311,loss,reported,,30+,False,direct,United Kingdom
-national_by_wealth,K02000001|9,council_tax_sdlt_swap,2026,share_gaining,0.11,0,0.22,,reported,,30+,False,direct,United Kingdom
-national_by_wealth,K02000001|9,council_tax_sdlt_swap,2026,share_losing,0.88,0.77,0.99,,reported,,30+,False,direct,United Kingdom
-national_by_wealth,K02000001|10,council_tax_sdlt_swap,2026,average_change,-333,-355,-311,loss,reported,,30+,False,direct,United Kingdom
-national_by_wealth,K02000001|10,council_tax_sdlt_swap,2026,share_gaining,0.11,0,0.22,,reported,,30+,False,direct,United Kingdom
-national_by_wealth,K02000001|10,council_tax_sdlt_swap,2026,share_losing,0.88,0.77,0.99,,reported,,30+,False,direct,United Kingdom
+national,K03000001,council_tax_swap,2026,average_change,222,200,244,gain,reported,,30+,False,direct,Great Britain
+national,K03000001,council_tax_swap,2026,relative_change,0.0222,0.02,0.0244,gain,reported,,30+,False,direct,Great Britain
+national,K03000001,council_tax_swap,2026,share_gaining,0.66,0.55,0.77,,reported,,30+,False,direct,Great Britain
+national,K03000001,council_tax_swap,2026,share_losing,0.33,0.22,0.44,,reported,,30+,False,direct,Great Britain
+national,K03000001,council_tax_swap,2026,share_no_change,0.01,0,0.02,,reported,,30+,False,direct,Great Britain
+national,K03000001,council_tax_swap.council_tax,2026,average_change,444,422,466,gain,reported,,30+,False,direct,Great Britain
+national,K03000001,council_tax_swap.land_value_tax,2026,average_change,-333,-355,-311,loss,reported,,30+,False,direct,Great Britain
+national,K03000001,council_tax_swap.other,2026,average_change,111,89,133,gain,reported,,30+,False,direct,Great Britain
+national_by_income_group,K03000001|lower,council_tax_swap,2026,average_change,111,89,133,gain,reported,,30+,False,direct,Great Britain
+national_by_income_group,K03000001|lower,council_tax_swap,2026,share_gaining,0.55,0.44,0.66,,reported,,30+,False,direct,Great Britain
+national_by_income_group,K03000001|lower,council_tax_swap,2026,share_losing,0.44,0.33,0.55,,reported,,30+,False,direct,Great Britain
+national_by_income,K03000001|1,council_tax_swap,2026,average_change,111,89,133,gain,reported,,30+,False,direct,Great Britain
+national_by_income,K03000001|1,council_tax_swap,2026,share_gaining,0.55,0.44,0.66,,reported,,30+,False,direct,Great Britain
+national_by_income,K03000001|1,council_tax_swap,2026,share_losing,0.44,0.33,0.55,,reported,,30+,False,direct,Great Britain
+national_by_income,K03000001|2,council_tax_swap,2026,average_change,111,89,133,gain,reported,,30+,False,direct,Great Britain
+national_by_income,K03000001|2,council_tax_swap,2026,share_gaining,0.55,0.44,0.66,,reported,,30+,False,direct,Great Britain
+national_by_income,K03000001|2,council_tax_swap,2026,share_losing,0.44,0.33,0.55,,reported,,30+,False,direct,Great Britain
+national_by_income,K03000001|3,council_tax_swap,2026,average_change,111,89,133,gain,reported,,30+,False,direct,Great Britain
+national_by_income,K03000001|3,council_tax_swap,2026,share_gaining,0.55,0.44,0.66,,reported,,30+,False,direct,Great Britain
+national_by_income,K03000001|3,council_tax_swap,2026,share_losing,0.44,0.33,0.55,,reported,,30+,False,direct,Great Britain
+national_by_income_group,K03000001|middle,council_tax_swap,2026,average_change,222,200,244,gain,reported,,30+,False,direct,Great Britain
+national_by_income_group,K03000001|middle,council_tax_swap,2026,share_gaining,0.66,0.55,0.77,,reported,,30+,False,direct,Great Britain
+national_by_income_group,K03000001|middle,council_tax_swap,2026,share_losing,0.33,0.22,0.44,,reported,,30+,False,direct,Great Britain
+national_by_income,K03000001|4,council_tax_swap,2026,average_change,222,200,244,gain,reported,,30+,False,direct,Great Britain
+national_by_income,K03000001|4,council_tax_swap,2026,share_gaining,0.66,0.55,0.77,,reported,,30+,False,direct,Great Britain
+national_by_income,K03000001|4,council_tax_swap,2026,share_losing,0.33,0.22,0.44,,reported,,30+,False,direct,Great Britain
+national_by_income,K03000001|5,council_tax_swap,2026,average_change,222,200,244,gain,reported,,30+,False,direct,Great Britain
+national_by_income,K03000001|5,council_tax_swap,2026,share_gaining,0.66,0.55,0.77,,reported,,30+,False,direct,Great Britain
+national_by_income,K03000001|5,council_tax_swap,2026,share_losing,0.33,0.22,0.44,,reported,,30+,False,direct,Great Britain
+national_by_income,K03000001|6,council_tax_swap,2026,average_change,222,200,244,gain,reported,,30+,False,direct,Great Britain
+national_by_income,K03000001|6,council_tax_swap,2026,share_gaining,0.66,0.55,0.77,,reported,,30+,False,direct,Great Britain
+national_by_income,K03000001|6,council_tax_swap,2026,share_losing,0.33,0.22,0.44,,reported,,30+,False,direct,Great Britain
+national_by_income,K03000001|7,council_tax_swap,2026,average_change,222,200,244,gain,reported,,30+,False,direct,Great Britain
+national_by_income,K03000001|7,council_tax_swap,2026,share_gaining,0.66,0.55,0.77,,reported,,30+,False,direct,Great Britain
+national_by_income,K03000001|7,council_tax_swap,2026,share_losing,0.33,0.22,0.44,,reported,,30+,False,direct,Great Britain
+national_by_income_group,K03000001|upper,council_tax_swap,2026,average_change,333,311,355,gain,reported,,30+,False,direct,Great Britain
+national_by_income_group,K03000001|upper,council_tax_swap,2026,share_gaining,0.77,0.66,0.88,,reported,,30+,False,direct,Great Britain
+national_by_income_group,K03000001|upper,council_tax_swap,2026,share_losing,0.22,0.11,0.33,,reported,,30+,False,direct,Great Britain
+national_by_income,K03000001|8,council_tax_swap,2026,average_change,333,311,355,gain,reported,,30+,False,direct,Great Britain
+national_by_income,K03000001|8,council_tax_swap,2026,share_gaining,0.77,0.66,0.88,,reported,,30+,False,direct,Great Britain
+national_by_income,K03000001|8,council_tax_swap,2026,share_losing,0.22,0.11,0.33,,reported,,30+,False,direct,Great Britain
+national_by_income,K03000001|9,council_tax_swap,2026,average_change,333,311,355,gain,reported,,30+,False,direct,Great Britain
+national_by_income,K03000001|9,council_tax_swap,2026,share_gaining,0.77,0.66,0.88,,reported,,30+,False,direct,Great Britain
+national_by_income,K03000001|9,council_tax_swap,2026,share_losing,0.22,0.11,0.33,,reported,,30+,False,direct,Great Britain
+national_by_income,K03000001|10,council_tax_swap,2026,average_change,333,311,355,gain,reported,,30+,False,direct,Great Britain
+national_by_income,K03000001|10,council_tax_swap,2026,share_gaining,0.77,0.66,0.88,,reported,,30+,False,direct,Great Britain
+national_by_income,K03000001|10,council_tax_swap,2026,share_losing,0.22,0.11,0.33,,reported,,30+,False,direct,Great Britain
+national_by_wealth_group,K03000001|lower,council_tax_swap,2026,average_change,333,311,355,gain,reported,,30+,False,direct,Great Britain
+national_by_wealth_group,K03000001|lower,council_tax_swap,2026,share_gaining,0.77,0.66,0.88,,reported,,30+,False,direct,Great Britain
+national_by_wealth_group,K03000001|lower,council_tax_swap,2026,share_losing,0.22,0.11,0.33,,reported,,30+,False,direct,Great Britain
+national_by_wealth,K03000001|1,council_tax_swap,2026,average_change,333,311,355,gain,reported,,30+,False,direct,Great Britain
+national_by_wealth,K03000001|1,council_tax_swap,2026,share_gaining,0.77,0.66,0.88,,reported,,30+,False,direct,Great Britain
+national_by_wealth,K03000001|1,council_tax_swap,2026,share_losing,0.22,0.11,0.33,,reported,,30+,False,direct,Great Britain
+national_by_wealth,K03000001|2,council_tax_swap,2026,average_change,333,311,355,gain,reported,,30+,False,direct,Great Britain
+national_by_wealth,K03000001|2,council_tax_swap,2026,share_gaining,0.77,0.66,0.88,,reported,,30+,False,direct,Great Britain
+national_by_wealth,K03000001|2,council_tax_swap,2026,share_losing,0.22,0.11,0.33,,reported,,30+,False,direct,Great Britain
+national_by_wealth,K03000001|3,council_tax_swap,2026,average_change,333,311,355,gain,reported,,30+,False,direct,Great Britain
+national_by_wealth,K03000001|3,council_tax_swap,2026,share_gaining,0.77,0.66,0.88,,reported,,30+,False,direct,Great Britain
+national_by_wealth,K03000001|3,council_tax_swap,2026,share_losing,0.22,0.11,0.33,,reported,,30+,False,direct,Great Britain
+national_by_wealth_group,K03000001|middle,council_tax_swap,2026,average_change,222,200,244,gain,reported,,30+,False,direct,Great Britain
+national_by_wealth_group,K03000001|middle,council_tax_swap,2026,share_gaining,0.66,0.55,0.77,,reported,,30+,False,direct,Great Britain
+national_by_wealth_group,K03000001|middle,council_tax_swap,2026,share_losing,0.33,0.22,0.44,,reported,,30+,False,direct,Great Britain
+national_by_wealth,K03000001|4,council_tax_swap,2026,average_change,222,200,244,gain,reported,,30+,False,direct,Great Britain
+national_by_wealth,K03000001|4,council_tax_swap,2026,share_gaining,0.66,0.55,0.77,,reported,,30+,False,direct,Great Britain
+national_by_wealth,K03000001|4,council_tax_swap,2026,share_losing,0.33,0.22,0.44,,reported,,30+,False,direct,Great Britain
+national_by_wealth,K03000001|5,council_tax_swap,2026,average_change,222,200,244,gain,reported,,30+,False,direct,Great Britain
+national_by_wealth,K03000001|5,council_tax_swap,2026,share_gaining,0.66,0.55,0.77,,reported,,30+,False,direct,Great Britain
+national_by_wealth,K03000001|5,council_tax_swap,2026,share_losing,0.33,0.22,0.44,,reported,,30+,False,direct,Great Britain
+national_by_wealth,K03000001|6,council_tax_swap,2026,average_change,222,200,244,gain,reported,,30+,False,direct,Great Britain
+national_by_wealth,K03000001|6,council_tax_swap,2026,share_gaining,0.66,0.55,0.77,,reported,,30+,False,direct,Great Britain
+national_by_wealth,K03000001|6,council_tax_swap,2026,share_losing,0.33,0.22,0.44,,reported,,30+,False,direct,Great Britain
+national_by_wealth,K03000001|7,council_tax_swap,2026,average_change,222,200,244,gain,reported,,30+,False,direct,Great Britain
+national_by_wealth,K03000001|7,council_tax_swap,2026,share_gaining,0.66,0.55,0.77,,reported,,30+,False,direct,Great Britain
+national_by_wealth,K03000001|7,council_tax_swap,2026,share_losing,0.33,0.22,0.44,,reported,,30+,False,direct,Great Britain
+national_by_wealth_group,K03000001|upper,council_tax_swap,2026,average_change,111,89,133,gain,reported,,30+,False,direct,Great Britain
+national_by_wealth_group,K03000001|upper,council_tax_swap,2026,share_gaining,0.55,0.44,0.66,,reported,,30+,False,direct,Great Britain
+national_by_wealth_group,K03000001|upper,council_tax_swap,2026,share_losing,0.44,0.33,0.55,,reported,,30+,False,direct,Great Britain
+national_by_wealth,K03000001|8,council_tax_swap,2026,average_change,111,89,133,gain,reported,,30+,False,direct,Great Britain
+national_by_wealth,K03000001|8,council_tax_swap,2026,share_gaining,0.55,0.44,0.66,,reported,,30+,False,direct,Great Britain
+national_by_wealth,K03000001|8,council_tax_swap,2026,share_losing,0.44,0.33,0.55,,reported,,30+,False,direct,Great Britain
+national_by_wealth,K03000001|9,council_tax_swap,2026,average_change,111,89,133,gain,reported,,30+,False,direct,Great Britain
+national_by_wealth,K03000001|9,council_tax_swap,2026,share_gaining,0.55,0.44,0.66,,reported,,30+,False,direct,Great Britain
+national_by_wealth,K03000001|9,council_tax_swap,2026,share_losing,0.44,0.33,0.55,,reported,,30+,False,direct,Great Britain
+national_by_wealth,K03000001|10,council_tax_swap,2026,average_change,111,89,133,gain,reported,,30+,False,direct,Great Britain
+national_by_wealth,K03000001|10,council_tax_swap,2026,share_gaining,0.55,0.44,0.66,,reported,,30+,False,direct,Great Britain
+national_by_wealth,K03000001|10,council_tax_swap,2026,share_losing,0.44,0.33,0.55,,reported,,30+,False,direct,Great Britain
+national,K03000001,council_tax_sdlt_swap,2026,average_change,-222,-244,-200,loss,reported,,30+,False,direct,Great Britain
+national,K03000001,council_tax_sdlt_swap,2026,relative_change,-0.0222,-0.0244,-0.02,loss,reported,,30+,False,direct,Great Britain
+national,K03000001,council_tax_sdlt_swap,2026,share_gaining,0.22,0.11,0.33,,reported,,30+,False,direct,Great Britain
+national,K03000001,council_tax_sdlt_swap,2026,share_losing,0.77,0.66,0.88,,reported,,30+,False,direct,Great Britain
+national,K03000001,council_tax_sdlt_swap,2026,share_no_change,0.01,0,0.02,,reported,,30+,False,direct,Great Britain
+national,K03000001,council_tax_sdlt_swap.council_tax,2026,average_change,444,422,466,gain,reported,,30+,False,direct,Great Britain
+national,K03000001,council_tax_sdlt_swap.stamp_duty,2026,average_change,111,89,133,gain,reported,,30+,False,direct,Great Britain
+national,K03000001,council_tax_sdlt_swap.land_value_tax,2026,average_change,-888,-910,-866,loss,reported,,30+,False,direct,Great Britain
+national,K03000001,council_tax_sdlt_swap.other,2026,average_change,111,89,133,gain,reported,,30+,False,direct,Great Britain
+national_by_income_group,K03000001|lower,council_tax_sdlt_swap,2026,average_change,-333,-355,-311,loss,reported,,30+,False,direct,Great Britain
+national_by_income_group,K03000001|lower,council_tax_sdlt_swap,2026,share_gaining,0.11,0,0.22,,reported,,30+,False,direct,Great Britain
+national_by_income_group,K03000001|lower,council_tax_sdlt_swap,2026,share_losing,0.88,0.77,0.99,,reported,,30+,False,direct,Great Britain
+national_by_income,K03000001|1,council_tax_sdlt_swap,2026,average_change,-333,-355,-311,loss,reported,,30+,False,direct,Great Britain
+national_by_income,K03000001|1,council_tax_sdlt_swap,2026,share_gaining,0.11,0,0.22,,reported,,30+,False,direct,Great Britain
+national_by_income,K03000001|1,council_tax_sdlt_swap,2026,share_losing,0.88,0.77,0.99,,reported,,30+,False,direct,Great Britain
+national_by_income,K03000001|2,council_tax_sdlt_swap,2026,average_change,-333,-355,-311,loss,reported,,30+,False,direct,Great Britain
+national_by_income,K03000001|2,council_tax_sdlt_swap,2026,share_gaining,0.11,0,0.22,,reported,,30+,False,direct,Great Britain
+national_by_income,K03000001|2,council_tax_sdlt_swap,2026,share_losing,0.88,0.77,0.99,,reported,,30+,False,direct,Great Britain
+national_by_income,K03000001|3,council_tax_sdlt_swap,2026,average_change,-333,-355,-311,loss,reported,,30+,False,direct,Great Britain
+national_by_income,K03000001|3,council_tax_sdlt_swap,2026,share_gaining,0.11,0,0.22,,reported,,30+,False,direct,Great Britain
+national_by_income,K03000001|3,council_tax_sdlt_swap,2026,share_losing,0.88,0.77,0.99,,reported,,30+,False,direct,Great Britain
+national_by_income_group,K03000001|middle,council_tax_sdlt_swap,2026,average_change,-222,-244,-200,loss,reported,,30+,False,direct,Great Britain
+national_by_income_group,K03000001|middle,council_tax_sdlt_swap,2026,share_gaining,0.22,0.11,0.33,,reported,,30+,False,direct,Great Britain
+national_by_income_group,K03000001|middle,council_tax_sdlt_swap,2026,share_losing,0.77,0.66,0.88,,reported,,30+,False,direct,Great Britain
+national_by_income,K03000001|4,council_tax_sdlt_swap,2026,average_change,-222,-244,-200,loss,reported,,30+,False,direct,Great Britain
+national_by_income,K03000001|4,council_tax_sdlt_swap,2026,share_gaining,0.22,0.11,0.33,,reported,,30+,False,direct,Great Britain
+national_by_income,K03000001|4,council_tax_sdlt_swap,2026,share_losing,0.77,0.66,0.88,,reported,,30+,False,direct,Great Britain
+national_by_income,K03000001|5,council_tax_sdlt_swap,2026,average_change,-222,-244,-200,loss,reported,,30+,False,direct,Great Britain
+national_by_income,K03000001|5,council_tax_sdlt_swap,2026,share_gaining,0.22,0.11,0.33,,reported,,30+,False,direct,Great Britain
+national_by_income,K03000001|5,council_tax_sdlt_swap,2026,share_losing,0.77,0.66,0.88,,reported,,30+,False,direct,Great Britain
+national_by_income,K03000001|6,council_tax_sdlt_swap,2026,average_change,-222,-244,-200,loss,reported,,30+,False,direct,Great Britain
+national_by_income,K03000001|6,council_tax_sdlt_swap,2026,share_gaining,0.22,0.11,0.33,,reported,,30+,False,direct,Great Britain
+national_by_income,K03000001|6,council_tax_sdlt_swap,2026,share_losing,0.77,0.66,0.88,,reported,,30+,False,direct,Great Britain
+national_by_income,K03000001|7,council_tax_sdlt_swap,2026,average_change,-222,-244,-200,loss,reported,,30+,False,direct,Great Britain
+national_by_income,K03000001|7,council_tax_sdlt_swap,2026,share_gaining,0.22,0.11,0.33,,reported,,30+,False,direct,Great Britain
+national_by_income,K03000001|7,council_tax_sdlt_swap,2026,share_losing,0.77,0.66,0.88,,reported,,30+,False,direct,Great Britain
+national_by_income_group,K03000001|upper,council_tax_sdlt_swap,2026,average_change,-111,-133,-89,loss,reported,,30+,False,direct,Great Britain
+national_by_income_group,K03000001|upper,council_tax_sdlt_swap,2026,share_gaining,0.33,0.22,0.44,,reported,,30+,False,direct,Great Britain
+national_by_income_group,K03000001|upper,council_tax_sdlt_swap,2026,share_losing,0.66,0.55,0.77,,reported,,30+,False,direct,Great Britain
+national_by_income,K03000001|8,council_tax_sdlt_swap,2026,average_change,-111,-133,-89,loss,reported,,30+,False,direct,Great Britain
+national_by_income,K03000001|8,council_tax_sdlt_swap,2026,share_gaining,0.33,0.22,0.44,,reported,,30+,False,direct,Great Britain
+national_by_income,K03000001|8,council_tax_sdlt_swap,2026,share_losing,0.66,0.55,0.77,,reported,,30+,False,direct,Great Britain
+national_by_income,K03000001|9,council_tax_sdlt_swap,2026,average_change,-111,-133,-89,loss,reported,,30+,False,direct,Great Britain
+national_by_income,K03000001|9,council_tax_sdlt_swap,2026,share_gaining,0.33,0.22,0.44,,reported,,30+,False,direct,Great Britain
+national_by_income,K03000001|9,council_tax_sdlt_swap,2026,share_losing,0.66,0.55,0.77,,reported,,30+,False,direct,Great Britain
+national_by_income,K03000001|10,council_tax_sdlt_swap,2026,average_change,-111,-133,-89,loss,reported,,30+,False,direct,Great Britain
+national_by_income,K03000001|10,council_tax_sdlt_swap,2026,share_gaining,0.33,0.22,0.44,,reported,,30+,False,direct,Great Britain
+national_by_income,K03000001|10,council_tax_sdlt_swap,2026,share_losing,0.66,0.55,0.77,,reported,,30+,False,direct,Great Britain
+national_by_wealth_group,K03000001|lower,council_tax_sdlt_swap,2026,average_change,-111,-133,-89,loss,reported,,30+,False,direct,Great Britain
+national_by_wealth_group,K03000001|lower,council_tax_sdlt_swap,2026,share_gaining,0.33,0.22,0.44,,reported,,30+,False,direct,Great Britain
+national_by_wealth_group,K03000001|lower,council_tax_sdlt_swap,2026,share_losing,0.66,0.55,0.77,,reported,,30+,False,direct,Great Britain
+national_by_wealth,K03000001|1,council_tax_sdlt_swap,2026,average_change,-111,-133,-89,loss,reported,,30+,False,direct,Great Britain
+national_by_wealth,K03000001|1,council_tax_sdlt_swap,2026,share_gaining,0.33,0.22,0.44,,reported,,30+,False,direct,Great Britain
+national_by_wealth,K03000001|1,council_tax_sdlt_swap,2026,share_losing,0.66,0.55,0.77,,reported,,30+,False,direct,Great Britain
+national_by_wealth,K03000001|2,council_tax_sdlt_swap,2026,average_change,-111,-133,-89,loss,reported,,30+,False,direct,Great Britain
+national_by_wealth,K03000001|2,council_tax_sdlt_swap,2026,share_gaining,0.33,0.22,0.44,,reported,,30+,False,direct,Great Britain
+national_by_wealth,K03000001|2,council_tax_sdlt_swap,2026,share_losing,0.66,0.55,0.77,,reported,,30+,False,direct,Great Britain
+national_by_wealth,K03000001|3,council_tax_sdlt_swap,2026,average_change,-111,-133,-89,loss,reported,,30+,False,direct,Great Britain
+national_by_wealth,K03000001|3,council_tax_sdlt_swap,2026,share_gaining,0.33,0.22,0.44,,reported,,30+,False,direct,Great Britain
+national_by_wealth,K03000001|3,council_tax_sdlt_swap,2026,share_losing,0.66,0.55,0.77,,reported,,30+,False,direct,Great Britain
+national_by_wealth_group,K03000001|middle,council_tax_sdlt_swap,2026,average_change,-222,-244,-200,loss,reported,,30+,False,direct,Great Britain
+national_by_wealth_group,K03000001|middle,council_tax_sdlt_swap,2026,share_gaining,0.22,0.11,0.33,,reported,,30+,False,direct,Great Britain
+national_by_wealth_group,K03000001|middle,council_tax_sdlt_swap,2026,share_losing,0.77,0.66,0.88,,reported,,30+,False,direct,Great Britain
+national_by_wealth,K03000001|4,council_tax_sdlt_swap,2026,average_change,-222,-244,-200,loss,reported,,30+,False,direct,Great Britain
+national_by_wealth,K03000001|4,council_tax_sdlt_swap,2026,share_gaining,0.22,0.11,0.33,,reported,,30+,False,direct,Great Britain
+national_by_wealth,K03000001|4,council_tax_sdlt_swap,2026,share_losing,0.77,0.66,0.88,,reported,,30+,False,direct,Great Britain
+national_by_wealth,K03000001|5,council_tax_sdlt_swap,2026,average_change,-222,-244,-200,loss,reported,,30+,False,direct,Great Britain
+national_by_wealth,K03000001|5,council_tax_sdlt_swap,2026,share_gaining,0.22,0.11,0.33,,reported,,30+,False,direct,Great Britain
+national_by_wealth,K03000001|5,council_tax_sdlt_swap,2026,share_losing,0.77,0.66,0.88,,reported,,30+,False,direct,Great Britain
+national_by_wealth,K03000001|6,council_tax_sdlt_swap,2026,average_change,-222,-244,-200,loss,reported,,30+,False,direct,Great Britain
+national_by_wealth,K03000001|6,council_tax_sdlt_swap,2026,share_gaining,0.22,0.11,0.33,,reported,,30+,False,direct,Great Britain
+national_by_wealth,K03000001|6,council_tax_sdlt_swap,2026,share_losing,0.77,0.66,0.88,,reported,,30+,False,direct,Great Britain
+national_by_wealth,K03000001|7,council_tax_sdlt_swap,2026,average_change,-222,-244,-200,loss,reported,,30+,False,direct,Great Britain
+national_by_wealth,K03000001|7,council_tax_sdlt_swap,2026,share_gaining,0.22,0.11,0.33,,reported,,30+,False,direct,Great Britain
+national_by_wealth,K03000001|7,council_tax_sdlt_swap,2026,share_losing,0.77,0.66,0.88,,reported,,30+,False,direct,Great Britain
+national_by_wealth_group,K03000001|upper,council_tax_sdlt_swap,2026,average_change,-333,-355,-311,loss,reported,,30+,False,direct,Great Britain
+national_by_wealth_group,K03000001|upper,council_tax_sdlt_swap,2026,share_gaining,0.11,0,0.22,,reported,,30+,False,direct,Great Britain
+national_by_wealth_group,K03000001|upper,council_tax_sdlt_swap,2026,share_losing,0.88,0.77,0.99,,reported,,30+,False,direct,Great Britain
+national_by_wealth,K03000001|8,council_tax_sdlt_swap,2026,average_change,-333,-355,-311,loss,reported,,30+,False,direct,Great Britain
+national_by_wealth,K03000001|8,council_tax_sdlt_swap,2026,share_gaining,0.11,0,0.22,,reported,,30+,False,direct,Great Britain
+national_by_wealth,K03000001|8,council_tax_sdlt_swap,2026,share_losing,0.88,0.77,0.99,,reported,,30+,False,direct,Great Britain
+national_by_wealth,K03000001|9,council_tax_sdlt_swap,2026,average_change,-333,-355,-311,loss,reported,,30+,False,direct,Great Britain
+national_by_wealth,K03000001|9,council_tax_sdlt_swap,2026,share_gaining,0.11,0,0.22,,reported,,30+,False,direct,Great Britain
+national_by_wealth,K03000001|9,council_tax_sdlt_swap,2026,share_losing,0.88,0.77,0.99,,reported,,30+,False,direct,Great Britain
+national_by_wealth,K03000001|10,council_tax_sdlt_swap,2026,average_change,-333,-355,-311,loss,reported,,30+,False,direct,Great Britain
+national_by_wealth,K03000001|10,council_tax_sdlt_swap,2026,share_gaining,0.11,0,0.22,,reported,,30+,False,direct,Great Britain
+national_by_wealth,K03000001|10,council_tax_sdlt_swap,2026,share_losing,0.88,0.77,0.99,,reported,,30+,False,direct,Great Britain

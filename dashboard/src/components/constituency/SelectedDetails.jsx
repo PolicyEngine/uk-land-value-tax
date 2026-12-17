@@ -1,6 +1,6 @@
-import { GROUP_OUTCOMES, GROUPS, UK_CODE } from "../../lib/constituency/contract";
-import { getMeasure, WITHHELD_MESSAGE } from "../../lib/constituency/measures";
-import { regionFor, REGION_NAMES } from "../../lib/constituency/regions";
+import { GROUP_OUTCOMES, GROUPS } from "../../lib/constituency/contract";
+import { getMeasure, NOT_MODELLED_MESSAGE } from "../../lib/constituency/measures";
+import { GB_CODE, GB_NAME, isNorthernIreland, regionFor, REGION_NAMES } from "../../lib/constituency/regions";
 import Figure from "./Figure";
 
 const AVERAGE = getMeasure("average_change");
@@ -41,7 +41,7 @@ function Comparison({ title, places, figures, measure, fallback, tenths }) {
   );
 }
 
-// When the release includes only UK tenths, show them individually. Their
+// When the release includes only national tenths, show them individually. Their
 // published intervals cannot be combined into an interval for a group.
 function HouseholdGroups({ kind, levels, places, measure }) {
   const tenths = levels[`national_by_${kind}`];
@@ -73,7 +73,7 @@ function HouseholdGroups({ kind, levels, places, measure }) {
             tenths={!national && tenths && TENTHS[group].map((n) => (
               <div key={n} className="mb-2">
                 Tenth {n}
-                <Figure figure={tenths.get(`${UK_CODE}|${n}`)?.[groupMeasure.id]} measure={groupMeasure} />
+                <Figure figure={tenths.get(`${GB_CODE}|${n}`)?.[groupMeasure.id]} measure={groupMeasure} />
               </div>
             ))}
           />
@@ -84,12 +84,19 @@ function HouseholdGroups({ kind, levels, places, measure }) {
 }
 
 export default function SelectedDetails({ data, code, scenario, measure }) {
+  if (isNorthernIreland(code)) {
+    return (
+      <p className="mt-3 text-sm text-slate-600">
+        <strong>{NOT_MODELLED_MESSAGE}.</strong> We do not model domestic rates in Northern Ireland.
+      </p>
+    );
+  }
   const levels = data.byReform.get(scenario.reform);
   const region = regionFor(code);
   const places = [
     { level: "constituency", code, name: levels.constituency.get(code).name },
     { level: "region", code: region, name: REGION_NAMES[region] },
-    { level: "national", code: UK_CODE, name: "UK" },
+    { level: "national", code: GB_CODE, name: GB_NAME },
   ];
   const parts = scenario.components.map((id) => ({
     title: PART_LABELS[id.split(".")[1]],
@@ -98,9 +105,11 @@ export default function SelectedDetails({ data, code, scenario, measure }) {
   const visible = parts.filter((part) => part.figures[0].tier !== "withheld");
   const withheld = parts.some((part) => part.figures.some((figure) => figure.tier === "withheld"));
   const totals = comparison(levels, places, AVERAGE);
-  const rounded = totals.some((total, i) => Number.isFinite(total.value) &&
-    visible.every((part) => Number.isFinite(part.figures[i].value)) &&
-    visible.reduce((sum, part) => sum + part.figures[i].value, 0) !== total.value);
+  const mismatch = totals.some((total, i) => {
+    if (!Number.isFinite(total.value)) return false;
+    const shown = visible.map((part) => part.figures[i].value).filter(Number.isFinite);
+    return shown.length > 0 && shown.reduce((sum, value) => sum + Math.round(value), 0) !== Math.round(total.value);
+  });
 
   return (
     <>
@@ -127,10 +136,10 @@ export default function SelectedDetails({ data, code, scenario, measure }) {
         ))}
         {withheld ? (
           <p className="mt-3 text-sm text-slate-600">
-            Some parts are withheld. {WITHHELD_MESSAGE}. The parts shown may not add up to the total because
-            of withholding or rounding.
+            Some parts are withheld to protect survey respondents.
+            {mismatch ? " The parts shown may not add up to the total because of withholding or rounding." : null}
           </p>
-        ) : rounded ? (
+        ) : mismatch ? (
           <p className="mt-3 text-sm text-slate-600">The parts shown do not add up to the total because of rounding.</p>
         ) : null}
       </section>

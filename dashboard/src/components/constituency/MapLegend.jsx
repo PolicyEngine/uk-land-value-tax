@@ -1,14 +1,19 @@
-import { NO_DATA_DOTS, WITHHELD_HATCH } from "../../lib/constituency/colorScale";
-import { WITHHELD_MESSAGE } from "../../lib/constituency/measures";
+import { NO_DATA_DOTS, NOT_MODELLED_STRIPES, WITHHELD_HATCH } from "../../lib/constituency/colorScale";
+import { NOT_MODELLED_MESSAGE, WITHHELD_MESSAGE } from "../../lib/constituency/measures";
 
 function Swatch({ style }) {
   return <span aria-hidden="true" className="inline-block h-4 w-6 shrink-0 rounded-sm border border-slate-300" style={style} />;
 }
 
-const HATCH_STYLE = {
-  backgroundColor: WITHHELD_HATCH.background,
-  backgroundImage: `repeating-linear-gradient(45deg, ${WITHHELD_HATCH.stroke} 0 ${WITHHELD_HATCH.strokePx}px, transparent ${WITHHELD_HATCH.strokePx}px ${WITHHELD_HATCH.tilePx}px)`,
-};
+function stripeStyle({ background, stroke, strokePx, tilePx }, direction) {
+  return {
+    backgroundColor: background,
+    backgroundImage: `repeating-linear-gradient(${direction}, ${stroke} 0 ${strokePx}px, transparent ${strokePx}px ${tilePx}px)`,
+  };
+}
+
+const HATCH_STYLE = stripeStyle(WITHHELD_HATCH, "45deg");
+const STRIPES_STYLE = stripeStyle(NOT_MODELLED_STRIPES, "to bottom");
 
 const DOTS_STYLE = {
   backgroundColor: NO_DATA_DOTS.background,
@@ -56,7 +61,7 @@ function ColourRamp({ measure, scale }) {
   );
 }
 
-export default function MapLegend({ measure, scale, showWithheld, showMissing }) {
+export default function MapLegend({ measure, scale, showWithheld, showMissing, showNotModelled }) {
   return (
     <div className="map-legend" aria-label={`Legend: ${measure.label}`} role="group">
       <p className="text-sm font-semibold text-slate-800">{measure.label}</p>
@@ -77,6 +82,12 @@ export default function MapLegend({ measure, scale, showWithheld, showMissing })
           <li className="flex items-center gap-2">
             <Swatch style={DOTS_STYLE} />
             No data
+          </li>
+        ) : null}
+        {showNotModelled ? (
+          <li className="flex items-center gap-2">
+            <Swatch style={STRIPES_STYLE} />
+            {NOT_MODELLED_MESSAGE}
           </li>
         ) : null}
       </ul>

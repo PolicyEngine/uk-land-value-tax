@@ -433,6 +433,10 @@
     padding: 10px 12px;
   }
 
+  .constituency-table .figure-interval {
+    white-space: nowrap;
+  }
+
   .constituency-table tbody th {
     text-align: left;
     padding: 10px 12px;
@@ -481,5 +485,59 @@
   .tab-button {
     padding: 12px 14px;
     font-size: 0.9rem;
+  }
+}
+
+@media (max-width: 480px) {
+  /* Stack the seat above the selected measure. Keep its name in place when
+     scrolling across the other measures, each one scroller width (100cqi). */
+  .constituency-table-wrap {
+    container-type: inline-size;
+    margin-inline: -12px;
+    scroll-snap-type: x mandatory;
+  }
+
+  .constituency-table,
+  .constituency-table thead,
+  .constituency-table tbody {
+    display: block;
+    width: max-content;
+  }
+
+  .constituency-table thead {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+  }
+
+  .constituency-table tr {
+    display: grid;
+    grid-template-columns: repeat(var(--measure-count), 100cqi);
+  }
+
+  .constituency-table tr > :first-child {
+    grid-row: 1;
+    grid-column: 1 / -1;
+    width: 100cqi;
+    position: sticky;
+    left: 0;
+    min-width: 0;
+    padding: 8px 8px 0;
+    border: none;
+  }
+
+  .constituency-table tr > :not(:first-child) {
+    grid-row: 2;
+    padding: 2px 8px 8px;
+    text-align: left;
+  }
+
+  .constituency-table thead th:not(:first-child) {
+    position: static;
+    scroll-snap-align: start;
+  }
+
+  .constituency-table td span {
+    line-height: 1.3;
   }
 }

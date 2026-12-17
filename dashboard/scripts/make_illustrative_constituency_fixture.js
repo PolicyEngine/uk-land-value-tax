@@ -8,7 +8,7 @@ import path from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
-import { REGION_NAMES } from "../src/lib/constituency/regions.js";
+import { GB_CODE, GB_NAME, isNorthernIreland, REGION_NAMES } from "../src/lib/constituency/regions.js";
 
 const SYNTHETIC = "Synthetic illustrative fixture";
 const GROUPS = [
@@ -113,7 +113,7 @@ function* area(level, code, name, index) {
         // Exercise the fallback for an absent cell as well as a withheld one.
         if (level === "constituency" && index === 1 && metric === "wealth" && group === "upper") continue;
         const grouped = national ? `${groupLevel}_group` : groupLevel;
-        // Keep the national groups symmetric about the UK value. Each
+        // Keep the national groups symmetric about the Great Britain value. Each
         // constituent tenth has its group's figures in this illustration.
         const seed = national ? index + (offset ? 1 - i : i - 1) : index + i + offset;
         yield* figures(grouped, `${code}|${group}`, name, seed, scenario, true);
@@ -130,9 +130,14 @@ function* area(level, code, name, index) {
 export function* illustrativeCsv(geojson) {
   yield "level,area_code,reform,year,outcome,value,lo,hi,direction,tier,reason,support_band,noise,estimator,area_name\n";
   const seats = geojson.features.map(({ properties }) => properties).sort((a, b) => a.code.localeCompare(b.code));
-  for (const [i, { code, name }] of seats.entries()) yield* area("constituency", code, name, i);
-  for (const [i, [code, name]] of Object.entries(REGION_NAMES).entries()) yield* area("region", code, name, i);
-  yield* area("national", "K02000001", "United Kingdom", 5);
+  // Keep each place's original index so the examples stay stable.
+  for (const [i, { code, name }] of seats.entries()) {
+    if (!isNorthernIreland(code)) yield* area("constituency", code, name, i);
+  }
+  for (const [i, [code, name]] of Object.entries(REGION_NAMES).entries()) {
+    if (!isNorthernIreland(code)) yield* area("region", code, name, i);
+  }
+  yield* area("national", GB_CODE, GB_NAME, 5);
 }
 
 async function main() {

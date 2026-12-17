@@ -14,6 +14,9 @@ import {
   NO_DATA_DOTS,
   NO_DATA_FILL,
   NO_DATA_PATTERN_ID,
+  NOT_MODELLED_FILL,
+  NOT_MODELLED_PATTERN_ID,
+  NOT_MODELLED_STRIPES,
   niceCeiling,
   SEQUENTIAL_COLORS,
   WITHHELD_FILL,
@@ -107,6 +110,7 @@ describe("no data and withheld fills", () => {
       const width = (id) => Number(html.match(new RegExp(`id="${id}" width="([0-9.e+-]+)"`))[1]);
       expect(width(WITHHELD_PATTERN_ID) / pixel).toBeCloseTo(WITHHELD_HATCH.tilePx, 9);
       expect(width(NO_DATA_PATTERN_ID) / pixel).toBeCloseTo(NO_DATA_DOTS.tilePx, 9);
+      expect(width(NOT_MODELLED_PATTERN_ID) / pixel).toBeCloseTo(NOT_MODELLED_STRIPES.tilePx, 9);
     }
     expect(unitsPerPixel(full, [500, 800])).toBe(15);
     expect(unitsPerPixel(zoomed, [500, 800])).toBe(1.5);
@@ -175,6 +179,15 @@ describe("colour assignment", () => {
       row("E", { average_change: 100000 }, true),
     ];
     expect(buildColorScale(withExtreme, getMeasure("average_change")).domain).toEqual([-500, 500]);
+  });
+
+  test("areas outside the model have their own pattern and cannot affect the domain", () => {
+    const outside = { ...row("N", { average_change: 99999 }), notModelled: true };
+    const scale = buildColorScale([...rows, outside], getMeasure("average_change"));
+    expect(scale.domain).toEqual([-500, 500]);
+    expect(buildColorScale([outside], getMeasure("average_change")).hasValues).toBe(false);
+    expect(fillForRow(outside, "average_change", scale)).toBe(NOT_MODELLED_FILL);
+    expect([WITHHELD_FILL, NO_DATA_FILL]).not.toContain(NOT_MODELLED_FILL);
   });
 });
 

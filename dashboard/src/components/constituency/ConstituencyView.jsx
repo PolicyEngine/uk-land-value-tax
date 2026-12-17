@@ -11,7 +11,8 @@ import MapLegend from "./MapLegend";
 import SelectedDetails, { AboutData } from "./SelectedDetails";
 import { BOUNDARY_ATTRIBUTION, BOUNDARY_DESCRIPTION } from "../../lib/constituency/attribution";
 import { buildColorScale, classifyRow } from "../../lib/constituency/colorScale";
-import { getMeasure, LAND_MEASURE, MAP_MEASURES } from "../../lib/constituency/measures";
+import { getMeasure, LAND_MEASURE, MAP_MEASURES, NOT_MODELLED_MESSAGE } from "../../lib/constituency/measures";
+import { isNorthernIreland } from "../../lib/constituency/regions";
 import { searchConstituencies } from "../../lib/constituency/search";
 
 function Controls({ label, choices, current, onChoose }) {
@@ -39,9 +40,10 @@ export default function ConstituencyView({
   map,
   searchParams,
   onNavigate,
-  initialView = "map",
 }) {
-  const [view, setView] = useState(initialView);
+  const linkedView = searchParams?.get("view") === "table" ? "table" : "map";
+  const [previewView, setPreviewView] = useState(linkedView);
+  const view = preview ? previewView : linkedView;
   const [query, setQuery] = useState("");
   const [selection, setSelection] = useState({ code: null });
   const selectedCode = selection.code;
@@ -52,17 +54,24 @@ export default function ConstituencyView({
   // Keep valid links shareable even on first load or after an obsolete URL.
   useEffect(() => {
     if (!scenario || !onNavigate) return;
-    if (searchParams.get("scenario") !== scenario.reform || searchParams.get("measure") !== measure.id) {
-      onNavigate(resultsUrl(searchParams, scenario.reform, measure.id));
+    if (searchParams.get("scenario") !== scenario.reform || searchParams.get("measure") !== measure.id ||
+        searchParams.get("view") !== view) {
+      onNavigate(resultsUrl(searchParams, scenario.reform, measure.id, view));
     }
-  }, [measure, onNavigate, scenario, searchParams]);
+  }, [measure, onNavigate, scenario, searchParams, view]);
 
   const rowsByCode = useMemo(() => {
-    if (!preview) return data.byReform.get(scenario.reform).constituency;
-    return new Map(preview.rows.map(({ code, name, mean_land_value_gbp }) => [
-      code, { code, name, [LAND_MEASURE.id]: { value: mean_land_value_gbp } },
-    ]));
-  }, [preview, data, scenario]);
+    if (preview) {
+      return new Map(preview.rows.map(({ code, name, mean_land_value_gbp }) => [
+        code, { code, name, [LAND_MEASURE.id]: { value: mean_land_value_gbp } },
+      ]));
+    }
+    const rows = new Map(data.byReform.get(scenario.reform).constituency);
+    for (const { code, name } of map.features) {
+      if (isNorthernIreland(code)) rows.set(code, { code, name, notModelled: true });
+    }
+    return rows;
+  }, [preview, data, scenario, map]);
   const rows = useMemo(() => [...rowsByCode.values()], [rowsByCode]);
   const scale = useMemo(() => buildColorScale(rows, measure), [rows, measure]);
   const tableRows = useMemo(
@@ -85,8 +94,13 @@ export default function ConstituencyView({
     select(code);
   }
 
+  function chooseView(next) {
+    if (preview) setPreviewView(next);
+    else onNavigate(resultsUrl(searchParams, scenario.reform, measure.id, next));
+  }
+
   function showOnMap(code) {
-    setView("map");
+    chooseView("map");
     select(code);
   }
 
@@ -96,7 +110,7 @@ export default function ConstituencyView({
       <div className="section-card">
         <SectionHeading
           title={preview ? "Local preview of land values" : "Results by constituency"}
-          description={`${measure.description}, for each of the ${map.features.length} Westminster constituencies in force from July 2024.`}
+          description={`${measure.description} by Westminster constituency${preview ? "" : " in Great Britain"}, using July 2024 boundaries.`}
         />
         <div className="mb-5 space-y-4">
           {scenario ? (
@@ -105,13 +119,13 @@ export default function ConstituencyView({
                 label="Scenario"
                 choices={scenarios.map(({ reform, label }) => ({ id: reform, label }))}
                 current={scenario.reform}
-                onChoose={(id) => onNavigate(resultsUrl(searchParams, id, measure.id))}
+                onChoose={(id) => onNavigate(resultsUrl(searchParams, id, measure.id, view))}
               />
               <Controls
                 label="Measure"
                 choices={MAP_MEASURES}
                 current={measure.id}
-                onChoose={(id) => onNavigate(resultsUrl(searchParams, scenario.reform, id))}
+                onChoose={(id) => onNavigate(resultsUrl(searchParams, scenario.reform, id, view))}
               />
             </>
           ) : null}
@@ -120,7 +134,7 @@ export default function ConstituencyView({
               label="View"
               choices={[{ id: "map", label: "Map" }, { id: "table", label: "Table" }]}
               current={view}
-              onChoose={setView}
+              onChoose={chooseView}
             />
             <ConstituencySearch
               items={rows}
@@ -150,15 +164,22 @@ export default function ConstituencyView({
                 scale={scale}
                 showWithheld={statuses.has("withheld")}
                 showMissing={statuses.has("missing")}
+                showNotModelled={statuses.has("not-modelled")}
               />
               <div aria-live="polite">
                 {selectedName ? (
                   <>
                     <p className="text-base font-semibold text-slate-900">{selectedName}</p>
                     <span className="sr-only">{measure.label}</span>
-                    <Figure figure={selectedRow?.[measure.id]} measure={measure} />
+                    {selectedRow?.notModelled ? (
+                      <p className="text-sm">{NOT_MODELLED_MESSAGE}</p>
+                    ) : (
+                      <Figure figure={selectedRow?.[measure.id]} measure={measure} />
+                    )}
                     {!preview ? (
-                      <a className="mt-2 inline-block text-sm" href="#constituency-details">Compare figures and see the breakdown</a>
+                      <a className="mt-2 inline-block text-sm" href="#constituency-details">
+                        {selectedRow.notModelled ? "Why is this not modelled?" : "Compare figures and see the breakdown"}
+                      </a>
                     ) : null}
                   </>
                 ) : (
@@ -206,10 +227,11 @@ export default function ConstituencyView({
   );
 }
 
-function resultsUrl(params, scenario, measure) {
+function resultsUrl(params, scenario, measure, view) {
   const next = new URLSearchParams(params);
   next.set("tab", "constituencies");
   next.set("scenario", scenario);
   next.set("measure", measure);
+  next.set("view", view);
   return `/?${next}`;
 }

@@ -68,29 +68,36 @@ function Dashboard() {
 
       <main className="relative z-[1] mx-auto max-w-[1400px] px-6 py-10 md:px-8 md:py-12">
         <div className="animate-[fadeIn_0.4s_ease-out]">
-          <p className="mb-3 text-[1.05rem] leading-relaxed text-slate-600">
-            PolicyEngine estimates the revenue and distributional effects of
-            replacing council tax with an annual land value tax in the UK.
-            Explore the reform results, land-value baseline, and modelling
-            assumptions in one place. Replacing council tax with a land value
-            tax is already part of the UK policy debate — the{" "}
-            <a
-              href="https://commonslibrary.parliament.uk/research-briefings/sn06558/"
-              target="_blank"
-              rel="noreferrer"
-            >
-              House of Commons Library
-            </a>{" "}
-            notes longstanding support for the idea, and the{" "}
-            <a
-              href="https://www.greenparty.org.uk/app/uploads/2024/06/Green-Party-2024-General-Election-Manifesto-Long-version-with-cover.pdf"
-              target="_blank"
-              rel="noreferrer"
-            >
-              Green Party&apos;s 2024 manifesto
-            </a>{" "}
-            backs a long-term transition.
-          </p>
+          {activeTab === "constituencies" ? (
+            <p className="mb-3 text-[1.05rem] leading-relaxed text-slate-600">
+              Compare how household income changes across Great Britain under two land value tax scenarios.
+              The model excludes domestic rates in Northern Ireland.
+            </p>
+          ) : (
+            <p className="mb-3 text-[1.05rem] leading-relaxed text-slate-600">
+              PolicyEngine estimates the revenue and distributional effects of
+              replacing council tax with an annual land value tax in the UK.
+              Explore the reform results, land-value baseline, and modelling
+              assumptions in one place. Replacing council tax with a land value
+              tax is already part of the UK policy debate — the{" "}
+              <a
+                href="https://commonslibrary.parliament.uk/research-briefings/sn06558/"
+                target="_blank"
+                rel="noreferrer"
+              >
+                House of Commons Library
+              </a>{" "}
+              notes longstanding support for the idea, and the{" "}
+              <a
+                href="https://www.greenparty.org.uk/app/uploads/2024/06/Green-Party-2024-General-Election-Manifesto-Long-version-with-cover.pdf"
+                target="_blank"
+                rel="noreferrer"
+              >
+                Green Party&apos;s 2024 manifesto
+              </a>{" "}
+              backs a long-term transition.
+            </p>
+          )}
         </div>
 
         <div className="mb-8 mt-8 flex w-fit flex-wrap border-b-2 border-slate-200">

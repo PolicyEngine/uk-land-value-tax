@@ -7,7 +7,7 @@ An interactive dashboard modelling the impact of replacing council tax with a la
 The dashboard estimates UK land values for 2026-27 and simulates what would happen if council tax were abolished and replaced with a flat-rate land value tax. It covers:
 
 - **Council tax to LVT** — a tool-first view of how replacing council tax shifts the tax burden, with scenarios near the budget-neutral rate
-- **Constituencies** — a map and sortable table of results for the 650 Westminster constituencies in force from July 2024 (illustrative synthetic data until published results exist)
+- **Constituencies** — a map and sortable table with illustrative results for Great Britain and all 650 Westminster boundaries in force from July 2024
 - **Land baseline** — enough context to interpret the reform, including upstream ONS target comparisons and average land values across groups
 - **Methodology** — a short explanation of what the static microsimulation does and does not capture
 
@@ -64,9 +64,11 @@ bun run test
 
 ### Constituency map
 
-The **Constituencies** tab reads the v2 public table in `dashboard/public/data/constituency/results.csv` and the scenarios and source information in `results.meta.json` alongside it. The map uses [July 2024 boundaries](dashboard/public/data/geo/README.md) and a [constituency to region lookup](dashboard/src/lib/constituency/README.md). The selected scenario and measure are part of the link, for example `?tab=constituencies&scenario=council_tax_swap&measure=share_gaining`.
+The **Constituencies** tab reads the static scenarios in `dashboard/public/data/constituency/results.csv` and their metadata in `results.meta.json`. Transition designs belong in a separate `transitions.csv`. Links retain the selected scenario, measure and view, for example `?tab=constituencies&scenario=council_tax_swap&measure=share_gaining&view=table`.
 
-The committed files contain synthetic examples. The metadata sets `"illustrative": true` to show the banner in both views. Bun tests verify the CSV checksum and coverage. The reader validates the complete table before drawing the map. It uses the published intervals and withholding decisions for each figure. Income and wealth breakdowns appear only when the corresponding levels are present.
+The [July 2024 boundaries](dashboard/public/data/geo/README.md) supply constituency names. A [region lookup](dashboard/src/lib/constituency/README.md) links each seat to its region. Results cover 632 constituencies, 11 regions and Great Britain (`K03000001`). Income and wealth tenths use UK-wide ranks. The 18 Northern Ireland seats appear as “Not modelled” because the scenarios exclude domestic rates.
+
+The committed examples are synthetic. The metadata sets `"illustrative": true` to show the banner in both views. The browser checks the SHA-256 digest of the original CSV bytes against `results_sha256` before decoding them. It validates the whole release before displaying figures, including coverage, names, scenario components and share triplets. The map and table use the published intervals and withholding decisions. Income and wealth breakdowns appear only when the corresponding levels are present.
 
 Regenerate the illustrative files with the following command.
 

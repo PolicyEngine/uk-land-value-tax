@@ -1,7 +1,7 @@
 {
   "schema_version": "2",
   "illustrative": true,
-  "results_sha256": "f6ffcc52930aa7e888e07b1664b52807192fb55c01249901ad222b9520d2e3df",
+  "results_sha256": "a7f258ae34adbcff3599dc6d20d9180b33ac19df791b54a62e1f932af29b19de",
   "built_at": "2026-12-15T00:00:00Z",
   "microcosm_release": "Synthetic illustrative fixture",
   "engine": {

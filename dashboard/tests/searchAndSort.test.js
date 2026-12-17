@@ -86,6 +86,19 @@ describe("sortable table", () => {
     ]);
   });
 
+  test("keeps seats outside the model below all sorted results", () => {
+    const outside = [
+      { code: "N05000001", name: "Belfast East", notModelled: true },
+      { code: "N05000002", name: "Belfast North", notModelled: true },
+    ];
+    const mixed = [outside[1], ...rows, outside[0]];
+    for (const key of ["name", "average_change"]) {
+      for (const direction of ["asc", "desc"]) {
+        expect(sortRows(mixed, key, direction)).toEqual([...sortRows(rows, key, direction), ...outside]);
+      }
+    }
+  });
+
   test("does not change the input", () => {
     const before = rows.map((r) => r.code);
     sortRows(rows, "average_change", "desc");

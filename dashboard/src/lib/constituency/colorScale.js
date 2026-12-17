@@ -13,17 +13,18 @@ const gray = colors.secondary;
 
 export const SEQUENTIAL_COLORS = [teal[100], teal[300], teal[500], teal[700], teal[900]];
 
-// Rows without a figure and withheld rows get textures rather than flat
-// colours, because every light grey sits on the diverging scale and would
-// read as a small loss. No data is grey dots on white (white is off both
-// scales); withheld is a grey diagonal hatch. Sizes are in screen pixels: the
-// map scales the patterns with the zoom so they stay visible at every level.
+// Light grey would look like a small loss on the diverging scale. Use dots
+// for missing data, a diagonal hatch for withheld figures and horizontal
+// stripes for seats outside the model. Keep tile sizes fixed in screen pixels.
 export const NO_DATA_PATTERN_ID = "constituency-no-data-dots";
 export const NO_DATA_FILL = `url(#${NO_DATA_PATTERN_ID})`;
 export const NO_DATA_DOTS = { background: colors.white, dot: gray[400], tilePx: 5, radiusPx: 1.1 };
 export const WITHHELD_PATTERN_ID = "constituency-withheld-hatch";
 export const WITHHELD_FILL = `url(#${WITHHELD_PATTERN_ID})`;
 export const WITHHELD_HATCH = { background: gray[100], stroke: gray[500], tilePx: 6, strokePx: 2 };
+export const NOT_MODELLED_PATTERN_ID = "constituency-not-modelled-stripes";
+export const NOT_MODELLED_FILL = `url(#${NOT_MODELLED_PATTERN_ID})`;
+export const NOT_MODELLED_STRIPES = { background: colors.white, stroke: gray[500], tilePx: 5, strokePx: 1.5 };
 
 const NICE_STEPS = [1, 2, 2.5, 5, 10];
 
@@ -85,9 +86,8 @@ export function buildColorScale(rows, measure) {
   };
 }
 
-// How a row is drawn for a measure: withheld rows get the hatch, rows with no
-// figure get the no-data dots, and the rest get a colour from the scale.
 export function classifyRow(row, measureId) {
+  if (row?.notModelled) return "not-modelled";
   const figure = row?.[measureId];
   if (figure?.tier === "withheld") return "withheld";
   return Number.isFinite(figure?.value) ? "value" : "missing";
@@ -95,6 +95,7 @@ export function classifyRow(row, measureId) {
 
 export function fillForRow(row, measureId, scale) {
   const status = classifyRow(row, measureId);
+  if (status === "not-modelled") return NOT_MODELLED_FILL;
   if (status === "withheld") {
     return WITHHELD_FILL;
   }

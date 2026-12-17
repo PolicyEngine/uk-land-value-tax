@@ -6,6 +6,8 @@ import {
   fillForRow,
   NO_DATA_DOTS,
   NO_DATA_PATTERN_ID,
+  NOT_MODELLED_PATTERN_ID,
+  NOT_MODELLED_STRIPES,
   WITHHELD_HATCH,
   WITHHELD_PATTERN_ID,
 } from "../../lib/constituency/colorScale";
@@ -20,13 +22,14 @@ import {
   viewBoxForFeature,
   zoomViewBox,
 } from "../../lib/constituency/geometry";
-import { figureParts } from "../../lib/constituency/measures";
+import { figureParts, NOT_MODELLED_MESSAGE } from "../../lib/constituency/measures";
 
 const BORDER_COLOR = "#FFFFFF";
 const HIGHLIGHT_COLOR = "#101828";
 const DRAG_THRESHOLD_PX = 4;
 
 export function describeRow(row, measure) {
+  if (row?.notModelled) return NOT_MODELLED_MESSAGE;
   const parts = figureParts(row?.[measure.id], measure);
   return classifyRow(row, measure.id) === "value"
     ? `${measure.label}. ${parts.join(". ")}`
@@ -66,6 +69,7 @@ const PathLayer = memo(function PathLayer({ features, fills, statuses, labels, t
 export function MapPatterns({ pixel }) {
   const hatch = WITHHELD_HATCH.tilePx * pixel;
   const dots = NO_DATA_DOTS.tilePx * pixel;
+  const stripes = NOT_MODELLED_STRIPES.tilePx * pixel;
   return (
     <defs>
       <pattern
@@ -81,6 +85,10 @@ export function MapPatterns({ pixel }) {
       <pattern id={NO_DATA_PATTERN_ID} width={dots} height={dots} patternUnits="userSpaceOnUse">
         <rect width={dots} height={dots} fill={NO_DATA_DOTS.background} />
         <circle cx={dots / 2} cy={dots / 2} r={NO_DATA_DOTS.radiusPx * pixel} fill={NO_DATA_DOTS.dot} />
+      </pattern>
+      <pattern id={NOT_MODELLED_PATTERN_ID} width={stripes} height={stripes} patternUnits="userSpaceOnUse">
+        <rect width={stripes} height={stripes} fill={NOT_MODELLED_STRIPES.background} />
+        <rect width={stripes} height={NOT_MODELLED_STRIPES.strokePx * pixel} fill={NOT_MODELLED_STRIPES.stroke} />
       </pattern>
     </defs>
   );

@@ -12,6 +12,11 @@ function hasValue(row, key) {
 export function sortRows(rows, key = "name", direction = "asc") {
   const sign = direction === "desc" ? -1 : 1;
   return [...rows].sort((a, b) => {
+    // Keep seats outside the model together below the sorted results.
+    if (a.notModelled || b.notModelled) {
+      if (a.notModelled && b.notModelled) return compareNames(a, b);
+      return a.notModelled ? 1 : -1;
+    }
     if (key === "name") {
       return sign * compareNames(a, b);
     }
