@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { readResults, UK_CODE } from "../src/lib/constituency/contract";
+import { readResults } from "../src/lib/constituency/contract";
 import { readCsv } from "../src/lib/constituency/csv";
 import { illustrativeCsv, illustrativeMeta } from "../scripts/make_illustrative_constituency_fixture";
 import { csvPath, first, geojson, meta, results } from "./fixtures/illustrativeResults";
@@ -36,23 +36,28 @@ describe("illustrative v2 files", () => {
     expect(meta.schema_version).toBe("2");
   });
 
-  test("both scenarios cover all boundaries, regions, components, groups and UK tenths", () => {
+  test("both scenarios cover Great Britain, its seats, regions, components, groups and tenths", () => {
     const codes = geojson.features.map((feature) => feature.properties.code).sort();
     expect(codes).toHaveLength(650);
+    const modelled = codes.filter((code) => !code.startsWith("N05"));
+    expect(modelled).toHaveLength(632);
     expect(meta.scenarios).toHaveLength(2);
     for (const { reform, components } of meta.scenarios) {
       const levels = results.byReform.get(reform);
       for (const id of [reform, ...components]) {
         const base = results.byReform.get(id);
-        expect([...base.constituency.keys()].sort()).toEqual(codes);
-        expect(base.region.size).toBe(12);
-        expect(base.national.get(UK_CODE).average_change).toBeDefined();
+        expect([...base.constituency.keys()].sort()).toEqual(modelled);
+        expect(base.region.size).toBe(11);
+        expect(base.region.has("N92000002")).toBe(false);
+        expect(base.national.get("K03000001").name).toBe("Great Britain");
       }
       for (const kind of ["income", "wealth"]) {
-        expect(levels[`constituency_by_${kind}`].size).toBeGreaterThan(1900);
-        expect(levels[`region_by_${kind}`].size).toBe(36);
+        expect(levels[`constituency_by_${kind}`].size).toBe(kind === "income" ? 1896 : 1895);
+        expect(levels[`region_by_${kind}`].size).toBe(33);
         expect(levels[`national_by_${kind}_group`].size).toBe(3);
-        expect(levels[`national_by_${kind}`].size).toBe(10);
+        const tenths = levels[`national_by_${kind}`];
+        expect(tenths.size).toBe(10);
+        for (let i = 1; i <= 10; i++) expect(tenths.get(`K03000001|${i}`).name).toBe("Great Britain");
       }
     }
   });
@@ -73,11 +78,15 @@ const small = { features: geojson.features.slice(0, 1) };
 const lines = [...illustrativeCsv(small)];
 const names = lines[0].trim().split(",");
 const withheld = lines.findIndex((line) => line.includes(",withheld,"));
+function changedLine(index, values) {
+  const fields = lines[index].trimEnd().split(",");
+  for (const [key, value] of Object.entries(values)) fields[names.indexOf(key)] = value;
+  return fields.join(",") + "\n";
+}
+
 function change(values, index = 1) {
   const copy = [...lines];
-  const fields = copy[index].trimEnd().split(",");
-  for (const [key, value] of Object.entries(values)) fields[names.indexOf(key)] = value;
-  copy[index] = fields.join(",") + "\n";
+  copy[index] = changedLine(index, values);
   return copy;
 }
 
@@ -90,6 +99,23 @@ describe("published reader", () => {
     expect(levels.constituency_by_income).toBeUndefined();
     expect(levels.constituency.get("E14001063").total_change).toBeDefined();
   });
+
+  test("rejects transition rows in the static release and names the reform", async () => {
+    const reform = "council_tax_swap.phase_in.year_1";
+    const region = lines.find((line) => line.startsWith("region,"));
+    const extra = region.replace("council_tax_swap", reform);
+    await expect(readResults(meta, small, [...lines, extra])).rejects.toThrow(`Unknown reform: ${reform}`);
+  });
+
+  for (const { components } of meta.scenarios) {
+    test.each(components)("rejects a release missing %s from both files", async (missing) => {
+      const scenarios = meta.scenarios.map((scenario) => ({
+        ...scenario, components: scenario.components.filter((part) => part !== missing),
+      }));
+      const csv = lines.filter((line) => !line.includes(`,${missing},`));
+      await expect(readResults({ ...meta, scenarios }, small, csv)).rejects.toThrow(/scenario components/);
+    });
+  }
 
   test.each([
     ["wrong version", { schema_version: 2 }],
@@ -126,9 +152,6 @@ describe("published reader", () => {
     ["inverted interval", change({ lo: 999, hi: -999 })],
     ["share above one", change({ hi: "1.1" }, 3)],
     ["shares that do not add to one", change({ value: "0.12" }, 3)],
-    ["no-change share with a hidden side", change({
-      tier: "withheld", reason: "disclosure_control", support_band: "", value: "", lo: "", hi: "",
-    }, 3)],
     ["conflicting labels across scenarios", lines.map((line) => line.includes("council_tax_sdlt_swap")
       ? line.replace("Aldershot", "Elsewhere") : line)],
     ["direction on share", change({ direction: "gain" }, 3)],
@@ -137,13 +160,65 @@ describe("published reader", () => {
     await expect(readResults(meta, small, input)).rejects.toThrow();
   });
 
+  // Gaining, losing and no change respectively. Group rows publish only
+  // two share outcomes by design, so this check applies to base levels.
+  for (const pattern of ["000", "001", "010", "011", "100", "101", "110", "111"]) {
+    test(`checks share visibility ${pattern} at each base level`, async () => {
+      const outcomes = ["share_gaining", "share_losing", "share_no_change"];
+      const hidden = { tier: "withheld", reason: "disclosure_control", support_band: "", value: "", lo: "", hi: "" };
+      for (const level of ["constituency", "region", "national"]) {
+        const input = [...lines];
+        for (const [i, outcome] of outcomes.entries()) {
+          if (pattern[i] === "1") continue;
+          const index = lines.findIndex((line) => line.startsWith(level + ",") && line.includes(`,${outcome},`));
+          input[index] = changedLine(index, hidden);
+        }
+        const parsed = readResults(meta, small, input);
+        if (["011", "101", "110"].includes(pattern)) await expect(parsed).rejects.toThrow(/withheld share/);
+        else await expect(parsed).resolves.toBeDefined();
+      }
+    });
+  }
+
+  test.each([
+    ["constituency", "N05000001", "Belfast East"],
+    ["constituency_by_income", "N05000001|lower", "Belfast East"],
+    ["region", "N92000002", "Northern Ireland"],
+    ["region_by_wealth", "N92000002|middle", "Northern Ireland"],
+    ["national", "K02000001", "United Kingdom"],
+    ["national_by_income", "K02000001|1", "United Kingdom"],
+    ["national", "K03000001", "United Kingdom"],
+  ])("refuses %s results for %s labelled %s", async (level, area_code, area_name) => {
+    const belfast = { properties: { code: "N05000001", name: "Belfast East" } };
+    const boundaries = { features: [...small.features, belfast] };
+    const extra = changedLine(1, { level, area_code, area_name });
+    await expect(readResults(meta, boundaries, [...lines, extra])).rejects.toThrow(/area|national name/);
+  });
+
+  test("rejects a consistent CSV rename even when every scenario and group agrees", async () => {
+    const renamed = lines.map((line) => line.replace("Aldershot", "Elsewhere"));
+    await expect(readResults(meta, small, renamed)).rejects.toThrow(/constituency name/);
+  });
+
+  test("uses the boundary name across scenarios and groups after NFC and whitespace normalisation", async () => {
+    const properties = { code: "E14001063", name: "Synthetic Môn" };
+    const equivalent = lines.map((line, i) => line.replace("Aldershot", i % 2 ? "  Synthetic\t  Mo\u0302n " : properties.name));
+    const { byReform } = await readResults(meta, { features: [{ properties }] }, equivalent);
+    for (const { reform } of meta.scenarios) {
+      const levels = byReform.get(reform);
+      expect(levels.constituency.get(properties.code).name).toBe(properties.name);
+      expect(levels.constituency_by_income.get(`${properties.code}|lower`).name).toBe(properties.name);
+    }
+  });
+
   test("accepts a valid alternate column order and quoted area names", async () => {
     const reordered = lines.map((line) => {
       const fields = line.trimEnd().split(",");
       const name = fields.pop().replace("Aldershot", '"Example, ""East"""');
       return [name, ...fields].join(",") + "\n";
     });
-    const { byReform } = await readResults(meta, small, reordered);
+    const properties = { code: "E14001063", name: 'Example, "East"' };
+    const { byReform } = await readResults(meta, { features: [{ properties }] }, reordered);
     expect(byReform.get("council_tax_swap").constituency.get("E14001063").name).toBe('Example, "East"');
   });
 

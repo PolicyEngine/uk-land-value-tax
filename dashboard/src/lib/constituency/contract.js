@@ -1,15 +1,15 @@
 import { readCsv } from "./csv";
-import { regionFor, REGION_NAMES } from "./regions";
+import { GB_CODE, GB_NAME, isNorthernIreland, regionFor, REGION_NAMES } from "./regions";
 
 // PublicRow from policyengine.disclosure plus the public area label.
 const COLUMNS = [
   "level", "area_code", "reform", "year", "outcome", "value", "lo", "hi",
   "direction", "tier", "reason", "support_band", "noise", "estimator", "area_name",
 ];
-const OUTCOMES = ["average_change", "relative_change", "share_gaining", "share_losing", "share_no_change"];
+const SHARES = ["share_gaining", "share_losing", "share_no_change"];
+const OUTCOMES = ["average_change", "relative_change", ...SHARES];
 export const GROUP_OUTCOMES = ["average_change", "share_gaining", "share_losing"];
 export const GROUPS = ["lower", "middle", "upper"];
-export const UK_CODE = "K02000001";
 const BASE_LEVELS = ["constituency", "region", "national"];
 const GROUP_LEVEL = /^(constituency|region|national)_by_(income|wealth)(_group)?$/;
 const SCENARIOS = ["council_tax_swap", "council_tax_sdlt_swap"];
@@ -50,26 +50,49 @@ function readMetadata(meta) {
         replaces.every((tax) => ["council_tax", "stamp_duty", "sdlt", "stamp_duty_land_tax"].includes(tax)),
       "Invalid replaced tax",
     );
-    const allowed = COMPONENTS.filter((tax) => stampDuty || tax !== "stamp_duty").map((tax) => `${reform}.${tax}`);
-    check(uniqueList(components) && components.every((part) => allowed.includes(part)), "Invalid scenario component");
+    const required = COMPONENTS.filter((tax) => stampDuty || tax !== "stamp_duty").map((tax) => `${reform}.${tax}`);
+    check(Array.isArray(components) && components.length === required.length &&
+      required.every((part) => components.includes(part)), "Invalid scenario components");
     for (const id of [reform, ...components]) years.set(id, String(year));
   }
   return years;
 }
 
-function checkArea({ level, area_code, area_name, reform, outcome }, codes) {
+function modelledAreas(geojson) {
+  const seats = new Map(geojson.features.map(({ properties }) => [properties.code, properties.name]));
+  check(seats.size && seats.size === geojson.features.length, "Invalid boundaries");
+  for (const [code, name] of seats) {
+    check(regionFor(code) && isText(name), "Unknown constituency");
+    if (isNorthernIreland(code)) seats.delete(code);
+  }
+  return {
+    constituency: seats,
+    region: new Map(Object.entries(REGION_NAMES).filter(([code]) => !isNorthernIreland(code))),
+    national: new Map([[GB_CODE, GB_NAME]]),
+  };
+}
+
+function normaliseLabel(name) {
+  return name.normalize("NFC").trim().replace(/\s+/g, " ");
+}
+
+function areaName({ level, area_code, area_name, reform, outcome }, places) {
   const group = GROUP_LEVEL.exec(level);
   const base = group ? group[1] : level;
   const [code, ...suffix] = area_code.split("|");
-  check(BASE_LEVELS.includes(base) && codes[base].has(code) && isText(area_name), "Unknown area or level");
-  if (!group) {
+  check(BASE_LEVELS.includes(base) && places[base].has(code) && isText(area_name), "Unknown area or level");
+  if (group) {
+    const tenths = base === "national" && !group[3];
+    check((!group[3] || base === "national") && suffix.length === 1 &&
+      (tenths ? /^([1-9]|10)$/.test(suffix[0]) : GROUPS.includes(suffix[0])), "Invalid household group");
+    check(!reform.includes(".") && GROUP_OUTCOMES.includes(outcome), "Invalid group result");
+  } else {
     check(!suffix.length && (OUTCOMES.includes(outcome) || outcome === "total_change"), "Invalid area or outcome");
-    return;
   }
-  const tenths = base === "national" && !group[3];
-  check((!group[3] || base === "national") && suffix.length === 1 &&
-    (tenths ? /^([1-9]|10)$/.test(suffix[0]) : GROUPS.includes(suffix[0])), "Invalid household group");
-  check(!reform.includes(".") && GROUP_OUTCOMES.includes(outcome), "Invalid group result");
+  if (base === "region") return area_name;
+  const name = places[base].get(code);
+  check(name === area_name || normaliseLabel(name) === normaliseLabel(area_name), `Inconsistent ${base} name`);
+  return name;
 }
 
 function directionFor(value, lo, hi) {
@@ -110,16 +133,10 @@ function readFigure(row, noise) {
 
 // Each metadata reform (including each component) fixes one year. Index by
 // reform, level and area, then by outcome so withholding stays per figure.
+// Transition designs live in transitions.csv, separate from these static results.
 export async function readResults(meta, geojson, chunks) {
   const years = readMetadata(meta);
-  const codes = {
-    constituency: new Set(geojson.features.map((feature) => feature.properties.code)),
-    region: new Set(Object.keys(REGION_NAMES)),
-    national: new Set([UK_CODE]),
-  };
-  check(codes.constituency.size && codes.constituency.size === geojson.features.length, "Invalid boundaries");
-  for (const code of codes.constituency) check(regionFor(code), "Unknown constituency");
-  const names = new Map();
+  const places = modelledAreas(geojson);
   const byReform = new Map();
   let header;
   await readCsv(chunks, (fields) => {
@@ -132,19 +149,16 @@ export async function readResults(meta, geojson, chunks) {
     const row = {};
     header.forEach((key, i) => { row[key] = fields[i]; });
     const { reform, level, area_code: code, outcome } = row;
-    check(years.get(reform) === row.year, "Unknown reform or year");
-    checkArea(row, codes);
-    if (level === "constituency") {
-      if (!names.has(code)) names.set(code, row.area_name);
-      check(names.get(code) === row.area_name, "Inconsistent constituency name");
-    }
+    check(years.has(reform), `Unknown reform: ${reform}`);
+    check(years.get(reform) === row.year, `Invalid year for ${reform}`);
+    const name = areaName(row, places);
     if (!byReform.has(reform)) byReform.set(reform, {});
     const levels = byReform.get(reform);
     levels[level] ??= new Map();
     const areas = levels[level];
-    if (!areas.has(code)) areas.set(code, { code, name: row.area_name });
+    if (!areas.has(code)) areas.set(code, { code, name });
     const area = areas.get(code);
-    check(!area[outcome] && area.name === row.area_name, "Duplicate result or inconsistent area name");
+    check(!area[outcome] && area.name === name, "Duplicate result or inconsistent area name");
     area[outcome] = readFigure(row, meta.disclosure.noise);
   });
 
@@ -154,11 +168,14 @@ export async function readResults(meta, geojson, chunks) {
     const outcomes = reform.includes(".") ? ["average_change"] : OUTCOMES;
     for (const level of BASE_LEVELS) {
       const areas = byReform.get(reform)?.[level];
-      for (const code of codes[level]) {
+      for (const code of places[level].keys()) {
         const area = areas?.get(code);
         check(outcomes.every((outcome) => area?.[outcome]), "Incomplete results");
-        if (area.share_no_change?.value !== undefined) {
-          const sum = area.share_gaining?.value + area.share_losing?.value + area.share_no_change.value;
+        // Any two visible shares would reveal the third by subtraction.
+        const shares = SHARES.map((key) => area[key]?.value).filter(Number.isFinite);
+        check(shares.length !== 2, "Recoverable withheld share");
+        if (shares.length === 3) {
+          const sum = shares[0] + shares[1] + shares[2];
           check(Math.abs(sum - 1) < 1e-9, "Inconsistent household shares");
         }
       }
