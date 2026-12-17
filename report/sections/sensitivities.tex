@@ -1,0 +1,22 @@
+\section{Sensitivities}
+\label{sec:sensitivities}
+
+The main analysis taxes capital values and holds prices fixed. We plan two tests of those assumptions \citep{sensitivities}. We will also check how the rebuilding cost affects the result.
+
+\subsection{Annual rental value or capital value}
+
+We multiply land value by the regional rental yield to estimate annual rental value. We then solve for the rate on this base that replaces the same revenue. The rate on rental value is \resSensRentalRate.
+
+We compare each household's change in net income under the two bases. The rank correlation is \resSensRentalRankCorr and the mean absolute difference is \resSensRentalShift. Moving from capital to rental value, \resSensRentalGainToLoss of households switch from gain to loss and \resSensRentalLossToGain from loss to gain.
+
+\subsection{Capitalisation into land prices}
+
+Buyers may offer less for land if they expect to pay a recurring tax. We let prices fall by a share of the present value of future payments. As the tax base falls, we solve again for the rate that replaces the same revenue on the reduced base.
+
+We report the new rate (\resSensCapRate), the mean one-off change in land wealth (\resSensCapWealth) and the mean annual change in net income (\resSensCapAnnual) separately. The share of households gaining is \resSensCapShareBetter.
+
+\todo{Choose regional yields, a discount rate and the share of future tax payments that affects prices.}
+
+\subsection{The national rebuilding cost}
+
+Higher rebuilding costs leave less of the property value as land. The rates at the lower and higher cost levels are \resSensCostLowRate and \resSensCostHighRate. The alternative national benchmark in Section~\ref{sec:land} gives a rate of \resSensLevelRate.

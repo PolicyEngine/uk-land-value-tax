@@ -1,0 +1,40 @@
+\section{Model and data}
+\label{sec:model}
+
+We plan to use PolicyEngine UK to calculate each household's taxes, benefits and net income for 2026--27 under current law and under each swap \citep{policyengine,swaps}. The change in net income measures the household's gain or loss.
+
+\subsection{Local-area data}
+
+Microcosm UK uses households from the Family Resources Survey and estimates their wealth using the Wealth and Assets Survey \citep{microcosm}. It places weighted copies of survey households in small areas across their region. Each copy has a local authority and a Westminster constituency \citep{fullbuild}.
+
+We will combine the copies in each constituency using their weights. The result describes a modelled population. The disclosure checks count copies of one survey household only once (Section~\ref{sec:disclosure}).
+
+The title page identifies the results file. For a completed run it will also give the Microcosm release, the versions of PolicyEngine and PolicyEngine UK, the land data revision and the build date.
+
+\subsection{Council tax}
+
+In Great Britain, Microcosm scales a survey bill by the assigned authority's 2024--25 Band D charge divided by the expected Band D charge for the group from which it drew the area. If the survey gives the band but no gross bill, Microcosm uses the statutory charge for that band in the assigned authority. For copies with a drawn band, it calculates a statutory bill before adjusting it to the local rate \citep{fullbuild}.
+
+Microcosm adjusts Council Tax Reduction with the bill and caps the reduction at the bill. We use the resulting net charge on main residences only. We exclude council tax on second homes and empty homes.
+
+We plan to compare each authority's modelled net total with its published net total where available. In Scotland we will also compare reductions separately \citep{collection}.
+
+\todo{Check the spread of bills within each authority and band.}
+
+\subsection{Land under the main home}
+
+Microcosm currently values owner-occupied homes in England and Wales from constituency distributions \citep{fullbuild}. We plan to use the following method and the council tax checks above. Microcosm has yet to merge these changes \citep{homevalues,overlay,collection}.
+
+\paragraph{Home value.} Each owner's small area and council tax band identify a cell in the stock table (Section~\ref{sec:land}). The household's weight gives it a slice of the cell's distribution of home values. We read the value at a point within that slice \citep{homevalues}.
+
+This step uses observed bands for Family Resources Survey households. For copies that represent the Survey of Personal Incomes, it uses bands that the model draws. If the band is unusable or the cell has no owner-occupied homes, we use the constituency distribution. When a copy changes cell, we look up its value again.
+
+\paragraph{Land value.} After Microcosm sets the weights, we multiply the home's value by the share of property value that represents land in its cell. This step requires an observed band and a cell with owner-occupied homes. Other owners with a home value use the regional land share, including those with a drawn band \citep{overlay}.
+
+Renters and owners without a home value receive zero land under their main home. Outside England and Wales we retain the model's own estimates.
+
+\subsection{Other land}
+
+The tax base also includes other land that households own directly and land that companies own. We attribute company land to households through their shareholdings. We exclude land owned by government and by non-profit institutions serving households (NPISH). We report the value of each exclusion for each swap.
+
+\todo{OPEN: We could allocate all company land to UK shareholders, including through pensions, or allocate only the UK-owned share.}
