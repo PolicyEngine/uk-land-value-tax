@@ -18,9 +18,15 @@ export async function loadConstituencies(signal) {
   const [meta, geojson, csv] = await Promise.all([
     request("constituency/results.meta.json").then((res) => res.json()),
     request("geo/westminster_2024_buc.geo.json").then((res) => res.json()),
-    request("constituency/results.csv"),
+    request("constituency/results.csv").then((res) => res.blob()),
   ]);
-  const chunks = csv.body.pipeThrough(new TextDecoderStream("utf-8", { fatal: true }));
+  // A cached CSV from an earlier release can expose a newly withheld figure.
+  const digest = await crypto.subtle.digest("SHA-256", await csv.arrayBuffer());
+  const checksum = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  if (checksum !== meta.results_sha256) throw new Error("Constituency results checksum mismatch");
+
+  // Leave the BOM in the decoded text so the CSV reader handles it once.
+  const chunks = csv.stream().pipeThrough(new TextDecoderStream("utf-8", { fatal: true, ignoreBOM: true }));
   const data = await readResults(meta, geojson, chunks);
   return { data, geojson, map: prepareMapFeatures(geojson) };
 }

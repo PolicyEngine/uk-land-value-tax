@@ -1,6 +1,7 @@
 // Consume decoded chunks so the results file need not also live in memory
 // as one long string. A quote, a doubled quote or CRLF can span chunks.
 export async function readCsv(chunks, onRow) {
+  let atStart = true;
   let fields = [];
   let field = "";
   let quoted = false;
@@ -16,7 +17,10 @@ export async function readCsv(chunks, onRow) {
   }
 
   for await (const chunk of chunks) {
-    for (const char of chunk) {
+    if (!chunk.length) continue;
+    const text = atStart && chunk.startsWith("\uFEFF") ? chunk.slice(1) : chunk;
+    atStart = false;
+    for (const char of text) {
       if (afterCR) {
         afterCR = false;
         if (char === "\n") continue;
