@@ -227,7 +227,14 @@ class PolicyEngineUKEngine:
         if reform:
             window = f"{year}-01-01.{year}-12-31"
             kwargs["reform"] = {path: {window: value} for path, value in reform.items()}
-        return _PolicyEngineUKRun(Microsimulation(**kwargs), year, household)
+        simulation = Microsimulation(**kwargs)
+        payment = "household_energy_payment"
+        if reform and payment in simulation.tax_benefit_system.variables:
+            # Abolition would remove Welsh eligibility through Council Tax
+            # Reduction. The one-off payment uses the original 2026–27 records.
+            values = simulation.baseline.calculate(payment, year)
+            simulation.set_input(payment, year, np.asarray(values))
+        return _PolicyEngineUKRun(simulation, year, household)
 
 
 @dataclass(frozen=True)

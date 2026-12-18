@@ -2,6 +2,7 @@
 
 import importlib.util
 import sys
+from contextlib import nullcontext
 from types import ModuleType, SimpleNamespace
 
 import numpy as np
@@ -26,7 +27,7 @@ from uk_land_value_tax.simulate import (
     source_household_ids,
     weighted_tenths,
 )
-from uk_land_value_tax.swap import SCENARIOS, revenue_neutral_swap
+from uk_land_value_tax.swap import SCENARIOS, reform_parameters, revenue_neutral_swap
 
 HOUSEHOLD_ARRAY_FIELDS = {
     "weight",
@@ -533,6 +534,57 @@ def test_ignored_reform_parameters_prevent_output(tmp_path, ignored, message):
 
     with pytest.raises(ValueError, match=message):
         simulate(synthetic_release(tmp_path), SCENARIOS["B"], year=2026, engine=IgnoringEngine())
+
+
+@pytest.mark.parametrize("has_payment", [True, False])
+def test_uk_adapter_keeps_the_baseline_energy_payment_in_both_swaps(
+    tmp_path, monkeypatch, has_payment
+):
+    payment = "household_energy_payment"
+
+    class SyntheticMicrosimulation:
+        def __init__(self, dataset, reform=None):
+            variables = {payment: object()} if has_payment else {}
+            self.tax_benefit_system = SimpleNamespace(variables=variables)
+            self.abolished = bool(reform and reform["gov.contrib.abolish_council_tax"])
+            self.baseline = SyntheticMicrosimulation(dataset) if reform else None
+            self.inputs = {}
+
+        def set_input(self, variable, period, values):
+            assert self.abolished and variable in self.tax_benefit_system.variables
+            self.inputs[variable, period] = values
+
+        def calculate(self, variable, period, map_to="household"):
+            assert period == 2026
+            if variable == payment:
+                assert has_payment
+                # Only the Welsh band F household qualifies, through Council Tax Reduction.
+                formula = np.array([0.0 if self.abolished else 100.0, 0.0])
+                return self.inputs.get((variable, period), formula)
+            assert variable == "household_net_income"
+            net = np.array([20_000.0, 30_000.0])
+            if self.abolished:
+                net += [-1_000.0, 1_000.0]
+            if has_payment:
+                net += self.calculate(payment, period)
+            return net
+
+    uk = ModuleType("policyengine_uk")
+    uk.Microsimulation = SyntheticMicrosimulation
+    uk.data = ModuleType("policyengine_uk.data")
+    uk.data.UKSingleYearDataset = SimpleNamespace
+    monkeypatch.setitem(sys.modules, "policyengine_uk", uk)
+    monkeypatch.setitem(sys.modules, "policyengine_uk.data", uk.data)
+    tables = dict.fromkeys(["person", "benunit", "household"])
+    monkeypatch.setattr("pandas.HDFStore", lambda path, mode: nullcontext(tables))
+
+    engine = PolicyEngineUKEngine()
+    args = {"dataset_path": tmp_path / "synthetic.h5", "year": 2026, "dataset_year": 2023}
+    baseline = engine.run(**args, reform=None).calculate("household_net_income")
+    for scenario in SCENARIOS.values():
+        reformed = engine.run(**args, reform=reform_parameters(scenario, 0.01))
+        change = reformed.calculate("household_net_income") - baseline
+        np.testing.assert_array_equal(change, [-1_000.0, 1_000.0])
 
 
 def test_uk_adapter_matches_the_terms_dropped_from_household_totals(monkeypatch):

@@ -62,6 +62,22 @@ def _reviewed_pairs():
 REVIEWED_PAIRS = _reviewed_pairs()
 
 
+def _fixed_shares(frame):
+    """A rounded share alone cannot establish unanimity. Its interval must agree."""
+    shown = frame.loc[(frame.tier != WITHHELD) & frame.outcome.isin(SHARE_OUTCOMES)]
+    return {
+        Cell(row.level, row.area_code, row.reform, int(row.year), row.outcome): float(row.value)
+        for row in shown.itertuples()
+        if float(row.value) in (0, 1) and float(row.lo) == float(row.value) == float(row.hi)
+    }
+
+
+class _PriorTable(PriorPublic):
+    # The shared layer keeps only row keys. The joint check also needs
+    # endpoints in earlier tables, even outside the current CSV selection.
+    fixed_shares: dict[Cell, float]
+
+
 def read_prior(path: Path | None) -> list[PriorPublic]:
     if path is None:
         return []
@@ -70,7 +86,10 @@ def read_prior(path: Path | None) -> list[PriorPublic]:
     frame = pd.read_csv(path, dtype=str, keep_default_na=False)
     shown = frame.loc[frame.tier != WITHHELD]
     return [
-        PriorPublic.from_frame(path.name, rows, noise=noise == "True")
+        _PriorTable(
+            **PriorPublic.from_frame(path.name, rows, noise=noise == "True").model_dump(),
+            fixed_shares=_fixed_shares(rows),
+        )
         for noise, rows in shown.groupby("noise")
     ]
 
@@ -84,13 +103,16 @@ def _aliases(reforms, rates):
     if reforms.intersection((land_a, land_b, difference)):
         if not rates or not all(key in rates and np.isfinite(rates[key]) for key in (a, b)):
             raise DisclosureError("Joint audit requires both public land tax rates")
-        groups.append(
-            {
-                land_a: rates[a],
-                land_b: rates[b],
-                difference: rates[b] - rates[a],
-            }
-        )
+        first, second = rates[a], rates[b]
+        scale = max(abs(first), abs(second))
+        gap = abs(second - first)
+        if gap <= 1e-9 * scale:
+            second = first
+        elif gap < 1e-2 * scale:
+            raise DisclosureError(
+                f"Land value tax rates too close for the joint audit: {a}={first} and {b}={second}"
+            )
+        groups.append({land_a: first, land_b: second, difference: second - first})
     return [
         {k: v for k, v in group.items() if k in reforms}
         for group in groups
@@ -165,44 +187,6 @@ def _secondary_candidates(target, witness):
     return sorted(witness, key=priority)
 
 
-def _revealing_shares(frame, areas, hidden):
-    """A public share fixed at zero or one fixes it in every contained area.
-
-    This implication uses the bounds on shares in addition to the linear
-    identities. Require the interval to collapse at the endpoint so that a
-    rounded point estimate alone does not assert unanimity.
-    """
-    fixed = defaultdict(dict)
-    endpoints = frame[
-        frame.outcome.isin(SHARE_OUTCOMES)
-        & frame.value.isin([0, 1])
-        & (frame.lo == frame.value)
-        & (frame.hi == frame.value)
-    ]
-    for row in endpoints.itertuples():
-        cell = Cell(row.level, row.area_code, row.reform, row.year, row.outcome)
-        # A unanimous category also fixes both other categories at zero.
-        for family in SHARE_OUTCOMES if row.value == 1 else (row.outcome,):
-            fixed[row.year, row.reform, family, row.level][row.area_code] = cell
-
-    @cache
-    def labels(level):
-        return areas[level].labels
-
-    revealing = set()
-    for target in hidden:
-        if target.family == FAMILY_CHANGE:
-            continue
-        records, _ = areas[target.level].area_records(target.area)
-        for level in areas:
-            candidates = fixed.get((target.year, target.reform, target.family, level))
-            if candidates:
-                codes = labels(level)[records]
-                if codes[0] in candidates and (codes == codes[0]).all():
-                    revealing.add(candidates[codes[0]])
-    return sorted(revealing)
-
-
 def resolve(
     release: Release, areas, packages, prior, *, rates=None, select=None, max_rounds=MAX_ROUNDS
 ):
@@ -226,7 +210,10 @@ def resolve(
     runs = {(c.level, c.reform, c.year) for c in tiers}
     level_reforms = {(level, reform) for level, reform, _ in runs}
     known = set()
+    prior_fixed = {}
     for publication in prior:
+        if isinstance(publication, _PriorTable):
+            prior_fixed.update(publication.fixed_shares)
         for level, area, reform, year, outcome in publication.cells:
             if (level, reform) not in level_reforms:
                 raise DisclosureError("Prior publication has an unmatched level or reform")
@@ -352,11 +339,12 @@ def resolve(
             hidden = {cell for cell, suppressed in selection.items() if suppressed}
             if hidden & known:
                 raise DisclosureError("A withheld cell is already public")
-            for parent in _revealing_shares(frame, areas, hidden):
-                pending.update(choose([parent]))
             # Earlier files can contain rows outside this release's projection.
             cells = selection.keys() | known
-            for target, witness in exposures(areas, cells, hidden, packages, aliases, identities):
+            fixed = _fixed_shares(frame) | prior_fixed
+            for target, witness in exposures(
+                areas, cells, hidden, packages, aliases, identities, fixed
+            ):
                 pending.update(choose(_secondary_candidates(target, witness)))
             if not pending:
                 return frame

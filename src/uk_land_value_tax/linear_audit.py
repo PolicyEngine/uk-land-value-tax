@@ -51,7 +51,15 @@ def change_vectors(reforms, packages, aliases):
     # including packages that have more than one decomposition.
     _, singular, right = np.linalg.svd(constraints, full_matrices=True)
     rank = np.count_nonzero(singular > 1e-12)
-    return dict(zip(names, right[rank:].T))
+    vectors = dict(zip(names, right[rank:].T))
+    # Keep an exact zero (including the difference at equal rates) from
+    # becoming a unit vector of round-off error when we scale the rows.
+    for group in aliases:
+        pivot = max(group, key=lambda k: abs(group[k]))
+        scale = group[pivot]
+        for name, factor in group.items():
+            vectors[name] = (factor / scale if scale else 0) * vectors[pivot]
+    return vectors
 
 
 def _seat_blocks(areas):
@@ -86,7 +94,24 @@ def _seat_blocks(areas):
     return blocks, frequency
 
 
-def determined(blocks, frequency, vectors, hidden):
+def _fixed_rows(block, endpoints):
+    """Give each fixed share a local row per atom, labelled by its published source."""
+    known = {}
+    for cell, value in endpoints:
+        # Gaining and losing span all three categories. A one fixes both,
+        # even when the table omits one or more categories for this group.
+        families = (SHARE_GAINING, SHARE_LOSING) if value == 1 else (cell.family,)
+        for atom in np.flatnonzero(block[cell.location]):
+            for family in families:
+                known.setdefault((atom, family), cell)
+    return known
+
+
+# Subtract the known constant 1 from the no-change share.
+SHARES = {SHARE_GAINING: (1, 0), SHARE_LOSING: (0, 1), SHARE_NO_CHANGE: (-1, -1)}
+
+
+def determined(blocks, frequency, vectors, hidden, fixed=None):
     """Yield each determined cell and the public rows in a reconstruction.
 
     Published seat rows have disjoint support across seats. Project away
@@ -95,31 +120,45 @@ def determined(blocks, frequency, vectors, hidden):
     the same orthogonal projection as a dense fit to all public rows. We
     need only the diagonal of the hidden-by-hidden block.
     """
+    fixed = fixed or {}
     by_area = defaultdict(list)
+    scales = {}
     for cell in sorted(vectors):
         if not frequency.get(cell.location):
             raise DisclosureError("Joint audit found a cell with no records")
         by_area[cell.location].append(cell)
-    broad = [c for c in sorted(vectors.keys() - hidden) if frequency[c.location] > 1]
+        scales[cell] = np.linalg.norm(vectors[cell]) or 1.0
+    broad = [c for c in sorted(vectors.keys() - hidden - fixed.keys()) if frequency[c.location] > 1]
     targets = sorted(hidden)
     public_index = {c: i for i, c in enumerate(broad)}
     hidden_index = {c: i for i, c in enumerate(targets)}
     gram = np.zeros((len(broad), len(broad)))
     cross = np.zeros((len(targets), len(broad)))
     norm = np.zeros(len(targets))
+    residual_norm = np.zeros(len(targets))
     projections = []
     for block in blocks:
         rows = [cell for key in block for cell in by_area[key]]
-        local = [c for c in rows if c not in public_index and c not in hidden]
+        local = [c for c in rows if c not in public_index and c not in hidden and c not in fixed]
         upper = [c for c in rows if c in public_index]
         lower = [c for c in rows if c in hidden]
         if not upper and not lower:
             continue
+        # An endpoint's aggregate row is redundant once we have its atom
+        # rows. Keep them local even if the endpoint spans many seats.
+        known = _fixed_rows(block, ((c, fixed[c]) for c in rows if c in fixed))
         cells = local + upper + lower
         # Each selector is a tensor product of an indicator and a short
         # coefficient vector. Its inner products factor accordingly.
         geo = np.array([block[c.location] for c in cells], dtype=float)
-        coefficients = np.array([vectors[c] for c in cells])
+        coefficients = np.array([vectors[c] for c in cells], dtype=float)
+        if known:
+            atoms = np.array([atom for atom, family in known])
+            geo = np.vstack([atoms[:, None] == np.arange(geo.shape[1]), geo])
+            coefficients = np.vstack([[SHARES[family] for atom, family in known], coefficients])
+            local = list(known.values()) + local
+        lengths = np.linalg.norm(coefficients, axis=1, keepdims=True)
+        coefficients /= np.where(lengths == 0, 1, lengths)
         matrix = (geo @ geo.T) * (coefficients @ coefficients.T)
         n, m = len(local), len(upper)
         fit = matrix[n:, :n] @ np.linalg.pinv(matrix[:n, :n], hermitian=True, rcond=1e-12)
@@ -128,7 +167,8 @@ def determined(blocks, frequency, vectors, hidden):
         h = np.array([hidden_index[c] for c in lower], dtype=int)
         gram[np.ix_(u, u)] += residual[:m, :m]
         cross[np.ix_(h, u)] += residual[m:, :m]
-        norm[h] += residual.diagonal()[m:]
+        norm[h] += matrix.diagonal()[n + m :]
+        residual_norm[h] += residual.diagonal()[m:]
         projections.append((local, u, h, fit))
 
     # Ignore cancellation at machine precision, including when every broad
@@ -137,10 +177,11 @@ def determined(blocks, frequency, vectors, hidden):
     keep = values > max(1e-9, values.max(initial=0) * 1e-12)
     basis = basis[:, keep]
     fit = ((cross @ basis) / values[keep]) @ basis.T
-    error = norm - np.einsum("ij,ij->i", fit, cross)
-    if not np.isfinite(error).all() or np.any(error < -1e-6):
+    error = residual_norm - np.einsum("ij,ij->i", fit, cross)
+    tolerance = 1e-9 * norm
+    if not np.isfinite(error).all() or np.any(error < -tolerance):
         raise DisclosureError("Unstable joint disclosure projection")
-    for index in np.flatnonzero(error < 1e-6):
+    for index in np.flatnonzero(error <= tolerance):
         # Undo the first projection to name actual contributing public
         # rows, including when every broad coefficient is zero.
         weights = fit[index]
@@ -152,11 +193,20 @@ def determined(blocks, frequency, vectors, hidden):
             match = np.flatnonzero(h == index)
             if match.size:
                 part += projection[len(u) + match[0]]
-            witness.update({local[j]: part[j] for j in np.flatnonzero(abs(part) > 1e-8)})
-        yield targets[index], witness
+            for j in np.flatnonzero(abs(part) > 1e-8):
+                source = local[j]
+                if source in fixed:
+                    # Distinct atom rows from one endpoint can have opposite
+                    # signs. Count their contributions without cancelling.
+                    witness[source] = witness.get(source, 0) + abs(part[j])
+                else:
+                    witness[source] = part[j]
+        target = targets[index]
+        # Return coefficients in the original units for ordinary public rows.
+        yield target, {c: weight * scales[target] / scales[c] for c, weight in witness.items()}
 
 
-def exposures(areas, cells, withheld, packages, aliases, identities=None):
+def exposures(areas, cells, withheld, packages, aliases, identities=None, fixed=None):
     """Changes are joint across reforms. Each reform has its own share identity."""
     blocks, frequency = _seat_blocks(areas)
     identities = identities or {}
@@ -164,8 +214,6 @@ def exposures(areas, cells, withheld, packages, aliases, identities=None):
     for parts in identities.values():
         reforms.update(parts)
     changes = change_vectors(reforms, packages, aliases)
-    # Subtract the known constant 1 from the no-change share.
-    shares = {SHARE_GAINING: (1, 0), SHARE_LOSING: (0, 1), SHARE_NO_CHANGE: (-1, -1)}
     systems = defaultdict(dict)
     # A known zero sum adds a row to the span even when none of its parts
     # is published. Use the same weighted selector as other rows at its
@@ -176,7 +224,7 @@ def exposures(areas, cells, withheld, packages, aliases, identities=None):
         if cell.family == FAMILY_CHANGE:
             systems[cell.year, None][cell] = changes[cell.reform]
         else:
-            systems[cell.year, cell.reform][cell] = shares[cell.family]
+            systems[cell.year, cell.reform][cell] = SHARES[cell.family]
     for vectors in systems.values():
         if hidden := withheld.intersection(vectors):
-            yield from determined(blocks, frequency, vectors, hidden)
+            yield from determined(blocks, frequency, vectors, hidden, fixed)

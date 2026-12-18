@@ -7,7 +7,12 @@ d = pytest.importorskip("policyengine.disclosure")
 
 from uk_land_value_tax.linear_audit import Cell, exposures
 from uk_land_value_tax.publish import A, B, _levels
-from uk_land_value_tax.release_checks import _aliases, _revenue_identities, resolve
+from uk_land_value_tax.release_checks import (
+    _aliases,
+    _revenue_identities,
+    read_prior,
+    resolve,
+)
 
 
 @pytest.mark.parametrize("seed", [3, 8, 19, 42])
@@ -319,3 +324,119 @@ def test_zero_no_change_share_cannot_disclose_a_withheld_seat_zero():
     assert (before.loc[parent, ["value", "lo", "hi"]] == 0).all().all()
     frame = resolve(release, areas, [], [])
     assert frame.loc[parent, "tier"].item() == "withheld"
+
+
+@pytest.mark.parametrize("level, code", [("constituency", "s"), ("region", "r")])
+def test_joint_projection_at_equal_and_widely_different_rates(level, code):
+    areas = {
+        "constituency": d.AreaWeights.from_labels(["s", "t"], [1, 2]),
+        "region": d.AreaWeights.from_labels(["r", "r"], [1, 2]),
+    }
+    council = [f"{swap}.council_tax" for swap in (A, B)]
+    land = [f"{swap}.land_value_tax" for swap in (A, B)]
+    stamp = f"{B}.stamp_duty"
+    packages = [
+        (A, [council[0], land[0], f"{A}.other"]),
+        (B, [council[1], land[1], stamp, f"{B}.other"]),
+        (B, [A, stamp, "difference.land_value_tax", "difference.other"]),
+    ]
+    names = {name for _, parts in packages for name in parts} | {A, B}
+    cells = {name: Cell(level, code, name, 2026, "change") for name in names}
+    taxes = {cells[name] for name in council + land}
+    withheld = {cells[name] for name in land}
+    wide = _aliases(names, {A: 0.00001, B: 0.01})
+    # Only the council tax parts are published. A's small land charge is independent.
+    assert not list(exposures(areas, taxes, withheld, packages, wide))
+    # Publishing B's charge does determine A's in its original units.
+    first, second = (cells[name] for name in land)
+    found = dict(exposures(areas, taxes, {first}, packages, wide))
+    assert found[first] == {second: pytest.approx(0.001)}
+
+    # With both scenarios and their remaining parts published, only distinct
+    # rates let us separate the council tax and land charges.
+    shown_and_withheld = {
+        cell for name, cell in cells.items() if not name.startswith("difference.")
+    }
+    equal = _aliases(names, {A: 0.01, B: 0.01 * (1 + 5e-10)})
+    assert equal[1]["difference.land_value_tax"] == 0
+    assert not list(exposures(areas, shown_and_withheld, taxes, packages, equal))
+    distinct = _aliases(names, {A: 0.01, B: 0.015})
+    assert dict(exposures(areas, shown_and_withheld, taxes, packages, distinct)).keys() == taxes
+
+
+@pytest.mark.parametrize("level, ratio", [("constituency", 1.0000001), ("region", 1.0001)])
+def test_close_rates_stop_the_release_and_name_both_rates(level, ratio):
+    rates = {A: 0.01, B: 0.01 * ratio}
+    costs = 2000.0 * (np.arange(40) < 8)
+    council = 1000.0 * ((np.arange(40) >= 8) & (np.arange(40) < 16))
+    changes = {}
+    for swap, factor in ((A, 1), (B, ratio)):
+        changes[swap] = council - costs * factor
+        changes[f"{swap}.council_tax"] = council
+        changes[f"{swap}.land_value_tax"] = -costs * factor
+        changes[f"{swap}.other"] = 0
+    changes[f"{B}.stamp_duty"] = 0
+    release, areas = synthetic_release({level: ["x"] * 40}, changes)
+    packages = [(s, [p for p in changes if p.startswith(s + ".")]) for s in (A, B)]
+    for package in packages:
+        release.add_package(*package)
+    with pytest.raises(d.DisclosureError, match="rates too close") as error:
+        resolve(release, areas, packages, [], rates=rates)
+    for name, rate in rates.items():
+        assert f"{name}={rate}" in str(error.value)
+
+
+@pytest.mark.parametrize("endpoint", ["share_gaining", "share_losing", "share_no_change"])
+def test_fixed_share_names_its_source_across_seats_and_groups(endpoint):
+    areas = {
+        "constituency": d.AreaWeights.from_labels(["s", "s", "t", "t"], [1, 2, 1, 3]),
+        "region": d.AreaWeights.from_labels(["r"] * 4, [1, 2, 1, 3]),
+        "region_by_income": d.AreaWeights.from_labels(["l", "h", "l", "h"], [1, 2, 1, 3]),
+    }
+    parent = Cell("region", "r", A, 2026, endpoint)
+    group = {
+        Cell("region_by_income", "l", A, 2026, outcome)
+        for outcome in ("share_gaining", "share_losing", "share_no_change")
+    }
+    cells = group | {parent}
+    found = dict(exposures(areas, cells, group, [], [], fixed={parent: 1}))
+    assert found.keys() == group
+    assert all(set(witness) == {parent} for witness in found.values())
+
+    # A zero fixes only this category. A second group share determines the third.
+    found = dict(exposures(areas, cells, group, [], [], fixed={parent: 0}))
+    assert {c.family for c in found} == {endpoint}
+    first, second = sorted(group - found.keys())
+    reduced = {parent, first, second}
+    assert not list(exposures(areas, reduced, {first}, [], []))
+    found = dict(exposures(areas, reduced, {first}, [], [], fixed={parent: 0}))
+    assert set(found[first]) == {parent, second}
+
+
+def test_prior_endpoint_requires_another_withholding_when_the_new_csv_omits_it(tmp_path):
+    level = "region_by_income"
+    labels = {"region": ["r"] * 120, level: np.repeat(["r|lower", "r|upper"], 60)}
+    changes = {"swap": np.tile([100, -30], 60)}
+    release, _ = synthetic_release(labels, changes)
+    release.add_nesting(level, "region")
+    assert not release.check()
+    earlier = release.to_public().to_frame()
+    path = tmp_path / "synthetic_prior.csv"
+    earlier[earlier.level == "region"].to_csv(path, index=False)
+    prior = read_prior(path)
+    release, areas = synthetic_release(labels, changes, prior)
+    release.add_nesting(level, "region")
+    for code in areas[level].area_codes:
+        release.withhold(
+            level=level, area_code=code, year=2026, reform="swap", outcome="share_gaining"
+        )
+
+    def groups():
+        frame = release.to_public().to_frame()
+        return frame[(frame.level == level) & frame.outcome.isin(["share_gaining", "share_losing"])]
+
+    assert not release.check()
+    assert (groups().tier == "withheld").sum() == 2
+    frame = resolve(release, areas, [], prior, select=groups)
+    assert (frame.tier == "withheld").all()
+    assert release.findings == []

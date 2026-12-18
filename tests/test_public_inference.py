@@ -1,6 +1,7 @@
 """Exercise public-file inference and the stronger case of known household weights."""
 
 import json
+from itertools import combinations
 
 import numpy as np
 import pandas as pd
@@ -28,12 +29,9 @@ def synthetic_world(seed, seats_per_region):
     slot = i - (counts.cumsum() - counts)[seat]
     clones = (slot == 0) & ~np.isin(seat, targets)
     ids = np.where(clones, 0, i)
-    weight = np.ones(n)
     income = rng.permutation(i).astype(float)
     wealth = rng.permutation(i).astype(float)
     income[(seat == 1) & (slot >= 3)] = rng.uniform(0.4, 0.6, size=counts[1] - 3) * n
-    council = np.full(n, 1000.0)
-    duty = np.full(n, 500.0)
     tax = np.where(slot % 2 == 0, rng.uniform(1200, 1750, n), rng.uniform(200, 720, n))
     for values in (income, wealth, tax):
         values[clones] = values[0]
@@ -42,12 +40,41 @@ def synthetic_world(seed, seats_per_region):
     for target, k in zip(targets, [8, 9, 6]):
         tax[seat == target] = np.r_[np.full(k, 24000 / k), np.full(10 - k, 0.9), np.zeros(30)]
     flex = ~np.isin(seat, targets) & (slot % 2 == 1)
-    tax[flex] += (council.sum() - tax.sum()) / flex.sum()
+    tax[flex] += (1000 * n - tax.sum()) / flex.sum()
+    return synthetic_swaps(seat, m, [f"source-{x}" for x in ids], income, wealth, tax)
+
+
+def synthetic_bounds_world():
+    """Two regions have no unchanged households, even in their income and wealth groups."""
+    counts = np.full(30, 30)
+    counts[0] = 300
+    seat = np.repeat(np.arange(30), counts)
+    i = np.arange(len(seat))
+    slot = i - (counts.cumsum() - counts)[seat]
+    # One gaining source appears in all seats. The first region has one
+    # loser and one unchanged household per seat.
+    ids = np.where(slot == 2, 2, i)
+    delta = np.where(slot % 2, -400.0, 400.0)
+    delta[seat < 10] = 400
+    delta[(seat < 10) & (slot == 0)] = -400
+    delta[(seat < 10) & (slot == 1)] = 0
+    losses = (seat >= 10) & (delta < 0)
+    delta[losses] -= delta.sum() / losses.sum()
+    assert delta.sum() == 0
+    rng = np.random.default_rng(8475)
+    income = rng.permutation(len(i))[ids].astype(float)
+    wealth = rng.permutation(len(i))[ids].astype(float)
+    income[(seat == 5) & (slot > 3)] = len(i) / 2
+    return synthetic_swaps(seat, 10, [f"id-{x}" for x in ids], income, wealth, 1000 - delta)
+
+
+def synthetic_swaps(seat, seats_per_region, source_ids, income, wealth, tax):
+    weight = np.ones(len(seat))
     common = {
         "weight": weight,
         "constituency": np.array([f"E14{x + 1:06d}" for x in seat]),
-        "region": np.array([f"E1200000{x // m + 1}" for x in seat]),
-        "source_household_id": np.array([f"source-{x}" for x in ids]),
+        "region": np.array([f"E1200000{x // seats_per_region + 1}" for x in seat]),
+        "source_household_id": np.array(source_ids),
         "baseline_net_income": 30000 + income * 10,
         "equivalised_net_income": income,
         "household_wealth": wealth,
@@ -55,9 +82,9 @@ def synthetic_world(seed, seats_per_region):
         "wealth_tenth": weighted_tenths(wealth, weight),
         "land_value": tax * 100,
         "direct_land_value": tax * 75,
-        "council_tax": council,
-        "sdlt_annualised": duty * 0.75,
-        "residential_corporate_sdlt": duty * 0.25,
+        "council_tax": np.full(len(seat), 1000.0),
+        "sdlt_annualised": np.full(len(seat), 375.0),
+        "residential_corporate_sdlt": np.full(len(seat), 125.0),
     }
     results = []
     for scenario in SCENARIOS.values():
@@ -123,12 +150,16 @@ def infer_public_cells(csv, meta):
     return guesses
 
 
+def publish_synthetic(results, output_dir):
+    manifest = ReleaseManifest("synthetic", (), "6.6.0", "2.175.0", "0" * 40, illustrative=True)
+    return publish(results, manifest, year=2026, output_dir=output_dir)
+
+
 @pytest.fixture(scope="module", params=[(42, 10), (67, 12), (101, 11)])
 def synthetic_release(request, tmp_path_factory):
     seed, size = request.param
     results = synthetic_world(seed, size)
-    manifest = ReleaseManifest("synthetic", (), "6.6.0", "2.175.0", "0" * 40, illustrative=True)
-    paths = publish(results, manifest, year=2026, output_dir=tmp_path_factory.mktemp("synthetic"))
+    paths = publish_synthetic(results, tmp_path_factory.mktemp("synthetic"))
     return results, paths, size
 
 
@@ -202,16 +233,65 @@ def test_public_files_do_not_reveal_withheld_cells(synthetic_release, tmp_path):
     )
 
 
-def dense_projection(weighted, directions, withheld):
-    # Each selector is the outer product of household weights and the
-    # component coefficients. Its dot products factor the same way.
-    gram = (weighted @ weighted.T) * (directions @ directions.T)
+def dense_projection(gram, withheld):
     shown = gram[~withheld][:, ~withheld]
     cross = gram[withheld][:, ~withheld]
     coefficients = cross @ np.linalg.pinv(shown, hermitian=True, rcond=1e-10)
     residual = np.diag(gram)[withheld] - (coefficients * cross).sum(axis=1)
     assert np.all(residual >= -1e-6)
     return abs(residual) < 1e-6, coefficients
+
+
+def determined_shares(cells, labels, weights):
+    """Allow each household to move between any two categories still possible for it."""
+    selectors = np.array([labels[r.level] == r.area_code for r in cells.itertuples()])
+    withheld = cells.tier.to_numpy() == "withheld"
+    assert withheld.any() and (~withheld).any()
+    categories = ("share_gaining", "share_losing", "share_no_change")
+    free = {category: np.ones(len(weights), bool) for category in categories}
+    for row, inside in zip(cells.itertuples(), selectors):
+        if row.tier != "withheld" and row.value in (0, 1) and row.lo == row.value == row.hi:
+            for category in categories if row.value == 1 else (row.outcome,):
+                free[category][inside] = False
+
+    # Pairwise differences span all changes that preserve the sum of one
+    # and leave each fixed category unchanged, even if omitted from the CSV.
+    gram = np.zeros((len(cells), len(cells)))
+    outcomes = cells.outcome.to_numpy()
+    for first, second in combinations(categories, 2):
+        allowed = free[first] & free[second]
+        sign = (outcomes == first).astype(float) - (outcomes == second)
+        rows = sign[:, None] * selectors[:, allowed] * weights[allowed]
+        gram += rows @ rows.T
+    in_span, _ = dense_projection(gram, withheld)
+    return cells[withheld][in_span]
+
+
+def test_fixed_regional_shares_do_not_determine_withheld_groups(tmp_path_factory):
+    results = synthetic_bounds_world()
+    paths = publish_synthetic(results, tmp_path_factory.mktemp("bounds"))
+    rows = pd.read_csv(paths["results"])
+    data = results[0].arrays
+    labels, _ = _levels(data)
+    for reform in (A, B):
+        cells = rows[(rows.reform == reform) & rows.outcome.str.startswith("share_")]
+        assert determined_shares(cells, labels, data["weight"]).empty
+
+        # Positive control. With no unchanged households in the region, a
+        # published losing share determines the group's withheld gaining share.
+        parent = (cells.area_code == "E12000003") & (cells.outcome == "share_no_change")
+        group = (cells.level == "region_by_income") & (cells.area_code == "E12000003|lower")
+        control = cells[parent | group].copy()
+        control["tier"] = "reported"
+        control.loc[control.outcome == "share_no_change", ["value", "lo", "hi"]] = 0.0
+        control.loc[control.outcome == "share_losing", ["value", "lo", "hi"]] = [0.6, 0.5, 0.69]
+        gain = control.outcome == "share_gaining"
+        control.loc[gain, "tier"] = "withheld"
+        control.loc[gain, ["value", "lo", "hi"]] = np.nan
+        determined = determined_shares(control, labels, data["weight"])
+        assert determined.outcome.tolist() == ["share_gaining"]
+        control.loc[control.outcome == "share_no_change", "hi"] = 0.01
+        assert determined_shares(control, labels, data["weight"]).empty
 
 
 def test_no_withheld_selector_in_dense_public_span(synthetic_release):
@@ -245,11 +325,12 @@ def test_no_withheld_selector_in_dense_public_span(synthetic_release):
         assert withheld.any() and (~withheld).any()
         # Add two known GB totals of zero. Neither includes the other part,
         # so the national package averages remain ordinary table rows.
-        in_span, coefficients = dense_projection(
-            np.vstack([weighted, weights, weights]),
-            np.vstack([directions, council + land, council + land_b + duty]),
-            np.r_[withheld, False, False],
-        )
+        # Each selector is the outer product of household weights and the
+        # component coefficients. Its dot products factor the same way.
+        geography = np.vstack([weighted, weights, weights])
+        parts = np.vstack([directions, council + land, council + land_b + duty])
+        gram = (geography @ geography.T) * (parts @ parts.T)
+        in_span, coefficients = dense_projection(gram, np.r_[withheld, False, False])
 
         # Apply each determining combination to the rounded published figures.
         denominators = weighted.sum(axis=1)
@@ -282,13 +363,6 @@ def test_no_withheld_selector_in_dense_public_span(synthetic_release):
     expected = (f"{A}.council_tax", f"{B}.council_tax", f"{B}.land_value_tax", f"{B}.stamp_duty")
     assert determined == close == {("national", "K03000001", name) for name in expected}
 
-    # The constant in 1 - gaining - losing drops out of the span test.
-    shares = {"share_gaining": [1, 0], "share_losing": [0, 1], "share_no_change": [-1, -1]}
     for reform in (A, B):
-        cells = rows[(rows.reform == reform) & rows.outcome.isin(shares)]
-        directions = np.array([shares[name] for name in cells.outcome])
-        selectors = np.array([labels[r.level] == r.area_code for r in cells.itertuples()])
-        withheld = cells.tier.to_numpy() == "withheld"
-        assert withheld.any() and (~withheld).any()
-        in_span, _ = dense_projection(selectors * weights, directions, withheld)
-        assert cells[withheld][in_span].empty
+        cells = rows[(rows.reform == reform) & rows.outcome.str.startswith("share_")]
+        assert determined_shares(cells, labels, weights).empty
