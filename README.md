@@ -41,6 +41,7 @@ The comparison figures in this repo should come from two sources only: upstream 
 │   ├── constituency.py # Internal constituency, region and national checks
 │   ├── publish.py      # Joint release, public CSV and metadata
 │   ├── release_checks.py  # Resolve shared disclosure findings
+│   ├── protection.py   # Feasible household counts for withheld shares
 │   ├── linear_audit.py # Check the joint span of public sums
 │   ├── constituency_pipeline.py  # verify -> simulate -> tables -> .internal/
 │   └── cli.py          # CLI entrypoint
@@ -117,7 +118,7 @@ To check one scenario internally, run `uv run uk-land-value-tax-build constituen
 - The annual buyer draw in `expected_sdlt` stands in for each owner's yearly chance of buying multiplied by the tax on their home. Microcosm will supply that measure. The `sdlt_annualised` function checks the draw against the household liability and takes its liable residential part. Scenario B adds the household's share of residential corporate SDLT once.
 - The default `--northern-ireland exclude` removes Northern Ireland from the land base, replaced revenue and all results after UK-wide ranking. The national label is Great Britain (`K03000001`), including the tenth codes `K03000001|1` through `K03000001|10`. The pipeline does not model replacement of domestic rates.
 
-The pipeline checks that modelled LVT raises the replaced revenue to a relative tolerance of `1e-6` for engine rounding. A zero target requires zero receipts. Both simulation and publication stop if any household's modelled net income change differs from the closed form by more than the absolute tolerance in `CLOSED_FORM_TOLERANCE_GBP`.
+The pipeline checks that modelled LVT raises the replaced revenue to a relative tolerance of `1e-6` for engine rounding. A zero target requires zero receipts. Both simulation and publication stop if any household's modelled net income change differs from the closed form by more than the absolute tolerance in `CLOSED_FORM_TOLERANCE_GBP`. Publication also checks each household's `.other` part using the engine's own LVT and requires the layer's change threshold to cover that tolerance. Every published `.other` average is therefore zero.
 
 #### Groups and release checks
 
@@ -131,9 +132,11 @@ The only reviewed overlaps are income against wealth at the specified levels, ge
 
 The two council tax components are identical. Both LVT components and their difference use the same base with public rates. When the layer withholds any change in either set, the pipeline withholds all linked changes in that area, starting with primary suppressions. A withheld constituency group change or share takes down the whole breakdown for that outcome family. The pipeline also applies grouped suggestions as a whole breakdown. If no suggestion is available, it withholds the parent or, when the parent is already hidden, an eligible child.
 
-Before publication, a joint linear check gives the reader every household's weight and group memberships and treats the published sums as exact. It tests the package equations, linked parts, overlapping groups and the identity that gaining, losing and unchanged shares sum to one. The final check also uses the fact that each swap raises the revenue it replaces across Great Britain. The check combines households with identical memberships and eliminates the public rows local to each seat before combining the remaining regional and national constraints. It makes no allowance for rounding.
+Before publication, a joint linear check gives the reader every household's weight and group memberships and treats the published sums as exact. It tests the package equations, linked parts, overlapping groups and the identity that gaining, losing and unchanged shares sum to one. It treats each `.other` average as zero and uses the fact that each swap raises the revenue it replaces across Great Britain. The check combines households with identical memberships and eliminates the public rows local to each seat before combining the remaining regional and national constraints. It makes no allowance for rounding.
 
-The pipeline also checks whether a share with an interval fixed at zero or one reveals a withheld share in a contained area. If either check finds a reconstruction, the pipeline withholds a contributing public cell and repeats the shared checks. It stops publication if earlier releases prevent protection or a finding remains after 32 rounds.
+The pipeline also checks whether a share with an interval fixed at zero or one determines a withheld share in a contained area. If a check finds a problem, the pipeline withholds a contributing row and repeats the checks. It stops publication if earlier releases prevent protection or a finding remains after 32 rounds.
+
+For a share withheld because too few households contribute on one side, we require two allocations consistent with the rounded shares and intervals in this and earlier publications. By default the counts on that side must differ by at least ten distinct survey households, or the full group size if smaller. Copies count once per side. If we cannot establish that feasible range in time, we withhold more rows. For average changes, the layer's 10% rule concerns one household's contribution, including when another household subtracts its own contribution. Readers may still estimate withheld table figures closely.
 
 To check the CSV format separately, run `python -m policyengine.disclosure validate path/to/results.csv`.
 

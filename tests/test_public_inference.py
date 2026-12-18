@@ -301,30 +301,32 @@ def test_no_withheld_selector_in_dense_public_span(synthetic_release):
     labels, _ = _levels(data)
     rows = pd.read_csv(paths["results"])
     rates = {s["reform"]: s["lvt_rate"] for s in json.loads(paths["meta"].read_text())["scenarios"]}
-    council, land, duty, other_a, other_b = np.eye(5)
+    council, land, duty = np.eye(3)
     land_b = land * rates[B] / rates[A]
     changes = {
-        A: council + land + other_a,
-        B: council + land_b + duty + other_b,
+        A: council + land,
+        B: council + land_b + duty,
         f"{A}.council_tax": council,
         f"{B}.council_tax": council,
         f"{A}.land_value_tax": land,
         f"{B}.land_value_tax": land_b,
         f"{B}.stamp_duty": duty,
-        f"{A}.other": other_a,
-        f"{B}.other": other_b,
     }
     weights = data["weight"]
     truth = synthetic_changes(results)
 
     def check_averages(cells):
+        # The method fixes the other parts at zero everywhere and the
+        # national packages at zero through the two revenue totals below.
+        fixed = cells.reform.str.endswith(".other") | (
+            (cells.level == "national") & cells.reform.isin([A, B])
+        )
+        cells = cells.loc[~fixed]
         selectors = np.array([labels[r.level] == r.area_code for r in cells.itertuples()])
         weighted = selectors * weights
         directions = np.array([changes[name] for name in cells.reform])
         withheld = (cells.tier == "withheld").to_numpy()
         assert withheld.any() and (~withheld).any()
-        # Add two known GB totals of zero. Neither includes the other part,
-        # so the national package averages remain ordinary table rows.
         # Each selector is the outer product of household weights and the
         # component coefficients. Its dot products factor the same way.
         geography = np.vstack([weighted, weights, weights])
@@ -354,7 +356,7 @@ def test_no_withheld_selector_in_dense_public_span(synthetic_release):
     assert not determined
 
     # Positive control. A's national land charge alone determines both
-    # council tax parts, B's land charge and stamp duty, but neither package.
+    # council tax parts, B's land charge and stamp duty.
     national = means[means.level == "national"].copy()
     published = national.reform == f"{A}.land_value_tax"
     national["tier"] = np.where(published, "reported", "withheld")

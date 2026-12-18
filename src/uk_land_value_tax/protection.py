@@ -12,6 +12,7 @@ from functools import lru_cache
 from math import ceil, floor, isfinite
 from numbers import Integral
 from time import monotonic
+from warnings import catch_warnings, filterwarnings
 
 import numpy as np
 import pandas as pd
@@ -30,6 +31,10 @@ from policyengine.disclosure.support import family_supports, primary_tier
 from .linear_audit import Cell
 
 __all__ = ["check_protection"]
+
+DEFAULT_PROTECTION_HOUSEHOLDS = 10
+DEFAULT_TIME_BUDGET_S = 1200.0
+DEFAULT_SOLVER_BUDGET_S = 120.0
 
 _CATEGORY = {SHARE_GAINING: 0, SHARE_LOSING: 1, SHARE_NO_CHANGE: 2}
 
@@ -589,17 +594,17 @@ def _cycles(system, end, stats, axis=""):
 
 
 class _Solver:
-    """Reuse one sparse integer programme, changing only the count objective.
+    """Reuse the sparse constraints for each count objective.
 
     Each record has three binary indicators summing to one. For a repeated
     source the objective needs another binary indicator z. If k copies are on
     this side out of m, z <= k <= m*z makes z equal to their logical OR.
     """
 
-    def __init__(self, system, targets, records, highs):
+    def __init__(self, system, targets, records, optimize):
         from scipy import sparse
 
-        self.highs = highs
+        self.milp = optimize.milp
         self.records = records
         a = system.groups
         local = np.full(len(a.w), -1, dtype=int)
@@ -655,68 +660,51 @@ class _Solver:
             (np.ones(3 * n), np.arange(3 * n), np.arange(0, 3 * n + 1, 3)), shape=(n, size)
         )
         matrix = sparse.vstack([triplets, margins], format="csc")
-        lp = highs.HighsLp()
-        lp.num_row_, lp.num_col_ = matrix.shape
-        lp.row_lower_ = np.r_[np.ones(n), lower]
-        lp.row_upper_ = np.r_[np.ones(n), upper]
-        lp.col_lower_ = np.zeros(size)
+        self.constraints = optimize.LinearConstraint(
+            matrix, np.r_[np.ones(n), lower], np.r_[np.ones(n), upper]
+        )
         allowed = system.allowed[records]
         if len(records) < len(a.w) and not np.any(system.truth[records] == 2):
             allowed[:, 2] = False
-        lp.col_upper_ = np.r_[allowed.ravel(), np.ones(size - 3 * n)]
-        lp.col_cost_ = np.zeros(size)
-        lp.integrality_ = [highs.HighsVarType.kInteger] * size
-        lp.a_matrix_.format_ = highs.MatrixFormat.kColwise
-        lp.a_matrix_.start_ = matrix.indptr
-        lp.a_matrix_.index_ = matrix.indices
-        lp.a_matrix_.value_ = matrix.data
-        self.solver = highs._Highs()
-        options = highs.HighsOptions()
-        options.output_flag = False
-        options.threads = 1
-        options.mip_rel_gap = 0.0
-        options.mip_feasibility_tolerance = 1e-9
-        self.solver.passOptions(options)
-        self.ready = self.solver.passModel(lp) == highs.HighsStatus.kOk
-        self.warm = np.zeros(3 * n)
-        self.warm[3 * np.arange(n) + system.truth[records]] = 1
-        self.previous = np.array([], dtype=np.int32)
+        self.bounds = optimize.Bounds(0, np.r_[allowed.ravel(), np.ones(size - 3 * n)])
 
     def solve(self, system, target, direction, end, stats):
-        h, s = self.highs, self.solver
-        objective = self.objectives[target.cell]
-        if self.previous.size:
-            cleared = s.changeColsCost(
-                len(self.previous), self.previous, np.zeros(len(self.previous))
-            )
-            if cleared != h.HighsStatus.kOk:
-                self.ready = False
-                return
-        self.previous = objective
-        if (
-            s.changeColsCost(len(objective), objective, np.full(len(objective), direction))
-            != h.HighsStatus.kOk
-        ):
-            return
+        costs = np.zeros(self.bounds.ub.size)
+        costs[self.objectives[target.cell]] = direction
         remaining = end - monotonic()
         if len(self.records) < len(system.truth):
             # A local optimum cannot establish failure. Leave time for
             # other groups and for the unrestricted programme.
             remaining = min(remaining, 2.0)
-        if remaining <= 0 or s.setOptionValue("time_limit", remaining) != h.HighsStatus.kOk:
+        if remaining <= 0:
             return
-        s.setSolution(len(self.warm), np.arange(len(self.warm), dtype=np.int32), self.warm)
-        s.run()
-        if monotonic() >= end or s.getModelStatus() != h.HighsModelStatus.kOptimal:
+        with catch_warnings():
+            # SciPy forwards the thread and feasibility settings to HiGHS.
+            filterwarnings(
+                "ignore",
+                message="Unrecognized options detected: .*These will be passed to HiGHS verbatim",
+                category=RuntimeWarning,
+            )
+            result = self.milp(
+                costs,
+                integrality=1,
+                bounds=self.bounds,
+                constraints=self.constraints,
+                options={
+                    "time_limit": remaining,
+                    "mip_rel_gap": 0.0,
+                    "threads": 1,
+                    "mip_feasibility_tolerance": 1e-9,
+                },
+            )
+        if monotonic() >= end or not result.success:
             return
-        solution = np.asarray(s.getSolution().col_value)
-        self.warm = solution
         allocation = system.truth.copy()
-        allocation[self.records] = solution[: 3 * len(self.records)].reshape(-1, 3).argmax(axis=1)
+        allocation[self.records] = result.x[: 3 * len(self.records)].reshape(-1, 3).argmax(axis=1)
         system.observe(allocation, np.flatnonzero(allocation != system.truth), "solver", stats, end)
         # Holding records fixed can prove a pass but cannot prove a failure.
         if len(self.records) == len(allocation) and monotonic() < end:
-            count = round(direction * s.getObjectiveValue())
+            count = round(direction * result.fun)
             if direction == 1:
                 target.lower = max(target.lower, min(count, target.minimum))
             else:
@@ -727,20 +715,17 @@ def _solve(system, end, stats):
     if not system.pending() or monotonic() >= end:
         return
     try:
-        # SciPy's public milp interface rebuilds the model for each objective.
-        from scipy.optimize._highspy import _core as highs
+        from scipy import optimize
     except ImportError:
         return  # Unresolved cells remain findings without a solver.
 
     def search(targets, records):
         if monotonic() >= end:
             return
-        solver = _Solver(system, targets, records, highs)
-        if not solver.ready:
-            return
+        solver = _Solver(system, targets, records, optimize)
         for t in targets:
             for direction in (1, -1):
-                if not solver.ready or monotonic() >= end:
+                if monotonic() >= end:
                     return
                 if t.step:
                     break
@@ -794,8 +779,9 @@ def check_protection(
     outcomes,
     *,
     prior=(),
-    protection_households=10,
-    time_budget_s=1200.0,
+    protection_households=DEFAULT_PROTECTION_HOUSEHOLDS,
+    time_budget_s=DEFAULT_TIME_BUDGET_S,
+    solver_budget_s=DEFAULT_SOLVER_BUDGET_S,
     settings=None,
     stats=None,
 ) -> list[_Finding]:
@@ -810,9 +796,10 @@ def check_protection(
     Each finding gives outer count bounds (lower, upper), counts attained
     by valid allocations, and published Cell keys for possible withholding.
     Earlier publications can constrain the range even when immutable.
-    The time limit covers the whole check. Always finish margin arithmetic,
-    even at zero. Optional stats receives aggregate step counts and timings.
-    If SciPy's HiGHS interface is unavailable, unresolved shares remain findings.
+    The overall limit covers the whole check. Always finish margin arithmetic,
+    even at zero. All solver calls share a shorter limit within that time.
+    Optional stats receives aggregate step counts and timings. If the solver
+    is unavailable, unresolved shares remain findings.
     """
     start = monotonic()
     if (
@@ -823,6 +810,8 @@ def check_protection(
         raise ValueError("protection_households must be an integer of at least one")
     if not isfinite(time_budget_s) or time_budget_s < 0:
         raise ValueError("time_budget_s must be finite and non-negative")
+    if not isfinite(solver_budget_s) or solver_budget_s < 0:
+        raise ValueError("solver_budget_s must be finite and non-negative")
     end = start + time_budget_s
     settings = DisclosureSettings() if settings is None else settings.revalidated()
     if settings.noise:
@@ -836,6 +825,7 @@ def check_protection(
         solver_passed=0,
         solver_failed=0,
         time_budget=0,
+        solver_budget=0,
         unresolved=0,
     )
     groups = _Groups(weights, memberships, source_household_id, outcomes)
@@ -883,8 +873,9 @@ def check_protection(
                 _construct(system, t, end, stats)
     constructed = monotonic()
     stats["allocations_s"] = constructed - arithmetic
+    solver_end = min(end, constructed + solver_budget_s)
     for system in systems:
-        _solve(system, end, stats)
+        _solve(system, solver_end, stats)
     solved = monotonic()
     stats["solver_s"] = solved - constructed
     findings = []
@@ -894,7 +885,10 @@ def check_protection(
                 if t.step in ("allocations", "solver") and t.maximum - t.minimum >= t.required:
                     continue
                 if not t.step:
-                    t.step = "time_budget" if solved >= end else "unresolved"
+                    if solved >= solver_end:
+                        t.step = "time_budget" if solver_end == end else "solver_budget"
+                    else:
+                        t.step = "unresolved"
                     stats[t.step] += len(system.keys)
                 rows = system.candidates(t)
                 for reform, year in system.keys:

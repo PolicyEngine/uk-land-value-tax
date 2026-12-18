@@ -8,6 +8,7 @@ pytest.importorskip("policyengine.disclosure")
 
 from test_public_inference import synthetic_world
 
+from uk_land_value_tax import protection
 from uk_land_value_tax.linear_audit import Cell
 from uk_land_value_tax.protection import check_protection
 from uk_land_value_tax.publish import GEOGRAPHIES, A, B, _levels
@@ -137,13 +138,13 @@ def test_crossing_margins_can_use_two_different_compensating_households():
         ]
     )
     stats = {}
-    assert not check_protection(np.ones(len(i)), labels, i, table, {(A, 2026): signs}, stats=stats)
+    assert not check_protection(
+        np.ones(len(i)), labels, i, table, {(A, 2026): signs}, stats=stats, solver_budget_s=0
+    )
     assert stats["allocations_passed"] == 1
 
 
-@pytest.mark.parametrize("copies", [False, True])
-def test_wide_continuous_range_does_not_prove_a_pass(copies):
-    pytest.importorskip("scipy.optimize._highspy")
+def synthetic_indivisible(copies=False):
     labels = {SEAT: np.repeat(["x", "y"], [15, 20]), REGION: np.repeat("r", 35)}
     weights = np.repeat([1.0, 20.0], [15, 20])
     signs = np.repeat([1, -1, 1, -1], [5, 10, 10, 10])
@@ -159,7 +160,12 @@ def test_wide_continuous_range_does_not_prove_a_pass(copies):
         signs[1] = 0
         table["outcome"] = LOSS
         table.loc[table.level == REGION, "value"] = 0.51
-    (finding,) = check_protection(weights, labels, sources, table, {(A, 2026): signs})
+    return weights, labels, sources, table, {(A, 2026): signs}
+
+
+@pytest.mark.parametrize("copies", [False, True])
+def test_wide_continuous_range_does_not_prove_a_pass(copies):
+    (finding,) = check_protection(*synthetic_indivisible(copies))
     family, low = (LOSS, 1) if copies else (GAIN, 2)
     assert finding.cell == Cell(SEAT, "x", A, 2026, family)
     assert finding.side == ("complement" if copies else "category")
@@ -167,6 +173,43 @@ def test_wide_continuous_range_does_not_prove_a_pass(copies):
     assert (finding.step, finding.lower, finding.upper) == ("solver", low, 5)
     assert finding.attained == (low, 5)
     assert finding.rows == (Cell(REGION, "r", A, 2026, family),)
+
+
+def test_zero_solver_budget_keeps_open_range_as_a_finding():
+    stats = {}
+    (finding,) = check_protection(*synthetic_indivisible(), solver_budget_s=0, stats=stats)
+    assert finding.step == "solver_budget"
+    assert finding.rows == (Cell(REGION, "r", A, 2026, GAIN),)
+    assert stats["primary"] == stats["solver_budget"] == 1
+    assert stats["time_budget"] == stats["solver_failed"] == 0
+
+
+@pytest.mark.parametrize("invalid", [-1, np.nan, np.inf])
+def test_solver_budget_must_be_finite_and_nonnegative(invalid):
+    with pytest.raises(ValueError, match="solver_budget_s"):
+        check_protection(*synthetic_thin(), solver_budget_s=invalid)
+
+
+@pytest.mark.parametrize("overall,solver,step", [(2, 3, "time_budget"), (3, 2, "solver_budget")])
+def test_count_objectives_share_the_remaining_time(monkeypatch, overall, solver, step):
+    from scipy import optimize
+
+    now = 0.0
+    limits = []
+
+    def incomplete_solve(costs, *, options, **kwargs):
+        nonlocal now
+        limits.append(options["time_limit"])
+        now += 1
+        return optimize.OptimizeResult(success=False)
+
+    monkeypatch.setattr(protection, "monotonic", lambda: now)
+    monkeypatch.setattr(optimize, "milp", incomplete_solve)
+    (finding,) = check_protection(
+        *synthetic_indivisible(), time_budget_s=overall, solver_budget_s=solver
+    )
+    assert limits == [2, 1]
+    assert finding.step == step
 
 
 def test_interval_restricts_the_complement_and_secondary_rows_are_ignored():

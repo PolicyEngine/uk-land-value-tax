@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import replace
 from functools import cache
 from itertools import product
@@ -32,10 +32,17 @@ from policyengine.disclosure.schema import (
     WITHHELD,
 )
 
-from .linear_audit import Cell, exposures
+from .linear_audit import Cell, exposures, is_known_other, known_packages
+from .protection import (
+    DEFAULT_PROTECTION_HOUSEHOLDS,
+    DEFAULT_SOLVER_BUDGET_S,
+    DEFAULT_TIME_BUDGET_S,
+    check_protection,
+)
 from .swap import SCENARIOS
 
 MAX_ROUNDS = 32
+_SHARE_ESTIMATE = ["level", "area_code", "reform", "year", "outcome", "value", "lo", "hi"]
 
 
 def _reviewed_pairs():
@@ -73,9 +80,9 @@ def _fixed_shares(frame):
 
 
 class _PriorTable(PriorPublic):
-    # The shared layer keeps only row keys. The joint check also needs
-    # endpoints in earlier tables, even outside the current CSV selection.
-    fixed_shares: dict[Cell, float]
+    # The shared layer keeps only keys. Both later checks also need values
+    # and intervals, including shares outside the current selection.
+    shares: list[dict]
 
 
 def read_prior(path: Path | None) -> list[PriorPublic]:
@@ -88,7 +95,7 @@ def read_prior(path: Path | None) -> list[PriorPublic]:
     return [
         _PriorTable(
             **PriorPublic.from_frame(path.name, rows, noise=noise == "True").model_dump(),
-            fixed_shares=_fixed_shares(rows),
+            shares=rows.loc[rows.outcome.isin(SHARE_OUTCOMES)].to_dict("records"),
         )
         for noise, rows in shown.groupby("noise")
     ]
@@ -168,17 +175,16 @@ def _selection(frame):
 
 
 def _secondary_candidates(target, witness):
-    # Prefer a component at this location over an area total. Rank the
-    # remaining choices by contribution to this reconstruction, then key.
+    # Prefer a component here. Across areas, try the same reform first.
+    # Hiding another seat's tax parts can leave both its package average
+    # and the regional average available for the same subtraction.
     if not witness:
         raise DisclosureError("No public selector can be removed to protect a determined cell")
 
     def priority(cell):
         return (
-            # The household reconciliation constrains the residual. Prefer
-            # another part or a total over hiding a near-zero residual.
-            cell.reform.endswith(".other"),
             cell.location != target.location,
+            cell.location != target.location and cell.reform != target.reform,
             "." not in cell.reform,
             -abs(witness[cell]),
             cell,
@@ -187,38 +193,108 @@ def _secondary_candidates(target, witness):
     return sorted(witness, key=priority)
 
 
+def _share_inputs(release, areas, shares):
+    """Use the same source grouping, signs and rounding units as the layer."""
+    # The public projection drops the rounding base. Read it privately,
+    # along with the layer's source index and thresholded household changes.
+    runs = set(zip(shares.reform, shares.year))
+    outcomes = {}
+    bases = []
+    sources = None
+    for (_, reform, year), estimate in release._estimates.items():
+        key = reform, year
+        if key not in runs:
+            continue
+        if sources is None:
+            sources = estimate._source_index
+        elif not np.array_equal(sources, estimate._source_index):
+            raise DisclosureError("Count ranges require aligned survey households")
+        signs = np.sign(estimate._contributions[FAMILY_CHANGE]).astype(np.int8)
+        if key in outcomes and not np.array_equal(signs, outcomes[key]):
+            raise DisclosureError("Count ranges require aligned household outcomes")
+        outcomes[key] = signs
+        table = estimate._table
+        columns = [*_SHARE_ESTIMATE, "rounding_base"]
+        bases.append(table.loc[table.outcome.isin(SHARE_OUTCOMES), columns])
+    geography = next(iter(areas.values()))
+    weights = geography.record_weights(geography.area_codes)
+    memberships = {level: area.labels for level, area in areas.items()}
+    return weights, memberships, sources, outcomes, pd.concat(bases, ignore_index=True)
+
+
+def _with_rounding(shares, bases):
+    # Earlier CSVs have no rounding column. Recover the layer's unit for
+    # identical estimates only. Otherwise use the earlier table's precision.
+    if "rounding_base" in shares:
+        return shares
+    numeric = shares.astype({"year": int, "value": float, "lo": float, "hi": float})
+    return numeric.merge(bases, on=_SHARE_ESTIMATE, how="left", validate="one_to_one")
+
+
+def _ranked_rows(findings, areas, sources):
+    """Prefer smaller groups, then rows that address more findings."""
+
+    @cache
+    def households(location):
+        level, area = location
+        records, _ = areas[level].area_records(area)
+        return len(np.unique(sources[records]))
+
+    frequency = Counter(row for f in findings for row in f.rows)
+
+    def priority(row):
+        return households(row.location), -frequency[row], row
+
+    for finding in findings:
+        yield finding, sorted(finding.rows, key=priority)
+
+
 def resolve(
-    release: Release, areas, packages, prior, *, rates=None, select=None, max_rounds=MAX_ROUNDS
+    release: Release,
+    areas,
+    packages,
+    prior,
+    *,
+    rates=None,
+    select=None,
+    max_rounds=MAX_ROUNDS,
+    protection_households=DEFAULT_PROTECTION_HOUSEHOLDS,
+    time_budget_s=DEFAULT_TIME_BUDGET_S,
+    solver_budget_s=DEFAULT_SOLVER_BUDGET_S,
+    protection_counts=None,
 ):
     """Close primary suppressions and recheck each batch until the public rows are safe."""
     tiers = _initial_tiers(release)
     aliases = _aliases({c.reform for c in tiers}, rates)
     identities = _revenue_identities(areas, tiers)
-    # Nationally, the tax parts sum to zero, so the package and its other
-    # part determine each other. Withholding any tax part cannot change that.
-    national_pairs = {}
-    for row, terms in identities.items():
-        whole = replace(row, family=FAMILY_CHANGE)
-        other = replace(whole, reform=f"{whole.reform}.other")
-        if any(
-            name == whole.reform and set(parts) == {*terms, other.reform}
-            for name, parts in packages
-        ):
-            national_pairs[whole] = other
-            national_pairs[other] = whole
+    national = known_packages(identities, packages)
     withheld = {c for c, tier in tiers.items() if tier == WITHHELD}
     runs = {(c.level, c.reform, c.year) for c in tiers}
     level_reforms = {(level, reform) for level, reform, _ in runs}
     known = set()
     prior_fixed = {}
+    earlier = []
     for publication in prior:
-        if isinstance(publication, _PriorTable):
-            prior_fixed.update(publication.fixed_shares)
+        if isinstance(publication, _PriorTable) and publication.shares:
+            shares = pd.DataFrame(publication.shares)
+            earlier.append(shares)
+            prior_fixed.update(_fixed_shares(shares))
         for level, area, reform, year, outcome in publication.cells:
             if (level, reform) not in level_reforms:
                 raise DisclosureError("Prior publication has an unmatched level or reform")
             if (level, reform, year) in runs:
+                if outcome in SHARE_OUTCOMES and not isinstance(publication, _PriorTable):
+                    raise DisclosureError(
+                        f"Prior share requires a value and interval: {level} {area} {reform} {year} {outcome}"
+                    )
                 known.add(Cell(level, area, reform, year, OUTCOME_FAMILY.get(outcome, outcome)))
+    # Either manual share withholding also removes the derived remainder.
+    locked = known | {
+        replace(c, family=family)
+        for c in known
+        if c.family == SHARE_NO_CHANGE
+        for family in (SHARE_GAINING, SHARE_LOSING)
+    }
 
     @cache
     def breakdowns(level):
@@ -240,8 +316,6 @@ def resolve(
             cell = stack.pop()
             if cell.family != FAMILY_CHANGE:
                 continue
-            if cell in national_pairs:
-                result.add(national_pairs[cell])
             for group in aliases:
                 if cell.reform in group:
                     for name in group:
@@ -253,7 +327,7 @@ def resolve(
 
     def apply(batch):
         additions = closure(batch) - withheld
-        if additions & known:
+        if additions & locked:
             raise DisclosureError("Cannot withhold a cell in a prior publication")
         for cell in sorted(additions):
             release.withhold(
@@ -265,9 +339,13 @@ def resolve(
             )
         withheld.update(additions)
 
-    def choose(candidates):
+    def choose(candidates, finding=None):
         for cell in candidates:
-            if cell in identities:
+            if (
+                cell in identities
+                or cell in national
+                or (cell.family == FAMILY_CHANGE and is_known_other(cell.reform))
+            ):
                 continue
             # The layer derives no change from the other two shares.
             options = (
@@ -278,8 +356,17 @@ def resolve(
                 if candidate in withheld:
                     continue
                 targets = closure(breakdown(candidate))
-                if not targets & known:
+                if not targets & locked:
                     return targets
+        if finding is not None:
+            if not finding.rows:
+                raise DisclosureError(
+                    f"No published row can be withheld for {finding.cell} ({finding.step})"
+                )
+            raise DisclosureError(
+                f"Cannot protect {finding.cell} ({finding.side}, {finding.step}) "
+                f"without withholding a prior row: {finding.rows}"
+            )
         raise DisclosureError("Cannot withhold a prior cell or a known identity")
 
     @cache
@@ -319,6 +406,7 @@ def resolve(
         if cell.level.startswith("constituency_by_"):
             initial.update(breakdown(cell))
     apply(initial)
+    inputs = None
     for round_number in range(max_rounds + 1):
         pending = set()
         for finding in release.check():
@@ -346,6 +434,34 @@ def resolve(
                 areas, cells, hidden, packages, aliases, identities, fixed
             ):
                 pending.update(choose(_secondary_candidates(target, witness)))
+            shares = frame.loc[frame.outcome.isin(SHARE_OUTCOMES)]
+            # Both checks use this projection. Apply their choices together
+            # before asking the shared layer to check the next selection.
+            if not shares.empty:
+                if inputs is None:
+                    inputs = _share_inputs(release, areas, shares)
+                weights, memberships, sources, outcomes, bases = inputs
+                stats = {}
+                findings = check_protection(
+                    weights,
+                    memberships,
+                    sources,
+                    _with_rounding(shares, bases),
+                    outcomes,
+                    prior=[_with_rounding(table, bases) for table in earlier],
+                    settings=release.settings,
+                    protection_households=protection_households,
+                    time_budget_s=time_budget_s,
+                    solver_budget_s=solver_budget_s,
+                    stats=stats,
+                )
+                if protection_counts is not None:
+                    protection_counts.append(
+                        {k: v for k, v in stats.items() if not k.endswith("_s")}
+                    )
+
+                for finding, rows in _ranked_rows(findings, areas, sources):
+                    pending.update(choose(rows, finding))
             if not pending:
                 return frame
         if round_number == max_rounds:

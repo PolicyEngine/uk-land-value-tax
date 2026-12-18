@@ -1,7 +1,7 @@
 """Test whether exact public sums determine any withheld sum."""
 
 from collections import Counter, defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 import pandas as pd
@@ -12,6 +12,10 @@ from policyengine.disclosure.schema import (
     SHARE_LOSING,
     SHARE_NO_CHANGE,
 )
+
+from .swap import SCENARIOS
+
+_ZERO_PARTS = {f"{swap.id}.other" for swap in SCENARIOS.values()} | {"difference.other"}
 
 
 @dataclass(frozen=True, order=True)
@@ -27,12 +31,31 @@ class Cell:
         return self.level, self.area
 
 
+def is_known_other(reform):
+    return reform in _ZERO_PARTS
+
+
+def known_packages(identities, packages):
+    """A national package is fixed if its parts sum to a known total plus zero."""
+    return {
+        replace(row, family=FAMILY_CHANGE)
+        for row, terms in identities.items()
+        for whole, parts in packages
+        if whole == row.reform
+        and is_known_other(f"{whole}.other")
+        and set(parts) == {*terms, f"{whole}.other"}
+    }
+
+
 def change_vectors(reforms, packages, aliases):
     """One vector per reform in the space allowed by all the public equations."""
     # The difference package also uses check-only rows outside the CSV.
     names = sorted(set(reforms).union(*(set(parts) | {whole} for whole, parts in packages)))
     unit = dict(zip(names, np.eye(len(names))))
-    constraints = []
+    # The household check and the layer's change threshold fix each swap's
+    # other part at zero. Put its known row in the common equations once,
+    # so it applies to every selector, including groups with no part rows.
+    constraints = [unit[name] for name in names if is_known_other(name)]
     for whole, parts in packages:
         if parts:
             constraints.append(unit[whole] - sum(unit[p] for p in parts))
@@ -214,6 +237,7 @@ def exposures(areas, cells, withheld, packages, aliases, identities=None, fixed=
     for parts in identities.values():
         reforms.update(parts)
     changes = change_vectors(reforms, packages, aliases)
+    national = known_packages(identities, packages)
     systems = defaultdict(dict)
     # A known zero sum adds a row to the span even when none of its parts
     # is published. Use the same weighted selector as other rows at its
@@ -222,6 +246,10 @@ def exposures(areas, cells, withheld, packages, aliases, identities=None, fixed=
         systems[row.year, None][row] = sum(changes[part] for part in parts)
     for cell in sorted(cells):
         if cell.family == FAMILY_CHANGE:
+            # These averages are known even when withheld. The equations
+            # above already include them, so neither is a target or a choice.
+            if is_known_other(cell.reform) or cell in national:
+                continue
             systems[cell.year, None][cell] = changes[cell.reform]
         else:
             systems[cell.year, cell.reform][cell] = SHARES[cell.family]

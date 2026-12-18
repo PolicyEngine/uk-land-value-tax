@@ -18,9 +18,14 @@ from policyengine.disclosure import (
 )
 
 from .constituency import GB_CODE, GB_NAME, REGION_NAMES, validate_table_arrays
+from .protection import (
+    DEFAULT_PROTECTION_HOUSEHOLDS,
+    DEFAULT_SOLVER_BUDGET_S,
+    DEFAULT_TIME_BUDGET_S,
+)
 from .release import ReleaseManifest, sha256_of
 from .release_checks import read_prior, resolve
-from .simulate import SimulationResult, check_swap_change
+from .simulate import CLOSED_FORM_TOLERANCE_GBP, SimulationResult, check_swap_change
 from .swap import SCENARIOS, STAMP_DUTY_LAND_TAX
 
 GEOGRAPHIES = ("constituency", "region", "national")
@@ -75,6 +80,23 @@ def _components(result: SimulationResult) -> dict[str, np.ndarray]:
     return {f"{result.swap.scenario.id}.{key}": value for key, value in parts.items()}
 
 
+def _check_other(swap: str, parts: dict[str, np.ndarray]) -> float:
+    # The closed form uses rate times land. The engine's own household
+    # liabilities can differ even when the weighted totals match.
+    other = np.abs(parts[f"{swap}.other"])
+    if not np.isfinite(other).all():
+        raise ValueError(f"{swap}.other must be finite for every household")
+    maximum = float(other.max(initial=0.0))
+    if maximum > CLOSED_FORM_TOLERANCE_GBP:
+        count = np.count_nonzero(other > CLOSED_FORM_TOLERANCE_GBP)
+        raise ValueError(
+            f"{swap}.other has maximum absolute value {maximum} GBP, "
+            f"with {count} household{'s' if count != 1 else ''} over the "
+            f"closed-form tolerance of {CLOSED_FORM_TOLERANCE_GBP} GBP"
+        )
+    return maximum
+
+
 def _estimates(results, year, release):
     a, b = results
     if any(r.northern_ireland != "exclude" for r in results):
@@ -102,6 +124,10 @@ def _estimates(results, year, release):
 
     baseline = common["baseline_net_income"]
     components = {r.swap.scenario.id: _components(r) for r in results}
+    # Both checked residuals count as zero. Apply that rule before
+    # subtraction, as their raw difference could exceed the tolerance.
+    for swap, parts in components.items():
+        parts[f"{swap}.other"] = np.zeros_like(baseline)
     reforms = {r.swap.scenario.id: r.arrays["reform_net_income"] for r in results}
     packages = [(key, list(parts)) for key, parts in components.items()]
     for parts in components.values():
@@ -193,11 +219,14 @@ def _public_rows(release, names):
 
 
 def _metadata(results, manifest, year, settings, built_at):
+    if settings.change_tolerance < CLOSED_FORM_TOLERANCE_GBP:
+        raise ValueError(f"change_tolerance must be at least {CLOSED_FORM_TOLERANCE_GBP} GBP")
     scenarios = []
     for result in results:
         info = result.swap.scenario_block(year)
         if info.get("revenue_neutral") is not True:
             raise ValueError("Publication requires a revenue-neutral swap for each scenario")
+        parts = _components(result)
         scenarios.append(
             {
                 "reform": info["id"],
@@ -208,7 +237,8 @@ def _metadata(results, manifest, year, settings, built_at):
                 "revenue_relative_tolerance": info["revenue_relative_tolerance"],
                 "replaces": info["replaces"],
                 "year": year,
-                "components": list(_components(result)),
+                "components": list(parts),
+                "max_abs_other_gbp": _check_other(info["id"], parts),
             }
         )
     return {
@@ -300,6 +330,9 @@ def publish(
     prior_public: Path | None = None,
     audit_dir: Path | None = None,
     confirm_public: bool = False,
+    protection_households: int = DEFAULT_PROTECTION_HOUSEHOLDS,
+    time_budget_s: float = DEFAULT_TIME_BUDGET_S,
+    solver_budget_s: float = DEFAULT_SOLVER_BUDGET_S,
 ) -> dict[str, Path]:
     """Check one joint release and validate the staged CSV before replacing any files."""
     if not manifest.illustrative and not confirm_public:
@@ -315,6 +348,7 @@ def publish(
         raise ValueError("publish requires scenarios A and B in order")
     metadata = _metadata(results, manifest, year, release.settings, built_at)
     areas, packages = _estimates(results, year, release)
+    counts = []
     frame = resolve(
         release,
         areas,
@@ -322,6 +356,16 @@ def publish(
         prior,
         rates={r.swap.scenario.id: r.swap.rate for r in results},
         select=lambda: _public_rows(release, constituency_names),
+        protection_households=protection_households,
+        time_budget_s=time_budget_s,
+        solver_budget_s=solver_budget_s,
+        protection_counts=counts,
+    )
+    metadata["disclosure"].update(
+        protection_households=protection_households,
+        time_budget_s=time_budget_s,
+        solver_budget_s=solver_budget_s,
+        protection_counts=counts,
     )
     if audit_dir is not None:
         _write_audit(release, frame, audit_dir)

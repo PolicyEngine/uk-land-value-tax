@@ -54,10 +54,15 @@ def synthetic_results():
     results = []
     for scenario in SCENARIOS.values():
         swap = revenue_neutral_swap(common, scenario)
-        swap = swap.with_modelled_revenue(weight, swap.land_value_tax)
+        # Equal weights keep the total unchanged. The two errors count
+        # as zero individually, even where their difference exceeds one.
+        modelled_lvt = swap.land_value_tax.copy()
+        offset = 1.0 if scenario.key == "A" else -0.5
+        modelled_lvt[:2] += (offset, -offset)
+        swap = swap.with_modelled_revenue(weight, modelled_lvt)
         arrays = dict(
             common,
-            land_value_tax=swap.land_value_tax,
+            land_value_tax=modelled_lvt,
             reform_net_income=common["baseline_net_income"] + swap.net_change,
         )
         results.append(SimulationResult(arrays, swap, {}, "land_value", "exclude"))
@@ -92,6 +97,11 @@ def test_valid_public_files(published):
     assert meta["results_sha256"] == sha256_of(paths["results"])
     assert meta["company_land_share"] == 0.25
     assert meta["northern_ireland"] == "exclude"
+    counts = meta["disclosure"].pop("protection_counts")
+    assert counts and counts[-1]["primary"] > 0
+    for step in counts:
+        assert step["primary"] == sum(v for k, v in step.items() if k != "primary")
+    assert counts[-1]["primary"] == counts[-1]["allocations_passed"] + counts[-1]["solver_passed"]
     assert meta["disclosure"] == {
         "min_sources": 10,
         "min_n_eff": 10.0,
@@ -99,8 +109,14 @@ def test_valid_public_files(published):
         "min_rest_share": 0.1,
         "interval": 0.9,
         "noise": False,
+        "protection_households": 10,
+        "time_budget_s": 1200,
+        "solver_budget_s": 120,
     }
     assert not frame.area_code.str.startswith("N").any()
+    other = frame.loc[frame.reform.str.endswith(".other") & (frame.tier != "withheld")]
+    assert not other.empty
+    assert (other[["value", "lo", "hi"]] == 0).all().all()
     national = frame[frame.level.str.startswith("national")]
     assert set(national.area_name) == {"Great Britain"}
     assert set(national[national.level == "national"].area_code) == {"K03000001"}
@@ -141,6 +157,7 @@ def test_valid_public_files(published):
         assert info["revenue_neutral"] is True
         assert info["revenue_relative_gap"] == result.swap.revenue_relative_gap
         assert info["revenue_relative_gap"] <= info["revenue_relative_tolerance"] == 1e-6
+        assert info["max_abs_other_gbp"] == {A: 1.0, B: 0.5}[info["reform"]]
         components = _components(result)
         assert info["components"] == list(components)
         np.testing.assert_allclose(
@@ -161,9 +178,37 @@ def test_publish_requires_revenue_neutral_swaps(tmp_path, index):
 
 def test_publish_rechecks_household_changes_even_if_the_run_was_checked(tmp_path):
     results = synthetic_results()
-    results[1].arrays["reform_net_income"][0] += 25
+    # Keep the engine's total and .other unchanged so only the closed form fails.
+    results[1].arrays["reform_net_income"][2:4] += (25, -25)
+    results[1].arrays["land_value_tax"][2:4] += (-25, 25)
     with pytest.raises(ValueError, match="closed-form tolerance"):
         write_synthetic(tmp_path, results)
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("index", [0, 1])
+def test_publish_checks_other_even_when_engine_revenue_matches(tmp_path, index):
+    results = synthetic_results()
+    result = results[index]
+    # Keep the closed-form income changes and move tax between households.
+    result.arrays["land_value_tax"][2:5] += (-8, 5, 3)
+    swap = result.swap.with_modelled_revenue(
+        result.arrays["weight"], result.arrays["land_value_tax"]
+    )
+    assert swap.revenue_relative_gap == 0
+    results[index] = replace(result, swap=swap)
+    with pytest.raises(ValueError, match=rf"{swap.scenario.id}\.other.*8\.0 GBP.*3 households"):
+        write_synthetic(tmp_path, results)
+    assert not list(tmp_path.iterdir())
+
+
+def test_publish_requires_change_tolerance_to_cover_other(tmp_path, monkeypatch):
+    # Simulate a release with a lower floor than the current layer allows.
+    release = disclosure.Release()
+    release.settings = release.settings.model_copy(update={"change_tolerance": 0.5})
+    monkeypatch.setattr("uk_land_value_tax.publish.Release", lambda **kwargs: release)
+    with pytest.raises(ValueError, match="change_tolerance must be at least"):
+        write_synthetic(tmp_path, synthetic_results())
     assert not list(tmp_path.iterdir())
 
 

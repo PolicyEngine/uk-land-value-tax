@@ -5,8 +5,10 @@ import pytest
 
 d = pytest.importorskip("policyengine.disclosure")
 
+from test_public_inference import synthetic_world
+
 from uk_land_value_tax.linear_audit import Cell, exposures
-from uk_land_value_tax.publish import A, B, _levels
+from uk_land_value_tax.publish import A, B, _components, _levels
 from uk_land_value_tax.release_checks import (
     _aliases,
     _revenue_identities,
@@ -29,17 +31,17 @@ def test_atom_projection_agrees_with_dense_household_span(seed):
     }
     labels, _ = _levels(data)
     areas = {l: d.AreaWeights.from_labels(v, data["weight"]) for l, v in labels.items()}
-    council, land, stamp, other_a, other_b = np.eye(5)
+    council, land, stamp = np.eye(3)
     changes = {
-        A: council + land + other_a,
-        B: council + 1.5 * land + stamp + other_b,
+        A: council + land,
+        B: council + 1.5 * land + stamp,
         A + ".council_tax": council,
         B + ".council_tax": council,
         A + ".land_value_tax": land,
         B + ".land_value_tax": 1.5 * land,
         B + ".stamp_duty": stamp,
-        A + ".other": other_a,
-        B + ".other": other_b,
+        A + ".other": np.zeros(3),
+        B + ".other": np.zeros(3),
     }
     packages = [(s, [p for p in changes if p.startswith(s + ".")]) for s in (A, B)]
     packages.append((B, [A, B + ".stamp_duty", "difference.other", "difference.land_value_tax"]))
@@ -70,7 +72,11 @@ def test_atom_projection_agrees_with_dense_household_span(seed):
         coef = cross @ np.linalg.pinv(gram[~mask][:, ~mask], hermitian=True, rcond=1e-10)
         residual = gram.diagonal()[mask] - (coef * cross).sum(axis=1)
         targets = [c for c in system if c in hidden]
-        expected.update(c for c, err in zip(targets, residual) if abs(err) < 1e-6)
+        expected.update(
+            c
+            for c, err in zip(targets, residual)
+            if abs(err) < 1e-6 and not c.reform.endswith(".other")
+        )
 
     for cell, witness in exposures(areas, selectors, hidden, packages, aliases):
         actual.add(cell)
@@ -168,10 +174,10 @@ def test_revenue_identity_requires_another_withheld_part_or_stops(locked):
 
 
 @pytest.mark.parametrize("withheld", [A, f"{A}.other"])
-def test_national_package_and_nonzero_other_are_withheld_together(withheld):
+def test_national_package_and_zero_other_are_independently_known(withheld):
     council, land, other = f"{A}.council_tax", f"{A}.land_value_tax", f"{A}.other"
     release, areas = synthetic_release(
-        {"national": ["gb"] * 30}, {A: 5, council: 75, land: -75, other: 5}
+        {"national": ["gb"] * 30}, {A: 0, council: 75, land: -75, other: 0}
     )
     packages = [(A, [council, land, other])]
     release.add_package(*packages[0])
@@ -180,7 +186,109 @@ def test_national_package_and_nonzero_other_are_withheld_together(withheld):
     )
     frame = resolve(release, areas, packages, [], rates={A: 0.01, B: 0.015})
     means = frame[frame.outcome == "average_change"]
-    assert set(means.loc[means.tier == "withheld", "reform"]) == {A, other}
+    # If the package is withheld, the layer requires a withheld part.
+    # Either tax part determines the other through the revenue identity.
+    expected = {A, council, land} if withheld == A else {other}
+    assert set(means.loc[means.tier == "withheld", "reform"]) == expected
+
+
+@pytest.mark.parametrize(
+    "seed, size, targets",
+    [
+        (
+            42,
+            10,
+            {
+                "national_by_income_group": "K03000001|upper",
+                "national_by_wealth_group": "K03000001|middle",
+            },
+        ),
+        (67, 12, {"region": "E12000002"}),
+        (
+            101,
+            11,
+            {
+                "national_by_income_group": "K03000001|upper",
+                "national_by_wealth_group": "K03000001|lower",
+                "region": "E12000003",
+                "region_by_income": "E12000003|upper",
+            },
+        ),
+    ],
+)
+def test_revenue_and_zero_other_protect_each_withheld_margin(seed, size, targets):
+    # Replay the affected margins of the three synthetic revenue examples.
+    # The selection omits all parts and both national package averages.
+    results = synthetic_world(seed, size)
+    data = results[0].arrays
+    labels, nestings = _levels(data)
+    weights = data["weight"]
+    areas = {
+        level: d.AreaWeights.from_labels(labels[level], weights) for level in ("national", *targets)
+    }
+    release = d.Release(d.DisclosureSettings(n_replicates=200), acknowledge=["unchecked_overlap"])
+    packages = []
+    rates = {}
+    for result in results:
+        name = result.swap.scenario.id
+        rates[name] = result.swap.rate
+        parts = _components(result)
+        packages.append((name, list(parts)))
+        for level, geography in areas.items():
+            changes = {name: result.swap.net_change}
+            if level == "national":
+                changes.update(parts)
+            for reform, delta in changes.items():
+                release.add(
+                    d.estimate_change(
+                        level=level,
+                        reform=reform,
+                        year=2026,
+                        areas=geography,
+                        source_ids=data["source_household_id"],
+                        baseline=data["baseline_net_income"],
+                        reformed=data["baseline_net_income"] + delta,
+                        settings=release.settings,
+                    )
+                )
+            if level in targets:
+                release.withhold(
+                    level=level,
+                    area_code=targets[level],
+                    reform=name,
+                    year=2026,
+                    outcome="average_change",
+                )
+    for child, parent in nestings:
+        if child in areas and parent in areas:
+            release.add_nesting(child, parent)
+
+    def averages():
+        rows = release.to_public().to_frame()
+        return rows[(rows.outcome == "average_change") & (rows.level != "national")]
+
+    def determined(selectors, mask):
+        # With no parts in the selection, the two swaps have independent
+        # margins. Each has a known national total even without a CSV row.
+        shown = np.vstack([weights, selectors[~mask]])
+        hidden = selectors[mask]
+        # Several sets of margins add to the same total.
+        residual = hidden - hidden @ np.linalg.pinv(shown, rcond=1e-10) @ shown
+        return np.linalg.norm(residual, axis=1) < 1e-7
+
+    frame = resolve(release, areas, packages, [], rates=rates, select=averages)
+    for name in (A, B):
+        rows = frame[frame.reform == name]
+        selectors = np.array(
+            [weights * (labels[r.level] == r.area_code) for r in rows.itertuples()]
+        )
+
+        before = (rows.area_code == rows.level.map(targets)).to_numpy()
+        assert before.sum() == len(targets)
+        assert determined(selectors, before).all()
+        after = (rows.tier == "withheld").to_numpy()
+        assert after[before].all()
+        assert not determined(selectors, after).any()
 
 
 def test_primary_and_manual_aliases_close_before_first_check(monkeypatch):
@@ -234,6 +342,32 @@ def test_joint_secondary_withholds_the_identical_part_too():
     frame = resolve(release, areas, packages, [])
     hidden = frame[(frame.outcome == "average_change") & (frame.tier == "withheld")]
     assert set(hidden.reform) == {"loss", first, second}
+
+
+def test_withhold_the_package_total_before_unrelated_seat_parts():
+    # The region's package minus y's determines x's. Hiding a tax part of
+    # y instead leaves both package averages published and the sum intact.
+    council, land, other = (f"{A}.{part}" for part in ("council_tax", "land_value_tax", "other"))
+    release, areas = synthetic_release(
+        {"constituency": np.repeat(["x", "y"], 30), "region": ["r"] * 60},
+        {A: 30, council: 80, land: -50, other: 0},
+    )
+    packages = [(A, [council, land, other])]
+    release.add_nesting("constituency", "region")
+    release.add_package(*packages[0])
+    for level, area, names in [
+        ("constituency", "x", [A, council, land]),
+        ("region", "r", [council, land]),
+    ]:
+        for name in names:
+            release.withhold(
+                level=level, area_code=area, reform=name, year=2026, outcome="average_change"
+            )
+    assert not release.check()
+    frame = resolve(release, areas, packages, [], rates={A: 0.01, B: 0.015}, max_rounds=1)
+    means = frame[frame.outcome == "average_change"]
+    assert means.loc[(means.area_code == "r") & (means.reform == A), "tier"].item() == "withheld"
+    assert (means.loc[means.area_code == "y", "tier"] != "withheld").all()
 
 
 def test_prior_proportional_part_blocks_primary_protection():
