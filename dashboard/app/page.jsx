@@ -96,10 +96,9 @@ function Dashboard() {
           </p>
           <p className="text-sm leading-relaxed text-slate-500">
             <strong>As of 1 May 2026.</strong>{" "}
-            These results come from PolicyEngine UK and the 2023-24 enhanced
-            Family Resources Survey.
-            The model version wasn&apos;t recorded, and later changes to the
-            model aren&apos;t included.
+            These results come from PolicyEngine UK (policyengine-uk, model
+            version not recorded) and the 2023-24 enhanced Family Resources
+            Survey. Later changes to the model aren&apos;t included.
           </p>
         </div>
 
