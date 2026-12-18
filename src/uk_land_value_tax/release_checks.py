@@ -98,6 +98,32 @@ def _aliases(reforms, rates):
     ]
 
 
+def _revenue_identities(areas, cells):
+    """National sums known to be zero, separately for each swap and year."""
+    if "national" not in areas:
+        return {}
+    codes = areas["national"].area_codes
+    if len(codes) != 1:
+        raise DisclosureError("Revenue neutrality requires one national area")
+    a, b = (SCENARIOS[key].id for key in ("A", "B"))
+    # The land tax part already carries a minus sign. Other changes are
+    # outside the revenue target. Subtraction gives the difference identity.
+    parts = {
+        a: (f"{a}.council_tax", f"{a}.land_value_tax"),
+        b: (f"{b}.council_tax", f"{b}.stamp_duty", f"{b}.land_value_tax"),
+    }
+    reforms = defaultdict(set)
+    for cell in cells:
+        if cell.family == FAMILY_CHANGE:
+            reforms[cell.year].add(cell.reform)
+    return {
+        Cell("national", codes[0], swap, year, "revenue_neutral"): terms
+        for year, names in reforms.items()
+        for swap, terms in parts.items()
+        if names.issuperset(terms)
+    }
+
+
 def _initial_tiers(release):
     # Release has no public accessor for effective tiers before check().
     # Read these in one place, including manual exclusions and primaries.
@@ -183,6 +209,19 @@ def resolve(
     """Close primary suppressions and recheck each batch until the public rows are safe."""
     tiers = _initial_tiers(release)
     aliases = _aliases({c.reform for c in tiers}, rates)
+    identities = _revenue_identities(areas, tiers)
+    # Nationally, the tax parts sum to zero, so the package and its other
+    # part determine each other. Withholding any tax part cannot change that.
+    national_pairs = {}
+    for row, terms in identities.items():
+        whole = replace(row, family=FAMILY_CHANGE)
+        other = replace(whole, reform=f"{whole.reform}.other")
+        if any(
+            name == whole.reform and set(parts) == {*terms, other.reform}
+            for name, parts in packages
+        ):
+            national_pairs[whole] = other
+            national_pairs[other] = whole
     withheld = {c for c, tier in tiers.items() if tier == WITHHELD}
     runs = {(c.level, c.reform, c.year) for c in tiers}
     level_reforms = {(level, reform) for level, reform, _ in runs}
@@ -214,6 +253,8 @@ def resolve(
             cell = stack.pop()
             if cell.family != FAMILY_CHANGE:
                 continue
+            if cell in national_pairs:
+                result.add(national_pairs[cell])
             for group in aliases:
                 if cell.reform in group:
                     for name in group:
@@ -239,6 +280,8 @@ def resolve(
 
     def choose(candidates):
         for cell in candidates:
+            if cell in identities:
+                continue
             # The layer derives no change from the other two shares.
             options = (
                 (SHARE_GAINING, SHARE_LOSING) if cell.family == SHARE_NO_CHANGE else (cell.family,)
@@ -250,7 +293,7 @@ def resolve(
                 targets = closure(breakdown(candidate))
                 if not targets & known:
                     return targets
-        raise DisclosureError("Cannot resolve finding without withholding a prior cell")
+        raise DisclosureError("Cannot withhold a prior cell or a known identity")
 
     @cache
     def children(inner, outer):
@@ -313,7 +356,7 @@ def resolve(
                 pending.update(choose([parent]))
             # Earlier files can contain rows outside this release's projection.
             cells = selection.keys() | known
-            for target, witness in exposures(areas, cells, hidden, packages, aliases):
+            for target, witness in exposures(areas, cells, hidden, packages, aliases, identities):
                 pending.update(choose(_secondary_candidates(target, witness)))
             if not pending:
                 return frame

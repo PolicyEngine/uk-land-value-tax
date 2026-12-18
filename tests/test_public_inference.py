@@ -132,6 +132,13 @@ def synthetic_release(request, tmp_path_factory):
     return results, paths, size
 
 
+def synthetic_changes(results):
+    truth = {r.swap.scenario.id: r.swap.net_change for r in results}
+    for result in results:
+        truth.update(_components(result))
+    return truth
+
+
 def test_public_files_do_not_reveal_withheld_cells(synthetic_release, tmp_path):
     results, paths, size = synthetic_release
     guesses = infer_public_cells(paths["results"], paths["meta"])
@@ -139,9 +146,7 @@ def test_public_files_do_not_reveal_withheld_cells(synthetic_release, tmp_path):
     # Only the scorer has access to the underlying illustrative households.
     data = results[0].arrays
     labels, _ = _levels(data)
-    truth = {r.swap.scenario.id: r.swap.net_change for r in results}
-    for result in results:
-        truth.update(_components(result))
+    truth = synthetic_changes(results)
     inferred = {}
     for (level, area, reform, outcome), guess in guesses.items():
         mask = labels[level] == area
@@ -197,6 +202,18 @@ def test_public_files_do_not_reveal_withheld_cells(synthetic_release, tmp_path):
     )
 
 
+def dense_projection(weighted, directions, withheld):
+    # Each selector is the outer product of household weights and the
+    # component coefficients. Its dot products factor the same way.
+    gram = (weighted @ weighted.T) * (directions @ directions.T)
+    shown = gram[~withheld][:, ~withheld]
+    cross = gram[withheld][:, ~withheld]
+    coefficients = cross @ np.linalg.pinv(shown, hermitian=True, rcond=1e-10)
+    residual = np.diag(gram)[withheld] - (coefficients * cross).sum(axis=1)
+    assert np.all(residual >= -1e-6)
+    return abs(residual) < 1e-6, coefficients
+
+
 def test_no_withheld_selector_in_dense_public_span(synthetic_release):
     """Also grant exact weights and memberships across every published breakdown."""
     results, paths, _ = synthetic_release
@@ -217,29 +234,61 @@ def test_no_withheld_selector_in_dense_public_span(synthetic_release):
         f"{A}.other": other_a,
         f"{B}.other": other_b,
     }
+    weights = data["weight"]
+    truth = synthetic_changes(results)
+
+    def check_averages(cells):
+        selectors = np.array([labels[r.level] == r.area_code for r in cells.itertuples()])
+        weighted = selectors * weights
+        directions = np.array([changes[name] for name in cells.reform])
+        withheld = (cells.tier == "withheld").to_numpy()
+        assert withheld.any() and (~withheld).any()
+        # Add two known GB totals of zero. Neither includes the other part,
+        # so the national package averages remain ordinary table rows.
+        in_span, coefficients = dense_projection(
+            np.vstack([weighted, weights, weights]),
+            np.vstack([directions, council + land, council + land_b + duty]),
+            np.r_[withheld, False, False],
+        )
+
+        # Apply each determining combination to the rounded published figures.
+        denominators = weighted.sum(axis=1)
+        totals = (cells.value.to_numpy() * denominators)[~withheld]
+        estimates = coefficients @ np.r_[totals, 0.0, 0.0] / denominators[withheld]
+        determined, close = set(), set()
+        for cell, estimate in zip(cells[withheld][in_span].itertuples(), estimates[in_span]):
+            key = (cell.level, cell.area_code, cell.reform)
+            determined.add(key)
+            mask = labels[cell.level] == cell.area_code
+            delta = truth[cell.reform][mask]
+            actual = np.average(np.where(abs(delta) > 1, delta, 0), weights=weights[mask])
+            if np.isclose(estimate, actual, rtol=0.1, atol=1e-9):
+                close.add(key)
+        return determined, close
+
+    # A relative change and its mean give the same numerator.
+    means = rows[rows.outcome == "average_change"]
+    determined, close = check_averages(means)
+    assert not close
+    assert not determined
+
+    # Positive control. A's national land charge alone determines both
+    # council tax parts, B's land charge and stamp duty, but neither package.
+    national = means[means.level == "national"].copy()
+    published = national.reform == f"{A}.land_value_tax"
+    national["tier"] = np.where(published, "reported", "withheld")
+    national["value"] = np.where(published, -1000.0, np.nan)
+    determined, close = check_averages(national)
+    expected = (f"{A}.council_tax", f"{B}.council_tax", f"{B}.land_value_tax", f"{B}.stamp_duty")
+    assert determined == close == {("national", "K03000001", name) for name in expected}
+
     # The constant in 1 - gaining - losing drops out of the span test.
     shares = {"share_gaining": [1, 0], "share_losing": [0, 1], "share_no_change": [-1, -1]}
-    in_span = []
-    for reform in (None, A, B):
-        if reform is None:
-            # A relative change and its mean give the same numerator.
-            cells = rows[rows.outcome == "average_change"]
-            directions = np.array([changes[name] for name in cells.reform])
-        else:
-            cells = rows[(rows.reform == reform) & rows.outcome.isin(shares)]
-            directions = np.array([shares[name] for name in cells.outcome])
+    for reform in (A, B):
+        cells = rows[(rows.reform == reform) & rows.outcome.isin(shares)]
+        directions = np.array([shares[name] for name in cells.outcome])
         selectors = np.array([labels[r.level] == r.area_code for r in cells.itertuples()])
-        weighted = selectors * data["weight"]
-        # Each selector is the outer product of household weights and the
-        # component coefficients. Its dot products factor the same way.
-        gram = (weighted @ weighted.T) * (directions @ directions.T)
-        hidden = cells.tier.to_numpy() == "withheld"
-        assert hidden.any() and (~hidden).any()
-        shown = gram[~hidden][:, ~hidden]
-        cross = gram[hidden][:, ~hidden]
-        coefficients = cross @ np.linalg.pinv(shown, hermitian=True, rcond=1e-10)
-        residual = np.diag(gram)[hidden] - (coefficients * cross).sum(axis=1)
-        assert np.all(residual >= -1e-6)
-        for cell in cells[hidden][residual < 1e-6].itertuples():
-            in_span.append((cell.level, cell.area_code, cell.reform, cell.outcome))
-    assert not in_span
+        withheld = cells.tier.to_numpy() == "withheld"
+        assert withheld.any() and (~withheld).any()
+        in_span, _ = dense_projection(selectors * weights, directions, withheld)
+        assert cells[withheld][in_span].empty

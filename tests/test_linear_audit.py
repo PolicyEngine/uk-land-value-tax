@@ -7,7 +7,7 @@ d = pytest.importorskip("policyengine.disclosure")
 
 from uk_land_value_tax.linear_audit import Cell, exposures
 from uk_land_value_tax.publish import A, B, _levels
-from uk_land_value_tax.release_checks import _aliases, resolve
+from uk_land_value_tax.release_checks import _aliases, _revenue_identities, resolve
 
 
 @pytest.mark.parametrize("seed", [3, 8, 19, 42])
@@ -97,6 +97,85 @@ def synthetic_release(labels, changes, prior=()):
                 )
             )
     return release, areas
+
+
+@pytest.mark.parametrize("swap, target", [(A, "council_tax"), (B, "stamp_duty")])
+def test_only_national_revenue_determines_withheld_tax_part(swap, target):
+    weights = [1, 3, 2]
+    areas = {
+        "national": d.AreaWeights.from_labels(["gb"] * 3, weights),
+        "constituency": d.AreaWeights.from_labels(["x", "x", "y"], weights),
+    }
+    parts = [f"{swap}.council_tax", f"{swap}.land_value_tax", f"{swap}.other"]
+    if swap == B:
+        parts.append(f"{swap}.stamp_duty")
+    packages = [(swap, parts)]
+    aliases = _aliases(set(parts), {A: 0.01, B: 0.015})
+    cells = set()
+    withheld = set()
+    expected = set()
+    for year in (2026, 2027):
+        for reform in [swap, *parts]:
+            cell = Cell("national", "gb", reform, year, "change")
+            cells.add(cell)
+            if reform in {swap, f"{swap}.other", f"{swap}.{target}"}:
+                withheld.add(cell)
+            if reform == f"{swap}.{target}":
+                expected.add(cell)
+        # The national identity does not apply to individual seats.
+        seat = Cell("constituency", "x", f"{swap}.{target}", year, "change")
+        cells.add(seat)
+        withheld.add(seat)
+
+    assert not list(exposures(areas, cells, withheld, packages, aliases))
+    identities = _revenue_identities(areas, cells)
+    found = dict(exposures(areas, cells, withheld, packages, aliases, identities))
+    assert found.keys() == expected
+    for cell, witness in found.items():
+        (identity,) = identities.keys() & witness.keys()
+        assert identity.year == cell.year
+        assert witness[identity] == pytest.approx(1)
+        for published in cells - withheld:
+            if published.year == cell.year:
+                assert witness[published] == pytest.approx(-1)
+
+
+@pytest.mark.parametrize("locked", [False, True])
+def test_revenue_identity_requires_another_withheld_part_or_stops(locked):
+    council, land = f"{A}.council_tax", f"{A}.land_value_tax"
+    prior = []
+    if locked:
+        prior.append(
+            d.PriorPublic(name="earlier", cells=[("national", "gb", land, 2026, "average_change")])
+        )
+    release, areas = synthetic_release({"national": ["gb"] * 30}, {council: 75, land: -75}, prior)
+    release.withhold(
+        level="national", area_code="gb", year=2026, reform=council, outcome="average_change"
+    )
+    assert release.check() == []
+    rates = {A: 0.01, B: 0.015}
+    if locked:
+        with pytest.raises(d.DisclosureError, match="prior"):
+            resolve(release, areas, [], prior, rates=rates)
+        return
+    frame = resolve(release, areas, [], prior, rates=rates)
+    assert (frame.loc[frame.outcome == "average_change", "tier"] == "withheld").all()
+
+
+@pytest.mark.parametrize("withheld", [A, f"{A}.other"])
+def test_national_package_and_nonzero_other_are_withheld_together(withheld):
+    council, land, other = f"{A}.council_tax", f"{A}.land_value_tax", f"{A}.other"
+    release, areas = synthetic_release(
+        {"national": ["gb"] * 30}, {A: 5, council: 75, land: -75, other: 5}
+    )
+    packages = [(A, [council, land, other])]
+    release.add_package(*packages[0])
+    release.withhold(
+        level="national", area_code="gb", year=2026, reform=withheld, outcome="average_change"
+    )
+    frame = resolve(release, areas, packages, [], rates={A: 0.01, B: 0.015})
+    means = frame[frame.outcome == "average_change"]
+    assert set(means.loc[means.tier == "withheld", "reform"]) == {A, other}
 
 
 def test_primary_and_manual_aliases_close_before_first_check(monkeypatch):

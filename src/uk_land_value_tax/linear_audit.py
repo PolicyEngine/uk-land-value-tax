@@ -156,13 +156,22 @@ def determined(blocks, frequency, vectors, hidden):
         yield targets[index], witness
 
 
-def exposures(areas, cells, withheld, packages, aliases):
+def exposures(areas, cells, withheld, packages, aliases, identities=None):
     """Changes are joint across reforms. Each reform has its own share identity."""
     blocks, frequency = _seat_blocks(areas)
-    changes = change_vectors({c.reform for c in cells}, packages, aliases)
+    identities = identities or {}
+    reforms = {c.reform for c in cells}
+    for parts in identities.values():
+        reforms.update(parts)
+    changes = change_vectors(reforms, packages, aliases)
     # Subtract the known constant 1 from the no-change share.
     shares = {SHARE_GAINING: (1, 0), SHARE_LOSING: (0, 1), SHARE_NO_CHANGE: (-1, -1)}
     systems = defaultdict(dict)
+    # A known zero sum adds a row to the span even when none of its parts
+    # is published. Use the same weighted selector as other rows at its
+    # location, without imposing the equation on individual households.
+    for row, parts in identities.items():
+        systems[row.year, None][row] = sum(changes[part] for part in parts)
     for cell in sorted(cells):
         if cell.family == FAMILY_CHANGE:
             systems[cell.year, None][cell] = changes[cell.reform]

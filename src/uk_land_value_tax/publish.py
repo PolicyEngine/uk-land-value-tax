@@ -77,8 +77,6 @@ def _components(result: SimulationResult) -> dict[str, np.ndarray]:
 
 def _estimates(results, year, release):
     a, b = results
-    if [r.swap.scenario.id for r in results] != [A, B]:
-        raise ValueError("publish requires scenarios A and B in order")
     if any(r.northern_ireland != "exclude" for r in results):
         raise ValueError("Publication requires Northern Ireland exclusion")
     common = validate_table_arrays(a.arrays)
@@ -198,11 +196,16 @@ def _metadata(results, manifest, year, settings, built_at):
     scenarios = []
     for result in results:
         info = result.swap.scenario_block(year)
+        if info.get("revenue_neutral") is not True:
+            raise ValueError("Publication requires a revenue-neutral swap for each scenario")
         scenarios.append(
             {
                 "reform": info["id"],
                 "label": info["label"],
                 "lvt_rate": info["lvt_rate"],
+                "revenue_neutral": info["revenue_neutral"],
+                "revenue_relative_gap": info["revenue_relative_gap"],
+                "revenue_relative_tolerance": info["revenue_relative_tolerance"],
                 "replaces": info["replaces"],
                 "year": year,
                 "components": list(_components(result)),
@@ -308,6 +311,9 @@ def publish(
             raise ValueError("Keep the private audit and public output directories separate")
     prior = read_prior(prior_public)
     release = Release(prior_public=prior, acknowledge=["unchecked_overlap"])
+    if [r.swap.scenario.id for r in results] != [A, B]:
+        raise ValueError("publish requires scenarios A and B in order")
+    metadata = _metadata(results, manifest, year, release.settings, built_at)
     areas, packages = _estimates(results, year, release)
     frame = resolve(
         release,
@@ -317,7 +323,6 @@ def publish(
         rates={r.swap.scenario.id: r.swap.rate for r in results},
         select=lambda: _public_rows(release, constituency_names),
     )
-    metadata = _metadata(results, manifest, year, release.settings, built_at)
     if audit_dir is not None:
         _write_audit(release, frame, audit_dir)
     directory.mkdir(exist_ok=True, parents=True)

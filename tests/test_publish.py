@@ -138,12 +138,25 @@ def test_valid_public_files(published):
         ):
             assert private not in public
     for result, info in zip(results, meta["scenarios"]):
+        assert info["revenue_neutral"] is True
+        assert info["revenue_relative_gap"] == result.swap.revenue_relative_gap
+        assert info["revenue_relative_gap"] <= info["revenue_relative_tolerance"] == 1e-6
         components = _components(result)
         assert info["components"] == list(components)
         np.testing.assert_allclose(
             sum(components.values()),
             result.arrays["reform_net_income"] - result.arrays["baseline_net_income"],
         )
+
+
+@pytest.mark.parametrize("index", [0, 1])
+def test_publish_requires_revenue_neutral_swaps(tmp_path, index):
+    results = synthetic_results()
+    swap = replace(results[index].swap, revenue_relative_gap=0.01)
+    results[index] = replace(results[index], swap=swap)
+    with pytest.raises(ValueError, match="revenue-neutral"):
+        write_synthetic(tmp_path, results)
+    assert not list(tmp_path.iterdir())
 
 
 def test_publish_rechecks_household_changes_even_if_the_run_was_checked(tmp_path):
@@ -185,7 +198,7 @@ def test_seat_groups_are_withheld_as_a_whole_per_family(published):
 def test_two_margins_and_total_do_not_recover_hidden_changes(published):
     results, _, frame = published
     labels, _ = _levels(results[0].arrays)
-    leaks = []
+    determined = []
     for reform in (A, B):
         for outcome in ("average_change", "share_gaining", "share_losing"):
             rows = frame[(frame.outcome == outcome) & (frame.reform == reform)]
@@ -200,8 +213,8 @@ def test_two_margins_and_total_do_not_recover_hidden_changes(published):
             residual = unknown - unknown @ np.linalg.pinv(known) @ known
             recovered = np.linalg.norm(residual, axis=1) < 1e-7
             for row in rows[hidden][recovered].itertuples():
-                leaks.append((reform, outcome, row.level, row.area_code))
-    assert not leaks, str(leaks)
+                determined.append((reform, outcome, row.level, row.area_code))
+    assert not determined, str(determined)
 
 
 def test_a_region_minus_public_seats_does_not_reveal_the_thin_seat(published):
