@@ -95,8 +95,9 @@ function Dashboard() {
             backs a long-term transition.
           </p>
           <p className="text-sm leading-relaxed text-slate-500">
-            <strong>As of 1 May 2026.</strong> These results come from
-            PolicyEngine UK and the 2023-24 enhanced Family Resources Survey.
+            <strong>As of 1 May 2026.</strong>{" "}
+            These results come from PolicyEngine UK and the 2023-24 enhanced
+            Family Resources Survey.
             The model version wasn&apos;t recorded, and later changes to the
             model aren&apos;t included.
           </p>
