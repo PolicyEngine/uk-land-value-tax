@@ -1,17 +1,16 @@
 """Small illustrative synthetic releases for individual finding types."""
 
-from types import SimpleNamespace
-
 import numpy as np
+import pandas as pd
 import pytest
 
 d = pytest.importorskip("policyengine.disclosure")
 
 from uk_land_value_tax.linear_audit import Cell, exposures
-from uk_land_value_tax.protection import check_protection
+from uk_land_value_tax.protection import CountRanges, check_protection
 from uk_land_value_tax.release_checks import (
+    _count_choice,
     _fixed_shares,
-    _ranked_rows,
     _selection,
     read_prior,
     resolve,
@@ -201,20 +200,53 @@ def test_count_range_cannot_withhold_a_prior_regional_share(tmp_path, omit_regio
         resolve(release, areas, [], prior, select=seats if omit_region else None)
 
 
-def test_prefer_fewer_households_then_more_findings_then_key():
-    # x has more records than y, but only two distinct contributing sources.
-    sources = np.array([1, 1, 2, 2, 3, 4, 5, 6])
-    areas = {
-        "constituency_by_income": d.AreaWeights.from_labels(
-            ["x"] * 5 + ["y"] * 3, [1, 1, 1, 1, 0, 1, 1, 1]
-        ),
-        "region": d.AreaWeights.from_labels(["r"] * 8, [1, 1, 1, 1, 0, 1, 1, 1]),
+def test_count_choice_tries_the_regional_margin_before_an_unrelated_small_seat():
+    from test_protection import GAIN, SEAT, row, synthetic_indivisible
+
+    weights, labels, ids, table, outcomes = synthetic_indivisible()
+    # The small seat adds negligible weight. Its share is connected through
+    # the region but cannot change the feasible range in x.
+    labels = {
+        level: np.concatenate([v, [v[-1] if level != SEAT else "z"] * 12])
+        for level, v in labels.items()
     }
-    x, y, z = (
-        Cell("constituency_by_income", area, "swap", 2026, family)
-        for area, family in [("x", "share_gaining"), ("y", "share_gaining"), ("y", "share_losing")]
+    outcomes = {k: np.r_[v, -np.ones(12)] for k, v in outcomes.items()}
+    swap, year = next(iter(outcomes))
+    table = pd.concat([table, pd.DataFrame([row(SEAT, "z", GAIN, 0)])])
+    ranges = CountRanges(
+        np.r_[weights, np.full(12, 0.001)], labels, np.arange(len(ids) + 12), outcomes
     )
-    r = Cell("region", "r", "swap", 2026, "share_losing")
-    findings = [SimpleNamespace(rows=rows) for rows in [(r, z, y, x), (r, z), (r,)]]
-    assert next(_ranked_rows(findings, areas, sources))[1] == [x, z, y, r]
-    assert next(_ranked_rows(findings[:1], areas, sources))[1] == [x, y, z, r]
+    (finding,) = ranges.check(table)
+    region = Cell("region", "r", swap, year, GAIN)
+    seat = Cell(SEAT, "z", swap, year, GAIN)
+    assert finding.rows == (region, seat)
+    assert not ranges.clears(finding, {seat})
+    assert ranges.clears(finding, {region})
+    stats = {"fallbacks": 0}
+    batches = [{c} for c in finding.rows]
+    assert _count_choice(finding, batches, ranges, 8, stats) == {region}
+    # Even if the first eligible row leaves a finding, try the next.
+    assert _count_choice(finding, reversed(batches), ranges, 2, stats) == {region}
+    assert stats["fallbacks"] == 0
+    assert _count_choice(finding, reversed(batches), ranges, 1, stats) == {seat}
+    assert stats["fallbacks"] == 1
+
+
+@pytest.mark.parametrize("stalled_rounds", [1, 10])
+def test_repeated_or_exhausted_choices_name_the_finding(monkeypatch, stalled_rounds):
+    release, areas = small_release()
+    findings = release.check()
+    # Keep the same finding after each withdrawal. With a high repeat
+    # limit the check exhausts its choices before reaching that limit.
+    monkeypatch.setattr(release, "check", lambda: findings)
+    with pytest.raises(d.DisclosureError, match="No progress.*parent.*recoverable_remainder"):
+        resolve(release, areas, [], [], stalled_rounds=stalled_rounds)
+
+
+def test_no_new_count_choice_names_the_cell_side_and_step():
+    release, areas, _ = synthetic_mixed_seats()
+    stale = release.to_public().to_frame()
+    with pytest.raises(
+        d.DisclosureError, match="No progress.*x.*share_losing.*category.*arithmetic"
+    ):
+        resolve(release, areas, [], [], select=lambda: stale)

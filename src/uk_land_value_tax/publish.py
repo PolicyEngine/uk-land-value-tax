@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import shutil
+from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory, mkdtemp
@@ -19,12 +20,18 @@ from policyengine.disclosure import (
 
 from .constituency import GB_CODE, GB_NAME, REGION_NAMES, validate_table_arrays
 from .protection import (
+    DEFAULT_LIMITS,
     DEFAULT_PROTECTION_HOUSEHOLDS,
-    DEFAULT_SOLVER_BUDGET_S,
     DEFAULT_TIME_BUDGET_S,
+    WorkLimits,
 )
 from .release import ReleaseManifest, sha256_of
-from .release_checks import read_prior, resolve
+from .release_checks import (
+    DEFAULT_CANDIDATE_LIMIT,
+    DEFAULT_STALLED_ROUNDS,
+    read_prior,
+    resolve,
+)
 from .simulate import CLOSED_FORM_TOLERANCE_GBP, SimulationResult, check_swap_change
 from .swap import SCENARIOS, STAMP_DUTY_LAND_TAX
 
@@ -332,7 +339,9 @@ def publish(
     confirm_public: bool = False,
     protection_households: int = DEFAULT_PROTECTION_HOUSEHOLDS,
     time_budget_s: float = DEFAULT_TIME_BUDGET_S,
-    solver_budget_s: float = DEFAULT_SOLVER_BUDGET_S,
+    limits: WorkLimits = DEFAULT_LIMITS,
+    candidate_limit: int = DEFAULT_CANDIDATE_LIMIT,
+    stalled_rounds: int = DEFAULT_STALLED_ROUNDS,
 ) -> dict[str, Path]:
     """Check one joint release and validate the staged CSV before replacing any files."""
     if not manifest.illustrative and not confirm_public:
@@ -358,13 +367,17 @@ def publish(
         select=lambda: _public_rows(release, constituency_names),
         protection_households=protection_households,
         time_budget_s=time_budget_s,
-        solver_budget_s=solver_budget_s,
+        limits=limits,
+        candidate_limit=candidate_limit,
+        stalled_rounds=stalled_rounds,
         protection_counts=counts,
     )
     metadata["disclosure"].update(
         protection_households=protection_households,
         time_budget_s=time_budget_s,
-        solver_budget_s=solver_budget_s,
+        **asdict(limits),
+        candidate_limit=candidate_limit,
+        stalled_rounds=stalled_rounds,
         protection_counts=counts,
     )
     if audit_dir is not None:

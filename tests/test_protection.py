@@ -4,13 +4,13 @@ import numpy as np
 import pandas as pd
 import pytest
 
-pytest.importorskip("policyengine.disclosure")
+disclosure = pytest.importorskip("policyengine.disclosure")
 
 from test_public_inference import synthetic_world
 
 from uk_land_value_tax import protection
 from uk_land_value_tax.linear_audit import Cell
-from uk_land_value_tax.protection import check_protection
+from uk_land_value_tax.protection import CountRanges, WorkLimits, check_protection
 from uk_land_value_tax.publish import GEOGRAPHIES, A, B, _levels
 
 GAIN, LOSS, SAME = "share_gaining", "share_losing", "share_no_change"
@@ -74,11 +74,44 @@ def test_rounded_zero_with_a_nonzero_interval_allows_a_change():
         check_protection(w, labels, sources, table, outcomes)
 
 
-def test_zero_time_budget_reports_every_open_primary_share():
+def test_zero_time_limit_stops_in_setup():
+    with pytest.raises(disclosure.DisclosureError, match="time limit during setup"):
+        check_protection(*synthetic_thin(), time_budget_s=0)
+
+
+def test_allocation_step_limit_leaves_unproven_shares_open():
     w, labels, sources, table, outcomes = synthetic_thin()
-    table = table[(table.level == SEAT) | (table.reform == A)]
-    findings = check_protection(w, labels, sources, table, outcomes, time_budget_s=0)
-    assert {f.cell.reform: f.step for f in findings} == {A: "arithmetic", B: "time_budget"}
+    seats = table.loc[table.level == SEAT]
+    limits = WorkLimits(solver_call_limit=0, allocation_step_limit=0)
+    open_shares = check_protection(w, labels, sources, seats, outcomes, limits=limits)
+    assert [f.step for f in open_shares] == ["unresolved", "unresolved"]
+    assert not check_protection(w, labels, sources, seats, outcomes)
+    # The solver can also prove this range with no published margins.
+    assert not check_protection(
+        w, labels, sources, seats, outcomes, limits=WorkLimits(allocation_step_limit=0)
+    )
+
+
+def test_reuse_only_the_unchanged_swap_and_match_a_fresh_check():
+    w, labels, sources, table, outcomes = synthetic_thin()
+    ranges = CountRanges(w, labels, sources, outcomes)
+    assert len(ranges.check(table)) == 2
+    # Change only A's published constraints. B still determines a count of six.
+    table = table.loc[(table.level == SEAT) | (table.reform == B)].copy()
+    stats = {}
+    found = ranges.check(table, stats=stats)
+    assert stats["reused"] == 1
+    assert found == check_protection(w, labels, sources, table, outcomes)
+    assert [f.cell.reform for f in found] == [B]
+
+    # A new rounding unit or interval invalidates even an identical point estimate.
+    table["rounding_base"] = 0.1
+    for lo in (0.2, 0.45):
+        table.loc[table.level == REGION, "lo"] = lo
+        assert ranges.check(table, stats=stats) == check_protection(
+            w, labels, sources, table, outcomes
+        )
+        assert stats["reused"] == 1
 
 
 def synthetic_cross():
@@ -139,7 +172,13 @@ def test_crossing_margins_can_use_two_different_compensating_households():
     )
     stats = {}
     assert not check_protection(
-        np.ones(len(i)), labels, i, table, {(A, 2026): signs}, stats=stats, solver_budget_s=0
+        np.ones(len(i)),
+        labels,
+        i,
+        table,
+        {(A, 2026): signs},
+        stats=stats,
+        limits=WorkLimits(solver_call_limit=0),
     )
     assert stats["allocations_passed"] == 1
 
@@ -175,41 +214,72 @@ def test_wide_continuous_range_does_not_prove_a_pass(copies):
     assert finding.rows == (Cell(REGION, "r", A, 2026, family),)
 
 
-def test_zero_solver_budget_keeps_open_range_as_a_finding():
+def test_zero_solver_calls_keeps_open_range_as_a_finding():
     stats = {}
-    (finding,) = check_protection(*synthetic_indivisible(), solver_budget_s=0, stats=stats)
-    assert finding.step == "solver_budget"
+    (finding,) = check_protection(
+        *synthetic_indivisible(), limits=WorkLimits(solver_call_limit=0), stats=stats
+    )
+    assert finding.step == "unresolved"
     assert finding.rows == (Cell(REGION, "r", A, 2026, GAIN),)
-    assert stats["primary"] == stats["solver_budget"] == 1
-    assert stats["time_budget"] == stats["solver_failed"] == 0
+    assert stats["primary"] == stats["unresolved"] == 1
+    assert stats["solver_calls"] == stats["solver_failed"] == 0
 
 
-@pytest.mark.parametrize("invalid", [-1, np.nan, np.inf])
-def test_solver_budget_must_be_finite_and_nonnegative(invalid):
-    with pytest.raises(ValueError, match="solver_budget_s"):
-        check_protection(*synthetic_thin(), solver_budget_s=invalid)
+@pytest.mark.parametrize("invalid", [-1, np.nan, np.inf, True, 1.25])
+@pytest.mark.parametrize("setting", vars(WorkLimits()))
+def test_work_limits_must_be_nonnegative_integers(invalid, setting):
+    with pytest.raises(ValueError, match=setting):
+        WorkLimits(**{setting: invalid})
 
 
-@pytest.mark.parametrize("overall,solver,step", [(2, 3, "time_budget"), (3, 2, "solver_budget")])
-def test_count_objectives_share_the_remaining_time(monkeypatch, overall, solver, step):
+def test_solver_repeats_with_fixed_nodes_and_one_thread(monkeypatch):
+    from scipy import optimize
+
+    calls = []
+    milp = optimize.milp
+
+    def measured(*args, options, **kwargs):
+        assert options["threads"] == 1 and options["node_limit"] == 8
+        assert "time_limit" not in options
+        result = milp(*args, options=options, **kwargs)
+        calls.append((result.status, result.mip_node_count, result.fun))
+        return result
+
+    monkeypatch.setattr(optimize, "milp", measured)
+    limits = WorkLimits(node_limit=8, solver_call_limit=1)
+    first = check_protection(*synthetic_indivisible(), limits=limits)
+    assert check_protection(*synthetic_indivisible(), limits=limits) == first
+    assert len(calls) == 2 and calls[0] == calls[1]
+
+
+def test_count_objectives_share_the_call_limit(monkeypatch):
+    from scipy import optimize
+
+    def incomplete_solve(*args, **kwargs):
+        return optimize.OptimizeResult(success=False, x=None)
+
+    monkeypatch.setattr(optimize, "milp", incomplete_solve)
+    stats = {}
+    (finding,) = check_protection(
+        *synthetic_indivisible(), limits=WorkLimits(solver_call_limit=1), stats=stats
+    )
+    assert stats["solver_calls"] == 1 and finding.step == "unresolved"
+
+
+def test_time_limit_during_solver_stops_the_check(monkeypatch):
     from scipy import optimize
 
     now = 0.0
-    limits = []
 
-    def incomplete_solve(costs, *, options, **kwargs):
+    def slow_solve(*args, **kwargs):
         nonlocal now
-        limits.append(options["time_limit"])
-        now += 1
-        return optimize.OptimizeResult(success=False)
+        now += 10
+        return optimize.OptimizeResult(success=False, x=None)
 
-    monkeypatch.setattr(protection, "monotonic", lambda: now)
-    monkeypatch.setattr(optimize, "milp", incomplete_solve)
-    (finding,) = check_protection(
-        *synthetic_indivisible(), time_budget_s=overall, solver_budget_s=solver
-    )
-    assert limits == [2, 1]
-    assert finding.step == step
+    monkeypatch.setattr(protection.time, "monotonic", lambda: now)
+    monkeypatch.setattr(optimize, "milp", slow_solve)
+    with pytest.raises(disclosure.DisclosureError, match="time limit during solver"):
+        check_protection(*synthetic_indivisible(), time_budget_s=5)
 
 
 def test_interval_restricts_the_complement_and_secondary_rows_are_ignored():

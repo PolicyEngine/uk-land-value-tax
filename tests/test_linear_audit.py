@@ -7,7 +7,7 @@ d = pytest.importorskip("policyengine.disclosure")
 
 from test_public_inference import synthetic_world
 
-from uk_land_value_tax.linear_audit import Cell, exposures
+from uk_land_value_tax.linear_audit import Cell, exposures, known_packages
 from uk_land_value_tax.publish import A, B, _components, _levels
 from uk_land_value_tax.release_checks import (
     _aliases,
@@ -108,6 +108,26 @@ def synthetic_release(labels, changes, prior=()):
                 )
             )
     return release, areas
+
+
+def test_only_an_exact_copy_of_the_national_area_shares_its_known_package():
+    weights = [1, 3, 2]
+    areas = {
+        "national": d.AreaWeights.from_labels(["gb"] * 3, weights),
+        "region": d.AreaWeights.from_labels(["r"] * 3, weights),
+        "constituency": d.AreaWeights.from_labels(["x", "x", "y"], weights),
+        "partial": d.AreaWeights.from_labels(["p"] * 3, [1, 3, 0]),
+    }
+    parts = [f"{A}.{name}" for name in ("council_tax", "land_value_tax", "other")]
+    cells = {Cell("national", "gb", reform, 2026, "change") for reform in [A, *parts]}
+    identities = _revenue_identities(areas, cells)
+    region = Cell("region", "r", A, 2026, "change")
+    assert known_packages(identities, [(A, parts)], areas) == {
+        Cell("national", "gb", A, 2026, "change"),
+        region,
+    }
+    del areas["partial"]
+    assert not list(exposures(areas, cells | {region}, {region}, [(A, parts)], [], identities))
 
 
 @pytest.mark.parametrize("swap, target", [(A, "council_tax"), (B, "stamp_duty")])

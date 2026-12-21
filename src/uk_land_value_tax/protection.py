@@ -5,18 +5,18 @@ assigns a category to each record. A source counts once on a side if any of
 its records in the group is on that side. Copies can have different outcomes.
 """
 
+import time
 from collections import defaultdict, deque
 from dataclasses import dataclass, replace
 from fractions import Fraction
 from functools import lru_cache
 from math import ceil, floor, isfinite
 from numbers import Integral
-from time import monotonic
 from warnings import catch_warnings, filterwarnings
 
 import numpy as np
 import pandas as pd
-from policyengine.disclosure import DisclosureSettings
+from policyengine.disclosure import DisclosureError, DisclosureSettings
 from policyengine.disclosure.noise import canonical_source_ids
 from policyengine.disclosure.schema import (
     SHARE_GAINING,
@@ -30,13 +30,37 @@ from policyengine.disclosure.support import family_supports, primary_tier
 
 from .linear_audit import Cell
 
-__all__ = ["check_protection"]
+__all__ = ["CountRanges", "WorkLimits", "check_protection"]
 
 DEFAULT_PROTECTION_HOUSEHOLDS = 10
 DEFAULT_TIME_BUDGET_S = 1200.0
-DEFAULT_SOLVER_BUDGET_S = 120.0
 
 _CATEGORY = {SHARE_GAINING: 0, SHARE_LOSING: 1, SHARE_NO_CHANGE: 2}
+
+
+@dataclass(frozen=True)
+class WorkLimits:
+    """Deterministic work per solver call, check and allocation search."""
+
+    node_limit: int = 128
+    solver_call_limit: int = 2048
+    solver_record_limit: int = 5000
+    allocation_step_limit: int = 10000
+
+    def __post_init__(self):
+        for name, value in vars(self).items():
+            if type(value) is not int or value < 0:
+                raise ValueError(f"{name} must be a non-negative integer")
+
+
+DEFAULT_LIMITS = WorkLimits()
+
+
+def _check_time(end, step):
+    now = time.monotonic()
+    if now >= end:
+        raise DisclosureError(f"Count-range check exceeded the time limit during {step}")
+    return now
 
 
 @dataclass(frozen=True)
@@ -105,6 +129,7 @@ class _Groups:
                 self.index[level, str(name)] = len(self.records)
                 self.records.append(records)
         self.links = np.column_stack(links).astype(np.int32)
+        self.sizes = np.array([len(r) for r in self.records])
         self.total = np.array([self.w[r].sum() for r in self.records])
         if not np.isfinite(self.total).all():
             raise ValueError("Group weight overflow")
@@ -163,7 +188,7 @@ def _tables(table, prior):
                     / 2
                 )
             published[cell.reform, cell.year].append(
-                (cell, max(lo, value - error), min(hi, value + error))
+                (cell, max(lo, value - error), min(hi, value + error), (lo, hi, value, units[cell]))
             )
     return withheld, published
 
@@ -173,13 +198,12 @@ class _System:
 
     def __init__(self, groups, key, withheld, published, settings, width):
         self.groups = groups
-        self.keys = [key]
         self.truth = groups.truth[key]
         self.lo = np.zeros((len(groups.records), 3))
         self.hi = np.repeat(groups.total[:, None], 3, axis=1)
         self.rows = defaultdict(set)
         self.intervals = {}
-        for cell, lo, hi in published:
+        for cell, lo, hi, _ in published:
             g, c = groups.index[cell.location], _CATEGORY[cell.family]
             self.rows[g].add(cell)
             lower, upper = self.intervals.get((g, c), (0, 1))
@@ -309,13 +333,12 @@ class _System:
                 records = self.groups.records[g]
                 on_side = records[t.on_side(allocation[records])]
                 count = len(np.unique(self.groups.ids[on_side]))
-                if monotonic() >= end:
-                    return
+                _check_time(end, step)
                 t.minimum = min(t.minimum, count)
                 t.maximum = max(t.maximum, count)
                 if t.maximum - t.minimum >= t.required:
                     t.step = step
-                    stats[step + "_passed"] += len(self.keys)
+                    stats[step + "_passed"] += 1
         return totals
 
 
@@ -500,22 +523,22 @@ def _compensate(system, target, allocation, sums, changed, i, new):
     return False
 
 
-def _construct(system, target, end, stats):
+def _construct(system, target, end, stats, limit):
     """Start each direction from the scorer's allocation."""
     a = system.groups
     r = a.records[target.group]
     for increase in (False, True):
-        if target.step or monotonic() >= end:
+        if target.step:
             return
+        _check_time(end, "allocations")
         allocation = system.truth.copy()
         sums = system.start.copy()
         changed = []
         on_side = target.on_side(allocation[r])
         destinations = np.flatnonzero(target.on_side(np.arange(3)) == increase)
         present = set(a.ids[r[on_side]])
-        for i in r[on_side != increase]:
-            if monotonic() >= end:
-                return
+        for i in r[on_side != increase][:limit]:
+            _check_time(end, "allocations")
             if increase and a.ids[i] in present:
                 continue
             for c in destinations:
@@ -526,11 +549,11 @@ def _construct(system, target, end, stats):
                     break
             if increase and len(present) - target.minimum >= target.required:
                 break
-        if changed and monotonic() < end:
+        if changed:
             system.observe(allocation, changed, "allocations", stats, end)
 
 
-def _cycles(system, end, stats, axis=""):
+def _cycles(system, end, stats, limit, axis):
     """Exchange equal weights around cycles of local and broader groups.
 
     A record joins its published seat memberships to its other published
@@ -559,12 +582,11 @@ def _cycles(system, end, stats, axis=""):
         records = a.records[target.group]
         exclude = set(records)
         for new in (0, 1):
-            if target.step or monotonic() >= end:
+            if target.step:
                 break
             allocation = system.truth.copy()
-            for i in records[allocation[records] != new]:
-                if monotonic() >= end:
-                    return
+            for i in records[allocation[records] != new][:limit]:
+                _check_time(end, "allocations")
                 start, goal = col[i], row[i]
                 queue = deque([(start, new)])
                 path = {start: None}
@@ -580,16 +602,16 @@ def _cycles(system, end, stats, axis=""):
                         goal, j = path[goal]
                         allocation[j] ^= 1
             changed = np.flatnonzero(allocation != system.truth)
-            if len(changed) and monotonic() < end:
+            if len(changed):
                 sums = system.observe(allocation, changed, "allocations", stats, end)
                 if target.step or sums is None:
                     continue
                 # The exact exchanges can leave room for a final move
                 # within the rounding intervals.
                 extra = []
-                for i in records[allocation[records] != new]:
+                for i in records[allocation[records] != new][:limit]:
                     _move(system, target, allocation, sums, extra, i, new)
-                if extra and monotonic() < end:
+                if extra:
                     system.observe(allocation, np.r_[changed, extra], "allocations", stats, end)
 
 
@@ -652,14 +674,16 @@ class _Solver:
                 size += 1
             self.objectives[target.cell] = np.asarray(objective, dtype=np.int32)
 
-        offsets = np.r_[0, np.cumsum([len(x) for x in indices])]
-        margins = sparse.csr_matrix(
-            (np.concatenate(values), np.concatenate(indices), offsets), shape=(len(lower), size)
-        )
-        triplets = sparse.csr_matrix(
+        matrix = sparse.csr_matrix(
             (np.ones(3 * n), np.arange(3 * n), np.arange(0, 3 * n + 1, 3)), shape=(n, size)
         )
-        matrix = sparse.vstack([triplets, margins], format="csc")
+        # A trial may have removed the last published margin.
+        if indices:
+            offsets = np.r_[0, np.cumsum([len(x) for x in indices])]
+            margins = sparse.csr_matrix(
+                (np.concatenate(values), np.concatenate(indices), offsets), shape=(len(lower), size)
+            )
+            matrix = sparse.vstack([matrix, margins], format="csc")
         self.constraints = optimize.LinearConstraint(
             matrix, np.r_[np.ones(n), lower], np.r_[np.ones(n), upper]
         )
@@ -668,16 +692,11 @@ class _Solver:
             allowed[:, 2] = False
         self.bounds = optimize.Bounds(0, np.r_[allowed.ravel(), np.ones(size - 3 * n)])
 
-    def solve(self, system, target, direction, end, stats):
+    def solve(self, system, target, direction, end, stats, node_limit):
         costs = np.zeros(self.bounds.ub.size)
         costs[self.objectives[target.cell]] = direction
-        remaining = end - monotonic()
-        if len(self.records) < len(system.truth):
-            # A local optimum cannot establish failure. Leave time for
-            # other groups and for the unrestricted programme.
-            remaining = min(remaining, 2.0)
-        if remaining <= 0:
-            return
+        _check_time(end, "solver")
+        stats["solver_calls"] += 1
         with catch_warnings():
             # SciPy forwards the thread and feasibility settings to HiGHS.
             filterwarnings(
@@ -691,19 +710,21 @@ class _Solver:
                 bounds=self.bounds,
                 constraints=self.constraints,
                 options={
-                    "time_limit": remaining,
+                    "node_limit": node_limit,
                     "mip_rel_gap": 0.0,
                     "threads": 1,
                     "mip_feasibility_tolerance": 1e-9,
                 },
             )
-        if monotonic() >= end or not result.success:
+        _check_time(end, "solver")
+        if result.x is None:
             return
+        # A feasible allocation can establish a pass even at the node limit.
         allocation = system.truth.copy()
         allocation[self.records] = result.x[: 3 * len(self.records)].reshape(-1, 3).argmax(axis=1)
         system.observe(allocation, np.flatnonzero(allocation != system.truth), "solver", stats, end)
         # Holding records fixed can prove a pass but cannot prove a failure.
-        if len(self.records) == len(allocation) and monotonic() < end:
+        if result.success and len(self.records) == len(allocation):
             count = round(direction * result.fun)
             if direction == 1:
                 target.lower = max(target.lower, min(count, target.minimum))
@@ -711,8 +732,44 @@ class _Solver:
                 target.upper = min(target.upper, max(count, target.maximum))
 
 
-def _solve(system, end, stats):
-    if not system.pending() or monotonic() >= end:
+def _local_records(system, seat, limit):
+    """Allow nearby exchanges before attempting an unrestricted allocation."""
+    a = system.groups
+    records = a.records[seat]
+    large = len(a.w) > limit
+    if "region" not in a.levels or (not large and len(records) >= 200):
+        return records
+    region = a.levels.index("region")
+    groups = [i for i, level in enumerate(a.levels) if level.startswith("constituency_by_")]
+    neighbours = []
+    room = limit - len(records)
+    for (level, _), g in a.index.items():
+        if level != "constituency" or g == seat:
+            continue
+        other = a.records[g]
+        if a.links[other[0], region] != a.links[records[0], region]:
+            continue
+        if large:
+            # Even with published seat totals, records in small groups
+            # can trade outcomes with other groups in their seat. Include
+            # these first and keep every published margin constrained.
+            if groups:
+                sizes = a.sizes[a.links[other][:, groups]]
+                order = np.argsort(sizes.min(axis=1), kind="stable")
+                other = other[order]
+            other = other[:24]
+        elif g in system.rows:
+            continue
+        if len(other) <= room:
+            neighbours.append(other)
+            room -= len(other)
+        if len(neighbours) == (8 if large else 2) or room <= 0:
+            break
+    return np.concatenate([records, *neighbours]) if neighbours else records
+
+
+def _solve(system, end, stats, limits):
+    if not system.pending() or not limits.solver_call_limit or not limits.solver_record_limit:
         return
     try:
         from scipy import optimize
@@ -720,12 +777,16 @@ def _solve(system, end, stats):
         return  # Unresolved cells remain findings without a solver.
 
     def search(targets, records):
-        if monotonic() >= end:
+        if (
+            len(records) > limits.solver_record_limit
+            or stats["solver_calls"] >= limits.solver_call_limit
+        ):
             return
+        _check_time(end, "solver")
         solver = _Solver(system, targets, records, optimize)
         for t in targets:
             for direction in (1, -1):
-                if monotonic() >= end:
+                if stats["solver_calls"] >= limits.solver_call_limit:
                     return
                 if t.step:
                     break
@@ -733,10 +794,10 @@ def _solve(system, end, stats):
                     direction == -1 and t.maximum == t.upper
                 ):
                     continue
-                solver.solve(system, t, direction, end, stats)
+                solver.solve(system, t, direction, end, stats, limits.node_limit)
                 if not t.step and t.upper - t.lower < t.required:
                     t.step = "solver"
-                    stats["solver_failed"] += len(system.keys)
+                    stats["solver_failed"] += 1
 
     a = system.groups
     # Try smaller allocations first. Seats with withheld margins can often
@@ -749,26 +810,221 @@ def _solve(system, end, stats):
             if len(areas) == 1:
                 seats[areas[0]].append(t)
         for seat, targets in seats.items():
-            if monotonic() >= end:
+            if stats["solver_calls"] >= limits.solver_call_limit:
                 return
             active = [t for t in targets if not t.step]
             if not active:
                 continue
-            records = a.records[seat]
-            if "region" in a.levels and len(records) < 200:
-                region = a.levels.index("region")
-                neighbours = [
-                    a.records[g]
-                    for (level, _), g in a.index.items()
-                    if level == "constituency"
-                    and g != seat
-                    and g not in system.rows
-                    and a.links[a.records[g][0], region] == a.links[records[0], region]
-                ]
-                records = np.concatenate([records, *neighbours[:2]])
-            search(active, records)
-    if pending := system.pending():
+            search(active, _local_records(system, seat, limits.solver_record_limit))
+    if len(a.w) <= limits.solver_record_limit and (pending := system.pending()):
         search(pending, np.arange(len(a.w)))
+
+
+def _evaluate(groups, key, withheld, published, settings, width, limits, end):
+    """Check one swap and year. A trial can ask for just one target."""
+    start = time.monotonic()
+    system = _System(groups, key, withheld, published, settings, width)
+    stats = {
+        "primary": len(system.pending()),
+        "arithmetic_failed": 0,
+        "allocations_passed": 0,
+        "solver_passed": 0,
+        "solver_failed": 0,
+        "solver_calls": 0,
+        "unresolved": 0,
+    }
+    prepared = _check_time(end, "setup")
+    stats["setup_s"] = prepared - start
+    for t in system.pending():
+        _arithmetic(system, t)
+        if t.step:
+            stats["arithmetic_failed"] += 1
+        _check_time(end, "arithmetic")
+    arithmetic = _check_time(end, "arithmetic")
+    stats["arithmetic_s"] = arithmetic - prepared
+    # Vary the partition of margins. Two records that could not trade
+    # within a joint income and wealth group may do so across groups.
+    for axis in ("", "income", "wealth"):
+        if not system.pending():
+            break
+        _cycles(system, end, stats, limits.allocation_step_limit, axis)
+    for t in system.pending():
+        if not t.step:
+            _construct(system, t, end, stats, limits.allocation_step_limit)
+    constructed = _check_time(end, "allocations")
+    stats["allocations_s"] = constructed - arithmetic
+    _solve(system, end, stats, limits)
+    solved = _check_time(end, "solver")
+    stats["solver_s"] = solved - constructed
+    findings = []
+    for targets in system.targets.values():
+        for t in targets:
+            if t.maximum - t.minimum >= t.required:
+                continue
+            if not t.step:
+                t.step = "unresolved"
+                stats["unresolved"] += 1
+            findings.append(
+                _Finding(
+                    t.cell,
+                    "complement" if t.complement else "category",
+                    t.required,
+                    t.lower,
+                    t.upper,
+                    (t.minimum, t.maximum),
+                    t.step,
+                    system.candidates(t),
+                )
+            )
+    _check_time(end, "findings")
+    return findings, stats
+
+
+class CountRanges:
+    """A release's fixed household inputs and the latest published margins.
+
+    The index owns ordered copies of the weights, source IDs, memberships
+    and outcomes. A different set of inputs needs its own instance.
+    """
+
+    def __init__(
+        self,
+        weights,
+        memberships,
+        source_household_id,
+        outcomes,
+        *,
+        prior=(),
+        protection_households=DEFAULT_PROTECTION_HOUSEHOLDS,
+        time_budget_s=DEFAULT_TIME_BUDGET_S,
+        limits=DEFAULT_LIMITS,
+        settings=None,
+    ):
+        start = time.monotonic()
+        if (
+            not isinstance(protection_households, Integral)
+            or isinstance(protection_households, bool)
+            or protection_households < 1
+        ):
+            raise ValueError("protection_households must be an integer of at least one")
+        if not isfinite(time_budget_s) or time_budget_s < 0:
+            raise ValueError("time_budget_s must be finite and non-negative")
+        self.seconds = time_budget_s
+        self.width = protection_households
+        self.limits = limits
+        self.settings = DisclosureSettings() if settings is None else settings.revalidated()
+        if self.settings.noise:
+            raise ValueError("Expected unnoised shares")
+        self.prior = tuple(prior)
+        self.groups = _Groups(weights, memberships, source_household_id, outcomes)
+        self._previous = {}
+        self._setup = _check_time(start + self.seconds, "setup") - start
+
+    def check(self, table, *, stats=None):
+        """Check every primary share, reusing only identical allocation problems."""
+        start = time.monotonic() - self._setup
+        self._setup = 0
+        end = start + self.seconds
+        if stats is None:
+            stats = {}
+        withheld, self.published = _tables(table, self.prior)
+        if withheld.keys() - self.groups.truth.keys():
+            raise ValueError("Missing outcomes for a withheld share")
+        # Divide calls in advance so a reused result cannot change the
+        # work available to another swap or year.
+        calls, extra = divmod(self.limits.solver_call_limit, max(len(withheld), 1))
+        stats.update(
+            primary=0,
+            arithmetic_failed=0,
+            allocations_passed=0,
+            solver_passed=0,
+            solver_failed=0,
+            unresolved=0,
+            solver_calls=0,
+            reused=0,
+            setup_s=_check_time(end, "setup") - start,
+            arithmetic_s=0.0,
+            allocations_s=0.0,
+            solver_s=0.0,
+        )
+        current = {}
+        findings = []
+        self._trials = {}
+        self.trial_calls = 0
+        for i, key in enumerate(sorted(withheld)):
+            limits = replace(self.limits, solver_call_limit=calls + (i < extra))
+            rows = self.published[key]
+            signature = (
+                limits,
+                self.groups.truth[key].tobytes(),
+                tuple((c.location, c.family) for c in sorted(withheld[key])),
+                tuple((c.location, c.family, lo, hi, raw) for c, lo, hi, raw in rows),
+            )
+            result = current.get(signature) or self._previous.get(signature)
+            reused = result is not None
+            if not reused:
+                found, counts = _evaluate(
+                    self.groups,
+                    key,
+                    withheld[key],
+                    rows,
+                    self.settings,
+                    self.width,
+                    limits,
+                    end,
+                )
+                result = found, counts, {}
+            current[signature] = result
+            found, counts, trials = result
+            self._trials[key] = limits, trials
+            for name, value in counts.items():
+                if not reused or (not name.endswith("_s") and name != "solver_calls"):
+                    stats[name] += value
+            if reused:
+                stats["reused"] += counts["primary"]
+            for f in found:
+                if (f.cell.reform, f.cell.year) != key:
+                    reform, year = key
+                    f = replace(
+                        f,
+                        cell=replace(f.cell, reform=reform, year=year),
+                        rows=tuple(replace(c, reform=reform, year=year) for c in f.rows),
+                    )
+                findings.append(f)
+        self._previous = current
+        stats["total_s"] = _check_time(end, "findings") - start
+        return sorted(findings, key=lambda f: f.cell)
+
+    def clears(self, finding, batch):
+        """Retest only this share, including the effect on the derived remainder."""
+        # This is a fresh one-share check. Earlier trials do not consume
+        # its work or time allowance.
+        end = time.monotonic() + self.seconds
+        key = finding.cell.reform, finding.cell.year
+        limits, trials = self._trials[key]
+        # Swaps sharing a result can also share identical trials.
+        trial = (
+            finding.cell.location,
+            finding.cell.family,
+            frozenset((c.location, c.family) for c in batch),
+        )
+        if trial not in trials:
+            removed = batch | {replace(c, family=SHARE_NO_CHANGE) for c in batch}
+            rows = [row for row in self.published[key] if row[0] not in removed]
+            found, counts = _evaluate(
+                self.groups,
+                key,
+                {finding.cell},
+                rows,
+                self.settings,
+                self.width,
+                limits,
+                end,
+            )
+            self.trial_calls += counts["solver_calls"]
+            trials[trial] = not found
+        _check_time(end, "candidate trials")
+        return trials[trial]
 
 
 def check_protection(
@@ -781,7 +1037,7 @@ def check_protection(
     prior=(),
     protection_households=DEFAULT_PROTECTION_HOUSEHOLDS,
     time_budget_s=DEFAULT_TIME_BUDGET_S,
-    solver_budget_s=DEFAULT_SOLVER_BUDGET_S,
+    limits=DEFAULT_LIMITS,
     settings=None,
     stats=None,
 ) -> list[_Finding]:
@@ -793,116 +1049,19 @@ def check_protection(
     rounding_base per row (default 0.01). Supply the actual units where they
     differ. Earlier tables constrain the matching swap and year.
 
-    Each finding gives outer count bounds (lower, upper), counts attained
-    by valid allocations, and published Cell keys for possible withholding.
-    Earlier publications can constrain the range even when immutable.
-    The overall limit covers the whole check. Always finish margin arithmetic,
-    even at zero. All solver calls share a shorter limit within that time.
-    Optional stats receives aggregate step counts and timings. If the solver
-    is unavailable, unresolved shares remain findings.
+    Findings give outer bounds, attained counts and candidate published rows.
+    Work limits leave open shares unresolved. A time overrun stops publication.
+    Optional stats receives aggregate counts and timings.
     """
-    start = monotonic()
-    if (
-        not isinstance(protection_households, Integral)
-        or isinstance(protection_households, bool)
-        or protection_households < 1
-    ):
-        raise ValueError("protection_households must be an integer of at least one")
-    if not isfinite(time_budget_s) or time_budget_s < 0:
-        raise ValueError("time_budget_s must be finite and non-negative")
-    if not isfinite(solver_budget_s) or solver_budget_s < 0:
-        raise ValueError("solver_budget_s must be finite and non-negative")
-    end = start + time_budget_s
-    settings = DisclosureSettings() if settings is None else settings.revalidated()
-    if settings.noise:
-        raise ValueError("Expected unnoised shares")
-    if stats is None:
-        stats = {}
-    stats.update(
-        primary=0,
-        arithmetic_failed=0,
-        allocations_passed=0,
-        solver_passed=0,
-        solver_failed=0,
-        time_budget=0,
-        solver_budget=0,
-        unresolved=0,
+    ranges = CountRanges(
+        weights,
+        memberships,
+        source_household_id,
+        outcomes,
+        prior=prior,
+        protection_households=protection_households,
+        time_budget_s=time_budget_s,
+        limits=limits,
+        settings=settings,
     )
-    groups = _Groups(weights, memberships, source_household_id, outcomes)
-    withheld, published = _tables(table, prior)
-    if withheld.keys() - outcomes.keys():
-        raise ValueError("Missing outcomes for a withheld share")
-    # Reuse proofs only for identical allocation problems. A difference in
-    # the truth, a withheld row or a prior interval separates the swaps.
-    cache = {}
-    for k in sorted(withheld):
-        signature = (
-            groups.truth[k].tobytes(),
-            tuple((c.location, c.family) for c in sorted(withheld[k])),
-            tuple((c.location, c.family, lo, hi) for c, lo, hi in published[k]),
-        )
-        if signature in cache:
-            cache[signature].keys.append(k)
-        else:
-            cache[signature] = _System(
-                groups, k, withheld[k], published[k], settings, protection_households
-            )
-    systems = cache.values()
-    stats["primary"] = sum(len(s.pending()) * len(s.keys) for s in systems)
-    prepared = monotonic()
-    stats["setup_s"] = prepared - start
-    for system in systems:
-        for t in system.pending():
-            _arithmetic(system, t)
-            if t.step:
-                stats["arithmetic_failed"] += len(system.keys)
-    del groups.overlap
-    arithmetic = monotonic()
-    stats["arithmetic_s"] = arithmetic - prepared
-    for system in systems:
-        # Vary the partition of margins. Two records that could not trade
-        # within a joint income and wealth group may do so across groups.
-        for axis in ("", "income", "wealth"):
-            if not system.pending() or monotonic() >= end:
-                break
-            _cycles(system, end, stats, axis)
-        for t in system.pending():
-            if monotonic() >= end:
-                break
-            if not t.step:
-                _construct(system, t, end, stats)
-    constructed = monotonic()
-    stats["allocations_s"] = constructed - arithmetic
-    solver_end = min(end, constructed + solver_budget_s)
-    for system in systems:
-        _solve(system, solver_end, stats)
-    solved = monotonic()
-    stats["solver_s"] = solved - constructed
-    findings = []
-    for system in systems:
-        for targets in system.targets.values():
-            for t in targets:
-                if t.step in ("allocations", "solver") and t.maximum - t.minimum >= t.required:
-                    continue
-                if not t.step:
-                    if solved >= solver_end:
-                        t.step = "time_budget" if solver_end == end else "solver_budget"
-                    else:
-                        t.step = "unresolved"
-                    stats[t.step] += len(system.keys)
-                rows = system.candidates(t)
-                for reform, year in system.keys:
-                    findings.append(
-                        _Finding(
-                            replace(t.cell, reform=reform, year=year),
-                            "complement" if t.complement else "category",
-                            t.required,
-                            t.lower,
-                            t.upper,
-                            (t.minimum, t.maximum),
-                            t.step,
-                            tuple(replace(c, reform=reform, year=year) for c in rows),
-                        )
-                    )
-    stats["total_s"] = monotonic() - start
-    return sorted(findings, key=lambda f: f.cell)
+    return ranges.check(table, stats=stats)

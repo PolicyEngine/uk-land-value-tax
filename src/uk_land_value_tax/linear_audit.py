@@ -35,9 +35,9 @@ def is_known_other(reform):
     return reform in _ZERO_PARTS
 
 
-def known_packages(identities, packages):
+def known_packages(identities, packages, areas):
     """A national package is fixed if its parts sum to a known total plus zero."""
-    return {
+    known = {
         replace(row, family=FAMILY_CHANGE)
         for row, terms in identities.items()
         for whole, parts in packages
@@ -45,6 +45,18 @@ def known_packages(identities, packages):
         and is_known_other(f"{whole}.other")
         and set(parts) == {*terms, f"{whole}.other"}
     }
+    # A one-region table can repeat the national selector under another
+    # name. The same identity then fixes both averages. Check the actual
+    # weights so a level with unassigned records cannot qualify by size.
+    for cell in tuple(known):
+        national = areas[cell.level].record_weights([cell.area])
+        for level, geography in areas.items():
+            if level == cell.level or geography.n_areas != 1:
+                continue
+            (code,) = geography.area_codes
+            if np.array_equal(geography.record_weights([code]), national):
+                known.add(replace(cell, level=level, area=code))
+    return known
 
 
 def change_vectors(reforms, packages, aliases):
@@ -237,7 +249,7 @@ def exposures(areas, cells, withheld, packages, aliases, identities=None, fixed=
     for parts in identities.values():
         reforms.update(parts)
     changes = change_vectors(reforms, packages, aliases)
-    national = known_packages(identities, packages)
+    fixed_packages = known_packages(identities, packages, areas)
     systems = defaultdict(dict)
     # A known zero sum adds a row to the span even when none of its parts
     # is published. Use the same weighted selector as other rows at its
@@ -248,7 +260,7 @@ def exposures(areas, cells, withheld, packages, aliases, identities=None, fixed=
         if cell.family == FAMILY_CHANGE:
             # These averages are known even when withheld. The equations
             # above already include them, so neither is a target or a choice.
-            if is_known_other(cell.reform) or cell in national:
+            if is_known_other(cell.reform) or cell in fixed_packages:
                 continue
             systems[cell.year, None][cell] = changes[cell.reform]
         else:

@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from collections import Counter, defaultdict
+from collections import defaultdict
 from dataclasses import replace
 from functools import cache
-from itertools import product
+from itertools import islice, product
 from pathlib import Path
 
 import numpy as np
@@ -34,14 +34,16 @@ from policyengine.disclosure.schema import (
 
 from .linear_audit import Cell, exposures, is_known_other, known_packages
 from .protection import (
+    DEFAULT_LIMITS,
     DEFAULT_PROTECTION_HOUSEHOLDS,
-    DEFAULT_SOLVER_BUDGET_S,
     DEFAULT_TIME_BUDGET_S,
-    check_protection,
+    CountRanges,
 )
 from .swap import SCENARIOS
 
 MAX_ROUNDS = 32
+DEFAULT_CANDIDATE_LIMIT = 8
+DEFAULT_STALLED_ROUNDS = 4
 _SHARE_ESTIMATE = ["level", "area_code", "reform", "year", "outcome", "value", "lo", "hi"]
 
 
@@ -231,22 +233,34 @@ def _with_rounding(shares, bases):
     return numeric.merge(bases, on=_SHARE_ESTIMATE, how="left", validate="one_to_one")
 
 
-def _ranked_rows(findings, areas, sources):
-    """Prefer smaller groups, then rows that address more findings."""
+def _withhold(release, additions, reason):
+    """Apply one check's choices, including linked rows."""
+    for cell in sorted(additions):
+        release.withhold(
+            level=cell.level,
+            area_code=cell.area,
+            reform=cell.reform,
+            year=cell.year,
+            outcome=AVERAGE_CHANGE if cell.family == FAMILY_CHANGE else cell.family,
+        )
 
-    @cache
-    def households(location):
-        level, area = location
-        records, _ = areas[level].area_records(area)
-        return len(np.unique(sources[records]))
 
-    frequency = Counter(row for f in findings for row in f.rows)
-
-    def priority(row):
-        return households(row.location), -frequency[row], row
-
-    for finding in findings:
-        yield finding, sorted(finding.rows, key=priority)
+def _count_choice(finding, choices, ranges, limit, stats):
+    """Try distinct withdrawals in the order supplied by the range check."""
+    first = None
+    for batch in islice(choices, limit):
+        if first is None:
+            first = batch
+        if ranges.clears(finding, batch):
+            return batch
+    if first is not None:
+        stats["fallbacks"] += 1
+        return first
+    raise DisclosureError(
+        f"No progress for {finding.cell} ({finding.side}, {finding.step}). "
+        f"No eligible published row "
+        f"after excluding prior rows and known identities: {finding.rows}"
+    )
 
 
 def resolve(
@@ -258,16 +272,21 @@ def resolve(
     rates=None,
     select=None,
     max_rounds=MAX_ROUNDS,
+    candidate_limit=DEFAULT_CANDIDATE_LIMIT,
+    stalled_rounds=DEFAULT_STALLED_ROUNDS,
     protection_households=DEFAULT_PROTECTION_HOUSEHOLDS,
     time_budget_s=DEFAULT_TIME_BUDGET_S,
-    solver_budget_s=DEFAULT_SOLVER_BUDGET_S,
+    limits=DEFAULT_LIMITS,
     protection_counts=None,
 ):
     """Close primary suppressions and recheck each batch until the public rows are safe."""
+    for name, limit in (("candidate_limit", candidate_limit), ("stalled_rounds", stalled_rounds)):
+        if type(limit) is not int or limit < 1:
+            raise ValueError(f"{name} must be a positive integer")
     tiers = _initial_tiers(release)
     aliases = _aliases({c.reform for c in tiers}, rates)
     identities = _revenue_identities(areas, tiers)
-    national = known_packages(identities, packages)
+    fixed_packages = known_packages(identities, packages, areas)
     withheld = {c for c, tier in tiers.items() if tier == WITHHELD}
     runs = {(c.level, c.reform, c.year) for c in tiers}
     level_reforms = {(level, reform) for level, reform, _ in runs}
@@ -325,25 +344,22 @@ def resolve(
                             stack.append(other)
         return result
 
-    def apply(batch):
+    def apply(batch, reason):
         additions = closure(batch) - withheld
         if additions & locked:
             raise DisclosureError("Cannot withhold a cell in a prior publication")
-        for cell in sorted(additions):
-            release.withhold(
-                level=cell.level,
-                area_code=cell.area,
-                reform=cell.reform,
-                year=cell.year,
-                outcome=AVERAGE_CHANGE if cell.family == FAMILY_CHANGE else cell.family,
-            )
+        _withhold(release, additions, reason)
         withheld.update(additions)
 
-    def choose(candidates, finding=None):
+    def choices(candidates, *, layer=False):
+        seen = set()
         for cell in candidates:
-            if (
+            # The layer also checks containment of known zero averages.
+            # Withhold those when requested, but they cannot change what
+            # the joint audit or count-range check can determine.
+            if not layer and (
                 cell in identities
-                or cell in national
+                or cell in fixed_packages
                 or (cell.family == FAMILY_CHANGE and is_known_other(cell.reform))
             ):
                 continue
@@ -355,19 +371,10 @@ def resolve(
                 candidate = replace(cell, family=family)
                 if candidate in withheld:
                     continue
-                targets = closure(breakdown(candidate))
-                if not targets & locked:
-                    return targets
-        if finding is not None:
-            if not finding.rows:
-                raise DisclosureError(
-                    f"No published row can be withheld for {finding.cell} ({finding.step})"
-                )
-            raise DisclosureError(
-                f"Cannot protect {finding.cell} ({finding.side}, {finding.step}) "
-                f"without withholding a prior row: {finding.rows}"
-            )
-        raise DisclosureError("Cannot withhold a prior cell or a known identity")
+                targets = frozenset(closure(breakdown(candidate)) - withheld)
+                if not targets & locked and targets not in seen:
+                    seen.add(targets)
+                    yield targets
 
     @cache
     def children(inner, outer):
@@ -405,10 +412,12 @@ def resolve(
     for cell in withheld:
         if cell.level.startswith("constituency_by_"):
             initial.update(breakdown(cell))
-    apply(initial)
-    inputs = None
+    apply(initial, "layer")
+    ranges = None
+    repeats = {}
     for round_number in range(max_rounds + 1):
-        pending = set()
+        pending = {"layer": set(), "joint": set(), "count": set()}
+        reported = set()
         for finding in release.check():
             # Acknowledgement is by code in the shared API. Enforce the
             # reviewed names for every finding, even a non-blocking one.
@@ -420,8 +429,12 @@ def resolve(
                 continue
             if finding.code not in (RECOVERABLE_PARENT, RECOVERABLE_REMAINDER):
                 raise DisclosureError(f"Blocking disclosure finding: {finding.code}")
-            pending.update(choose(candidates(finding)))
-        if not pending:
+            parent = Cell(
+                finding.group_level, finding.group, finding.reform, finding.year, finding.family
+            )
+            reported.add((parent, finding.level, finding.code))
+            pending["layer"].update(next(choices(candidates(finding), layer=True), ()))
+        if not reported:
             frame = select() if select else release.to_public().to_frame()
             selection = _selection(frame)
             hidden = {cell for cell, suppressed in selection.items() if suppressed}
@@ -433,37 +446,66 @@ def resolve(
             for target, witness in exposures(
                 areas, cells, hidden, packages, aliases, identities, fixed
             ):
-                pending.update(choose(_secondary_candidates(target, witness)))
+                # A different published side of a joint equation is a new
+                # finding, even when it determines the same target.
+                reported.add((target, tuple(sorted(witness)), "joint"))
+                if witness:
+                    pending["joint"].update(
+                        next(choices(_secondary_candidates(target, witness)), ())
+                    )
             shares = frame.loc[frame.outcome.isin(SHARE_OUTCOMES)]
             # Both checks use this projection. Apply their choices together
             # before asking the shared layer to check the next selection.
             if not shares.empty:
-                if inputs is None:
-                    inputs = _share_inputs(release, areas, shares)
-                weights, memberships, sources, outcomes, bases = inputs
-                stats = {}
-                findings = check_protection(
-                    weights,
-                    memberships,
-                    sources,
-                    _with_rounding(shares, bases),
-                    outcomes,
-                    prior=[_with_rounding(table, bases) for table in earlier],
-                    settings=release.settings,
-                    protection_households=protection_households,
-                    time_budget_s=time_budget_s,
-                    solver_budget_s=solver_budget_s,
-                    stats=stats,
-                )
+                if ranges is None:
+                    weights, memberships, sources, outcomes, bases = _share_inputs(
+                        release, areas, shares
+                    )
+                    ranges = CountRanges(
+                        weights,
+                        memberships,
+                        sources,
+                        outcomes,
+                        prior=[_with_rounding(table, bases) for table in earlier],
+                        settings=release.settings,
+                        protection_households=protection_households,
+                        time_budget_s=time_budget_s,
+                        limits=limits,
+                    )
+                stats = {"fallbacks": 0}
+                for finding in ranges.check(_with_rounding(shares, bases), stats=stats):
+                    reported.add((finding.cell, finding.side, finding.step))
+                    pending["count"].update(
+                        _count_choice(
+                            finding, choices(finding.rows), ranges, candidate_limit, stats
+                        )
+                    )
                 if protection_counts is not None:
+                    stats["trial_solver_calls"] = ranges.trial_calls
                     protection_counts.append(
                         {k: v for k, v in stats.items() if not k.endswith("_s")}
                     )
 
-                for finding, rows in _ranked_rows(findings, areas, sources):
-                    pending.update(choose(rows, finding))
-            if not pending:
+            if not reported:
                 return frame
+        # A layer finding postpones the other checks. It does not establish
+        # that a previously reported count or joint finding has cleared.
+        previous = repeats
+        repeats = {key: previous.get(key, 0) + 1 for key in reported}
+        if pending["layer"]:
+            for key, n in previous.items():
+                if key[2] not in (RECOVERABLE_PARENT, RECOVERABLE_REMAINDER):
+                    repeats[key] = n
+        stalled = [key for key, n in repeats.items() if n > stalled_rounds]
+        if not any(pending.values()) or stalled:
+            raise DisclosureError(
+                f"No progress on disclosure findings (prior rows and known identities excluded): "
+                f"{sorted(stalled or reported, key=str)}"
+            )
         if round_number == max_rounds:
-            raise DisclosureError("Disclosure check exceeded the round limit")
-        apply(pending)
+            raise DisclosureError(
+                f"Disclosure check exceeded the round limit: {sorted(reported, key=str)}"
+            )
+        for reason, batch in pending.items():
+            if batch:
+                apply(batch, reason)

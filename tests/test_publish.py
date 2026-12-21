@@ -1,6 +1,7 @@
 """Joint release checks on illustrative synthetic households only."""
 
 import json
+import time
 from dataclasses import replace
 
 import numpy as np
@@ -100,7 +101,18 @@ def test_valid_public_files(published):
     counts = meta["disclosure"].pop("protection_counts")
     assert counts and counts[-1]["primary"] > 0
     for step in counts:
-        assert step["primary"] == sum(v for k, v in step.items() if k != "primary")
+        assert step["primary"] == sum(
+            step[k]
+            for k in (
+                "arithmetic_failed",
+                "allocations_passed",
+                "solver_passed",
+                "solver_failed",
+                "unresolved",
+            )
+        )
+        assert step["solver_calls"] <= 2048
+        assert 0 <= step["fallbacks"] <= step["primary"]
     assert counts[-1]["primary"] == counts[-1]["allocations_passed"] + counts[-1]["solver_passed"]
     assert meta["disclosure"] == {
         "min_sources": 10,
@@ -111,7 +123,12 @@ def test_valid_public_files(published):
         "noise": False,
         "protection_households": 10,
         "time_budget_s": 1200,
-        "solver_budget_s": 120,
+        "node_limit": 128,
+        "solver_call_limit": 2048,
+        "solver_record_limit": 5000,
+        "allocation_step_limit": 10000,
+        "candidate_limit": 8,
+        "stalled_rounds": 4,
     }
     assert not frame.area_code.str.startswith("N").any()
     other = frame.loc[frame.reform.str.endswith(".other") & (frame.tier != "withheld")]
@@ -287,6 +304,25 @@ def test_thin_component_cannot_be_recovered_by_subtracting_other_parts(published
     assert {B, f"{B}.council_tax", f"{B}.land_value_tax", f"{B}.other"} & hidden
     if f"{B}.council_tax" in hidden:
         assert f"{A}.council_tax" in hidden
+
+
+def test_a_slower_clock_gives_the_same_csv_or_stops_publication(published, tmp_path, monkeypatch):
+    results, paths, _ = published
+    now = 0.0
+    tick = 0.01
+
+    def slow_clock():
+        nonlocal now
+        now += tick
+        return now
+
+    monkeypatch.setattr(time, "monotonic", slow_clock)
+    repeated = write_synthetic(tmp_path / "slow", results)
+    assert repeated["results"].read_bytes() == paths["results"].read_bytes()
+    tick = 1300.0
+    with pytest.raises(disclosure.DisclosureError, match="time limit during setup"):
+        write_synthetic(tmp_path / "stopped", results)
+    assert not (tmp_path / "stopped" / "results.csv").exists()
 
 
 def test_record_order_and_prior_publication(published, tmp_path):
