@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/PolicyEngine/uk-land-value-tax/schemas/constituency_results.v1.json",
+  "title": "Published constituency results for a land value tax swap (v1)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "illustrative", "provenance", "scenario", "geography", "rows"],
+  "properties": {
+    "schema_version": {"const": "1"},
+    "illustrative": {"type": "boolean", "description": "true for synthetic or placeholder data; every view shows an 'Illustrative data' banner when true"},
+    "provenance": {
+      "type": "object",
+      "required": ["microcosm_release", "engine", "land_dataset_commit", "built_at"],
+      "properties": {
+        "microcosm_release": {"type": "string"},
+        "engine": {"type": "object", "required": ["policyengine", "policyengine_uk"], "properties": {"policyengine": {"type": "string"}, "policyengine_uk": {"type": "string"}}},
+        "land_dataset_commit": {"type": "string"},
+        "built_at": {"type": "string"},
+        "disclosure": {"type": "object", "description": "receipt from the disclosure pass: rule version, floor, counts withheld by rule"}
+      }
+    },
+    "scenario": {
+      "type": "object",
+      "required": ["id", "label", "lvt_rate", "revenue_neutral", "replaces", "year"],
+      "properties": {
+        "id": {"type": "string"},
+        "label": {"type": "string"},
+        "lvt_rate": {"type": "number", "minimum": 0},
+        "revenue_neutral": {"type": "boolean"},
+        "replaces": {"type": "array", "items": {"enum": ["council_tax", "stamp_duty_land_tax"]}, "minItems": 1, "uniqueItems": true},
+        "year": {"type": "integer"}
+      }
+    },
+    "geography": {"const": "westminster_2024"},
+    "rows": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["code", "name", "withheld"],
+        "properties": {
+          "code": {"type": "string", "pattern": "^(E14|W07|S14|N05)[0-9]{6}$"},
+          "name": {"type": "string"},
+          "households": {"type": ["number", "null"], "description": "weighted households"},
+          "mean_net_change_gbp": {"type": ["number", "null"], "description": "mean change in household net income, £ per year"},
+          "share_better_off": {"type": ["number", "null"], "minimum": 0, "maximum": 1, "description": "gain of more than £1 a year"},
+          "share_worse_off": {"type": ["number", "null"], "minimum": 0, "maximum": 1, "description": "loss of more than £1 a year"},
+          "mean_lvt_gbp": {"type": ["number", "null"]},
+          "mean_council_tax_gbp": {"type": ["number", "null"]},
+          "mean_land_value_gbp": {"type": ["number", "null"]},
+          "withheld": {"type": "boolean", "description": "true when the disclosure pass withholds the row; every numeric field is then null"},
+          "withheld_reason": {"type": ["string", "null"], "enum": [null, "floor", "differencing", "partner"]}
+        }
+      }
+    }
+  }
+}

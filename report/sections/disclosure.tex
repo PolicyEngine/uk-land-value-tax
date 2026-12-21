@@ -1,0 +1,24 @@
+\section{Disclosure and publication}
+\label{sec:disclosure}
+
+We model each constituency using survey households from across its region. A constituency figure describes the modelled population. It does not describe anyone surveyed there.
+
+We will use PolicyEngine's shared disclosure checks for the tables and map \citep{disclosure}. Before publication we will check the release as a whole, then validate its public table. The separate land dataset for local authorities uses administrative data and published totals, so it contains no survey household contributions.
+
+\subsection{Protecting households}
+
+We normally need at least \sourceFloor{} distinct survey households contributing to a figure. Copies of a household count once. For a share, the check covers both groups, such as households that gain and those that do not.
+
+If no survey household contributes, the layer can report zero with a zero-width interval, subject to checks on the underlying sample. For example, a zero share gaining means no household in the sample gained. Households in the population may still gain.
+
+When the layer applies its dominance checks, no household may account for more than \topShare{} of the figure by size. A reader must also be unable to work out any household's contribution to within \restShare{}, even if the reader knows their own contribution.
+
+Subtraction can reveal a figure. For example, subtracting all but one constituency from a region could reveal the remaining constituency. The same rules apply to remainders from subtracting areas, components of a swap or figures in earlier releases. We will withhold further cells and repeat the checks if necessary.
+
+\subsection{Reading the estimates}
+
+We show a \intervalCoverage{} interval with each estimate. The bootstrap resamples survey households, keeping the calibration weights fixed. The intervals leave out uncertainty from calibrating those weights, so they can understate uncertainty.
+
+We round estimates to the order of magnitude of their standard error and round the interval outwards on the same scale. Unequal weights reduce the effective sample size. For estimates from an area-by-household weight matrix, the layer withholds non-empty cells that fall below \effectiveFloor{}. With one area and one weight per record, a low effective sample alone leads to an \emph{approximate} estimate. An asterisk marks approximate estimates that pass the disclosure checks in either case.
+
+The printed report shows \emph{withheld} without a value, interval or reason. The public file gives the generic reason code \texttt{disclosure\_control}. A cell outside the analysis reads \emph{not modelled}.

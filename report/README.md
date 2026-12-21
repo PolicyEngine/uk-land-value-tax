@@ -1,0 +1,178 @@
+# The constituency report
+
+This draft compares two annual land value tax rates. One replaces net council
+tax on main residences. The other also replaces residential stamp duty land
+tax. The report follows the LaTeX style of the
+[July paper](https://github.com/PolicyEngine/uk-lvt-paper).
+
+## Build and check
+
+Run these commands from the repository root with Python, Poppler and a LaTeX
+engine on the path.
+
+```sh
+python report/make_macros.py --check
+bash report/compile.sh
+bash scripts/check_report.sh --pdf report/build/main.pdf
+```
+
+The build looks for latexmk, pdflatex and Tectonic in that order. Set
+`REPORT_ENGINE` to select one for both the build and the guard. Keep
+`main.log` beside `main.pdf`. Tectonic keeps the log with `--keep-logs`.
+
+The guard checks the generated file against the recorded JSON. It builds
+a temporary copy with result macros and generated numerical metadata
+(stamp, coverage count and disclosure settings) replaced by `TBD`.
+Poppler extracts the printed text with `pdftotext -layout`. The guard
+checks amounts and numerical assignments first, then flags every remaining
+unexplained number, including bare table cells and numbers in maths.
+
+The following numbers have a defined use in the report.
+
+- TeX uses Roman numerals for section, subsection, figure, table, equation,
+  footnote and page counters in this temporary build. This also covers
+  automatic cross-references. Written references need a label such as
+  “Figure 1”, “Equation (2)” or “page 3”.
+- Calendar and citation years from 1900 to 2099 may have a citation
+  suffix or a two-digit tax-year ending. Dates may use ISO order or a
+  day followed by a month name and year. A three-part software version
+  may include a release suffix.
+- The references list allows volume, issue, page ranges and report numbers,
+  the cited FOI identifier, project issue, draft and workstream numbers,
+  and “21st century” in a cited title. The data sources use the specific
+  series identifiers CTSOP1.1, CTSOP3.1, CTSOP4.1, TS054, MJF7, MJF8,
+  E44N, E44R and E46Y.
+- The geography has 650 seats and 12 regions. The three group definitions
+  cover tenths 1 to 3, 4 to 7 and 8 to 10. The guard matches the wording
+  around those numbers. It never exempts single digits in general.
+- [design_values.json](design_values.json) records the exact phrase and
+  reason for the annual gain or loss threshold. Each entry covers one
+  occurrence and an unused entry fails the check.
+
+Poppler cannot read numbers in images. A count that looks exactly like
+an allowed year can still pass. Review the rendered pages as well.
+The source check covers the restricted words in `main.tex` and `sections/`,
+including comments.
+
+The guard also reads the last LaTeX pass for unresolved citations and
+references. With `--pdf` it checks the supplied PDF and its log too.
+Before release, run the stricter check.
+
+```sh
+bash scripts/check_report.sh --pdf report/build/main.pdf --final
+```
+
+This builds another clean copy using current sources and actual result
+macros. The supplied PDF's extracted layout text must match that fresh
+build exactly, including whitespace and page breaks. Use the same engine
+and packages for both. This comparison leaves the supplied PDF untouched
+and does not compare graphics or PDF metadata.
+
+The final check also requires non-illustrative results, readable text, the
+report title and the full SHA256 of the current JSON in the printed stamp. It rejects
+unfinished notes in the source, draft markers, the illustrative banner
+and missing figures. The checked-in draft intentionally fails this check.
+CI runs the draft check and uploads the built PDF.
+
+## Update the results
+
+[results/synthetic_stub.json](results/synthetic_stub.json) supplies the
+current illustrative report. All result values are null. The report prints
+`TBD` for these and marks each page as illustrative.
+
+```sh
+python report/make_macros.py path/to/results.json
+python report/make_macros.py
+```
+
+The first command selects an input. The second refreshes the file named
+in the header of `results/macros.tex`. A new output defaults to the stub.
+Give an explicit path to repair a broken header or to switch from recorded
+non-illustrative results to illustrative data. Keep the input in this
+repository so `--check` can verify the path, digest and generated text.
+Never edit the macros by hand.
+
+The report's own JSON has format `uk-lvt-report-results`, version 2.
+It carries a boolean `illustrative`, a `stamp`, the release metadata fields
+described below and the exact set of result macros the report uses in
+`values`. Each swap needs separate values for the government and NPISH
+land it excludes. The illustrative input leaves all four fields blank.
+A non-illustrative stamp needs these fields.
+
+| Field | Required format |
+| --- | --- |
+| `microcosm_release` | Alphanumeric identifier containing a digit, with optional hyphen, underscore or dot separators |
+| `engine.policyengine`, `engine.policyengine_uk` | Three numeric version components, optionally with a pre-release, post-release or development suffix |
+| `land_dataset_commit` | Full 40-character hexadecimal commit ID |
+| `built_at` | ISO date and time including seconds and a UTC designator or offset |
+
+The generator checks the format and rejects placeholder stamps. The pipeline
+must verify the underlying release and versions. Scalar formats are
+`number`, `count`, `gbp`, `gbp_bn`, `gbp_tn`, `percent` and `points`.
+Scalar percentages use percentage units.
+
+## Tables and disclosure
+
+The report JSON is a presentation input. Published data will come from the
+[shared disclosure layer](https://github.com/PolicyEngine/policyengine.py/blob/main/docs/disclosure.md).
+The public v2 files are `results.csv` and `results.meta.json`. The upstream
+release must pass the disclosure checks and public file validation. This
+draft does not run those checks or convert the public files to report JSON.
+
+Carry these top-level fields from the release metadata into the report JSON.
+
+- `northern_ireland` selects the national area. `exclude` gives Great Britain
+  (K03000001). The report shows the 18 Northern Ireland seats together
+  below each ranking and marks them, the region and its groups “not modelled”.
+  `replace_domestic_rates` gives the United Kingdom (K02000001). In both
+  cases the ranking thresholds use UK-wide tenths including Northern Ireland.
+  The historical macro name `resTabUK` denotes the national table.
+- `disclosure` supplies `min_sources`, `max_top_share`, `min_rest_share`
+  and `interval`. The last three are fractions. The illustrative JSON
+  records the shared defaults. If the layer supplies its separate matrix
+  threshold `min_n_eff`, the report prints it. Otherwise it describes the
+  effective-sample requirement without assuming it equals the source count.
+
+Keep the public `area_code` on constituency rows. When the run excludes Northern
+Ireland, the generator recognises seat codes starting N05, region N92000002
+and the stub's Northern Ireland region and group labels. Those rows take
+nulls or explicit `not_modelled` cells. An estimate in them fails generation.
+
+In [make_macros.py](make_macros.py), `TABLES` fixes the outcomes and their
+order for each table. `COLUMNS` gives each outcome's unit and printed
+heading. The generator checks the input columns against these definitions
+and writes the headings and rows together. Mean changes use pounds per
+year. Table shares use fractions, which the generator converts to
+percentages, including both interval bounds.
+
+This illustrative excerpt shows a table entry in `values`.
+
+```json
+{
+  "resTabRegion": {
+    "kind": "table",
+    "columns": [
+      {"id": "average_change", "unit": "gbp_per_year"},
+      {"id": "share_gaining", "unit": "fraction"},
+      {"id": "share_losing", "unit": "fraction"}
+    ],
+    "rows": [
+      {
+        "label": "Example region",
+        "values": [
+          {"tier": "reported", "value": -40, "lo": -50, "hi": -30},
+          {"tier": "approximate", "value": 0.12, "lo": 0.10, "hi": 0.14},
+          {"tier": "withheld"}
+        ]
+      }
+    ]
+  }
+}
+```
+
+Reported and approximate cells carry the released estimate and its published
+interval. An asterisk marks approximate figures. A withheld cell prints
+only “withheld”. For areas outside the analysis use the report-only cell
+`{"tier": "not_modelled"}`, which prints “not modelled”. Neither state
+can carry an estimate or interval. A plain null within the modelled area
+fails in non-illustrative results.
