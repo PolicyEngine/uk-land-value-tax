@@ -32,3 +32,9 @@ dist/
 # Jupyter
 .ipynb_checkpoints/
 .vercel
+
+# Constituency analysis: internal tables, local previews and report builds never get committed
+.internal/
+dashboard/.local-preview/
+report/build/
+.hypothesis/
