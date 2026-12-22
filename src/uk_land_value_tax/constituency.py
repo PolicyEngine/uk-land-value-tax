@@ -321,7 +321,11 @@ def build_internal_table(
     arrays: Mapping[str, Iterable],
     constituency_names: Mapping[str, str] | None = None,
 ) -> list[dict]:
-    """Internal checks include named empty seats and count each source once."""
+    """Internal checks include named empty seats and count each source once.
+
+    Without households in Northern Ireland the tables cover Great Britain, so
+    named seats there are left out too.
+    """
     frame = _household_frame(arrays)
     region_of = (
         frame[[CONSTITUENCY, REGION]].drop_duplicates().set_index(CONSTITUENCY)[REGION].to_dict()
@@ -332,6 +336,11 @@ def build_internal_table(
         )
         if malformed:
             raise ValueError(f"{malformed} malformed constituency codes in the names lookup")
+        if UK_CODE not in set(frame[NATIONAL]):
+            constituency_names = {
+                code: name for code, name in constituency_names.items()
+                if nation_of(code) != NATION_CODES["N"]
+            }
         for code in constituency_names:
             region = region_of_constituency_code(str(code))
             if region is not None:

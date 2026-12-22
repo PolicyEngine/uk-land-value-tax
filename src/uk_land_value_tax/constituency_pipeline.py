@@ -112,8 +112,6 @@ def run(
         land_variable=land_variable,
         northern_ireland=northern_ireland,
     )
-    if names is not None and northern_ireland == "exclude":
-        names = {code: name for code, name in names.items() if not code.startswith("N05")}
     rows = build_internal_table(result.arrays, constituency_names=names)
 
     built_at = built_at or datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")

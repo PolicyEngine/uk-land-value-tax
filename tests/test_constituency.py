@@ -277,6 +277,20 @@ def test_the_national_row_is_the_uk_only_with_northern_ireland():
     assert (national["code"], national["name"]) == ("K02000001", "United Kingdom")
 
 
+@pytest.mark.parametrize("seat", ["N05000001", "N05000018"])
+def test_listed_northern_ireland_seats_need_northern_ireland_households(seat):
+    arrays = small_population()
+    names = {code: code for code in [*arrays["constituency"], "S14000001", seat]}
+    tables = by_key(build_internal_table(arrays, constituency_names=names))
+    assert ("national", "K03000001") in tables and ("constituency", "S14000001") in tables
+    assert not [code for _, code in tables if code.startswith("N")]
+
+    arrays["constituency"][-1], arrays["region"][-1] = "N05000002", "N92000002"
+    names["N05000002"] = "Synthetic Across"
+    tables = by_key(build_internal_table(arrays, constituency_names=names))
+    assert ("national", "K02000001") in tables and ("constituency", seat) in tables
+
+
 def test_a_malformed_listed_constituency_is_refused():
     with pytest.raises(ValueError, match="malformed constituency codes in the names lookup"):
         build_internal_table(
