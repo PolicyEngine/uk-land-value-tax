@@ -182,12 +182,26 @@ def test_cli_records_the_measured_float32_gap(
     weights = households["household_weight"]
     target = weights @ council_tax_removed(households)
     (path,) = output.glob("*.table.json")
-    scenario = json.loads(path.read_text())["scenario"]
+    table = json.loads(path.read_text())
+    scenario = table["scenario"]
     lvt = scenario["lvt_rate"] * households["land_value"].to_numpy(np.float32)
     expected = abs(weights @ lvt - target) / target
     assert 0 < expected < scenario["revenue_relative_tolerance"]
     assert scenario["revenue_relative_gap"] == pytest.approx(expected)
     assert scenario["revenue_neutral"] is True
+    gap = np.abs(lvt - scenario["lvt_rate"] * households["land_value"]).max()
+    assert table["closed_form_gap_gbp"] == pytest.approx(gap) and gap > 0
+
+
+def test_cli_refuses_to_replace_domestic_rates(
+    internal_root, mocked_engine, pinned_engine_versions, capsys
+):
+    manifest, data = write_synthetic_release(internal_root)
+    output = internal_root / ".internal"
+    extra = ("--northern-ireland", "replace_domestic_rates")
+    assert cli.main(cli_args(manifest, data, output, *extra)) == 2
+    assert "not built yet" in capsys.readouterr().err
+    assert not output.exists()
 
 
 def test_cli_writes_nothing_if_the_engine_ignores_the_lvt_rate(

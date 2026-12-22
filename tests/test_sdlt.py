@@ -36,6 +36,8 @@ class SyntheticDutyRun:
 
 
 def test_reform_zeroes_every_residential_bracket_and_only_residential_revenue():
+    # The brackets policyengine-uk 3.11.1 has. A bracket added later would stop a
+    # run in check_sdlt_reform if any household still paid tax in it.
     root = "gov.hmrc.stamp_duty"
     expected = {f"{root}.statistics.residential.corporate.revenue": 0}
     for schedule, brackets in [
