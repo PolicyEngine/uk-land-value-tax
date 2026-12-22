@@ -12,7 +12,7 @@ export default function Figure({ figure, measure }) {
         <span
           key={note}
           className={note === APPROXIMATE_MESSAGE
-            ? "mt-1 block rounded bg-amber-50 px-1 text-xs font-semibold text-slate-800"
+            ? "mt-1 inline-block rounded bg-amber-50 px-1 text-xs font-semibold text-slate-800"
             : "mt-1 block text-xs leading-5 text-slate-600"}
         >
           {note}
