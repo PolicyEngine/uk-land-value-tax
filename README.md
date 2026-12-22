@@ -144,7 +144,7 @@ The parts of each change (council tax, stamp duty, land value tax) aren't publis
 
 The checks assume a reader doesn't already know survey households' weights and locations. A reader who did could sometimes narrow down a withheld share from the share for its region.
 
-The checks don't compare the two swaps with each other. Subtracting one swap's average from the other's leaves the stamp duty relief less the difference in land value tax, which can rest mostly on a few buyers. Settle how to protect that before publishing real results.
+A reader can also subtract one swap's average from the other's. That leaves the stamp duty relief less the difference in land value tax, which can rest mostly on a few buyers. So the difference must pass the same rules, and the second swap's average is withheld where it fails. The first swap's figures don't change. This covers averages only: the difference between the two swaps' shares isn't checked.
 
 Real data needs `--confirm-public`.
 
