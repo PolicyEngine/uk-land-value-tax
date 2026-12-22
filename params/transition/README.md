@@ -14,6 +14,19 @@ A call to `run_from_file` uses `council_tax_swap` unless the file names another 
 
 Both swaps use `land_value`, which includes land held directly and the household's share of company land. The simulate step excludes Northern Ireland. It supplies `sdlt_annualised` for households' own residential stamp duty land tax and `residential_corporate_sdlt` for their share of the residential tax paid by companies in the second swap. Both swaps leave non-residential stamp duty land tax and the Scottish and Welsh transaction taxes in place.
 
+To publish a deferral design, pass its folder to `publish --transition-params`. The folder must hold exactly one deferral file. It applies to both swaps unless it names a `scenario`, and must use the revenue-neutral rate. The other designs in the folder are checked but not published.
+
+## The D13 proposal
+
+D13 in issue 20 is a proposal, not a decision. Two folders give its two tests on their own: `d13_pension_age` and `d13_tax_share`. Both are illustrative. The design can't express these parts of the proposal:
+
+- **Either test.** The two tests can apply alone or both together, but not as "one or the other".
+- **Net income.** The 10% share uses gross household income.
+- **Main homes only.** `owner_occupier` limits deferral to owner occupiers, but they can defer the tax on all the land they own directly. `supplied_home_land` covers only the main homes whose land the dataset supplies, so it can't set the limit yet. The 10% test also uses the household's whole land value tax, not the tax on the home.
+- **Repayment on sale or death.** Results cover the first year only.
+
+The proposal doesn't say how much a household may defer. The pension age file defers all the tax on directly owned land. The tax share file defers only the part above 10%.
+
 ## Keys every file shares
 
 | Key | Meaning |

@@ -40,6 +40,7 @@ The comparison figures in this repo should come from two sources only: upstream 
 │   ├── sdlt.py         # Residential household and corporate stamp duty
 │   ├── constituency.py # Internal constituency, region and national checks
 │   ├── publish.py     # Public table, through policyengine's disclosure layer
+│   ├── transition.py   # Deferral, phase-in and alternative rates
 │   ├── constituency_pipeline.py  # verify -> simulate -> tables -> .internal/
 │   └── cli.py          # CLI entrypoint
 ├── tests/
@@ -145,6 +146,18 @@ The parts of each change (council tax, stamp duty, land value tax) aren't publis
 The checks assume a reader doesn't already know survey households' weights and locations. A reader who did could sometimes narrow down a withheld share from the share for its region.
 
 Real data needs `--confirm-public`.
+
+#### Deferral
+
+Add `--transition-params params/transition` to also write `transitions.csv`: the first year of a design that lets some households defer their land value tax. It has the average and relative change and the share still losing, for both swaps, at every level above except constituencies. The metadata gains the file's hash and the design's parameters. Without the option, both other files stay the same. The [parameters](params/transition/README.md) are illustrative.
+
+A reader who subtracts the static table from this one gets the average amount deferred, or the share of households that deferral stops from losing. So those differences must pass the same rule, and the command checks that no failing one can be solved for from the two files together. A figure appears only where `results.csv` shows the static one. Great Britain's average is the exception, since its static value is known to be zero. Protection only ever withholds deferral figures: `results.csv` is settled first.
+
+- The share gaining is left out. With it, a reader could work out how many households deferral moves in or out of no change, often very few.
+- Publish one deferral design per release. Two would show the amount deferred by the few households that only one covers, so the command takes one file, but it can't see what an earlier run published.
+- The two swaps have different rates, so a tax-share test can cover a few households under one swap only. The checks don't compare the swaps with each other, for deferral or for the static table.
+
+Phase-in and alternative rates stay in the code and aren't published. A phase-in year is a fixed share of the full change, so it would add nothing. Results at several rates would let a reader solve for the council tax and land value tax parts separately, and the D13 proposal in issue 20 leaves them out of the first report.
 
 ## Deployment
 

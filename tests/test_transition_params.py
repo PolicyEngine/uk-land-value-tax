@@ -19,6 +19,7 @@ from uk_land_value_tax.transition import (
     AlternativeRatesResult,
     DeferralResult,
     PhaseInResult,
+    load_deferral,
     load_params,
     params_from_dict,
     run_deferral,
@@ -26,7 +27,7 @@ from uk_land_value_tax.transition import (
 )
 
 PARAMS_DIR = Path(__file__).resolve().parents[1] / "params" / "transition"
-PARAM_FILES = sorted(PARAMS_DIR.glob("*.json"))
+PARAM_FILES = sorted(PARAMS_DIR.rglob("*.json"))
 RESULT_TYPES = {
     "deferral": DeferralResult,
     "phase_in": PhaseInResult,
@@ -43,14 +44,14 @@ def test_every_design_has_a_parameter_file():
     assert designs == set(DESIGNS)
 
 
-@pytest.mark.parametrize("path", PARAM_FILES, ids=lambda path: path.name)
+@pytest.mark.parametrize("path", PARAM_FILES, ids=str)
 def test_parameter_files_are_labelled_illustrative(path):
     data = json.loads(path.read_text())
     assert data["illustrative"] is True
     assert "illustrative" in data["description"].lower()
 
 
-@pytest.mark.parametrize("path", PARAM_FILES, ids=lambda path: path.name)
+@pytest.mark.parametrize("path", PARAM_FILES, ids=str)
 def test_each_design_runs_from_its_parameter_file(path):
     households = synthetic_small_households()
     design = json.loads(path.read_text())["design"]
@@ -112,3 +113,24 @@ def test_disabling_the_eligibility_share_in_the_deferral_file():
 
     data["deferred_amount"] = {"mode": "all", "share_of_income": None}
     assert params_from_dict(data).amount_share_of_income is None
+
+
+@pytest.mark.parametrize("folder", [PARAMS_DIR, *sorted(PARAMS_DIR.glob("d13_*"))], ids=str)
+def test_each_folder_holds_one_deferral_design_to_publish(folder):
+    design = load_deferral(folder)
+    assert design.scenarios == ("council_tax_swap", "council_tax_sdlt_swap")
+    assert design.contents["illustrative"] is True
+    result = design.run(synthetic_small_households(), "council_tax_sdlt_swap")
+    assert result.swap.scenario.id == "council_tax_sdlt_swap"
+
+
+def test_only_one_deferral_design_at_the_neutral_rate_can_be_published(tmp_path):
+    with pytest.raises(ValueError, match="found 0"):
+        load_deferral(tmp_path)
+    data = json.loads((PARAMS_DIR / "deferral.json").read_text())
+    (tmp_path / "one.json").write_text(json.dumps({**data, "rate": 0.01}))
+    with pytest.raises(ValueError, match="revenue-neutral rate"):
+        load_deferral(tmp_path)
+    (tmp_path / "two.json").write_text(json.dumps(data))
+    with pytest.raises(ValueError, match="found 2"):
+        load_deferral(tmp_path)
