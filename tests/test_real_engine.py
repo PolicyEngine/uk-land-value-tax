@@ -57,17 +57,21 @@ PEOPLE = pd.DataFrame(
 )
 
 
-@pytest.fixture(scope="module")
-def data_file(tmp_path_factory):
-    path = tmp_path_factory.mktemp("made-up") / "households.h5"
+def write(path, household=HOUSEHOLDS, declared=True):
     with pd.HDFStore(path, mode="w") as store:
         store["person"] = PEOPLE
         store["benunit"] = pd.DataFrame({"benunit_id": [1, 2, 3, 4]})
-        store["household"] = HOUSEHOLDS
+        store["household"] = household
         store["time_period"] = pd.Series(["2024"])
-    with h5py.File(path, "a") as file:
-        file.attrs[ISA_INCOME_CONTRACT_KEY] = json.dumps(ADDITIVE_CONTRACT)
+    if declared:
+        with h5py.File(path, "a") as file:
+            file.attrs[ISA_INCOME_CONTRACT_KEY] = json.dumps(ADDITIVE_CONTRACT)
     return path
+
+
+@pytest.fixture(scope="module")
+def data_file(tmp_path_factory):
+    return write(tmp_path_factory.mktemp("made-up") / "households.h5")
 
 
 def run(path, year=2024, **kwargs):
@@ -107,6 +111,28 @@ def test_the_home_land_factor_scales_property_land_only(data_file):
     )
 
 
+def test_the_home_land_factor_scales_every_regions_share(data_file):
+    def shares(factor):
+        system = run(data_file, home_land_factor=factor)._simulation.tax_benefit_system
+        node = system.parameters("2024").household.wealth.land.intensity.property_wealth_by_region
+        return {region: node[region] for region in node}
+
+    central, scaled = shares(1.0), shares(0.933)
+    assert len(central) == 13  # Twelve regions and UNKNOWN.
+    assert scaled == pytest.approx({region: 0.933 * share for region, share in central.items()})
+
+
+def test_a_file_without_its_isa_declaration_stops_the_run(tmp_path):
+    with pytest.raises(ValueError, match="ISA interest"):
+        run(write(tmp_path / "undeclared.h5", declared=False))
+
+
+def test_land_values_without_their_flag_stop_the_run(tmp_path):
+    unflagged = HOUSEHOLDS.drop(columns="main_residence_land_value_supplied")
+    with pytest.raises(ValueError, match="main_residence_land_value_supplied"):
+        run(write(tmp_path / "unflagged.h5", unflagged))
+
+
 @pytest.mark.parametrize("scenario", ["A", "B"])
 def test_each_scenario_completes_and_balances(data_file, scenario):
     manifest = ReleaseManifest(
@@ -122,4 +148,5 @@ def test_each_scenario_completes_and_balances(data_file, scenario):
     change = result.arrays["reform_net_income"] - result.arrays["baseline_net_income"]
     assert abs(result.arrays["weight"] @ change) < 1e-5 * result.swap.revenue_replaced
     assert 0 < result.supplied_home_land_share < 1
+    assert result.data_year == 2024
     assert len(change) == 3  # Northern Ireland is left out.
