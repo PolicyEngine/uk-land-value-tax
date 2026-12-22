@@ -136,13 +136,15 @@ It has the average and relative change, and the shares gaining, losing and seein
 | Region | yes | yes | no |
 | Great Britain | yes | yes | yes |
 
-One rule protects it: `policyengine.disclosure` withholds a figure that rests on fewer than ten survey households, or mostly on one. Both sides of a share must clear the floor. The layer then checks whether a withheld figure can be worked out from the published ones, and the command withholds more until none can. Income and wealth groups within regions add up two ways, so for those the command treats every published figure as an equation and checks that none of the withheld ones can be solved for. The floor can't be lowered here.
+One rule protects it: `policyengine.disclosure` withholds a figure that rests on fewer than ten survey households, or mostly on one. Both sides of a share must clear the floor. The layer then checks whether a withheld figure can be worked out from the published ones, and the command withholds more until none can. Income and wealth groups within regions add up two ways, so for those the command treats every published figure as an equation and checks that none of the withheld ones can be solved for. A withheld figure also never stands alone in a total. The floor can't be lowered here.
 
 The layer also withholds an average when large gains and losses nearly cancel out, however many households it covers. That always applies to Great Britain's average change, which is zero because each swap is revenue neutral. The checks treat that zero as known to every reader, and the metadata records `revenue_neutral` for each scenario.
 
 The parts of each change (council tax, stamp duty, land value tax) aren't published, because they add up to the change. Income groups within constituencies aren't either. The command counts how many of those would clear a floor of 10 and of 3, and writes the counts to `.internal/`, for the decision in issue 20.
 
 The checks assume a reader doesn't already know survey households' weights and locations. A reader who did could sometimes narrow down a withheld share from the share for its region.
+
+The checks don't compare the two swaps with each other. Subtracting one swap's average from the other's leaves the stamp duty relief less the difference in land value tax, which can rest mostly on a few buyers. Settle how to protect that before publishing real results.
 
 Real data needs `--confirm-public`.
 
