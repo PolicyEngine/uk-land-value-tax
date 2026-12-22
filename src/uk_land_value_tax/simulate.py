@@ -119,6 +119,11 @@ TENURE_CATEGORIES = {
     "RENT_FROM_HA": "social_rent",
 }
 
+# Rescaling weights rounds each one again. In 32-bit floats that moves a
+# weighted rank by at most 2**-23 of the total, so a rank this close below a
+# boundary between tenths counts as on it.
+RANK_TOLERANCE = 2.0**-20
+
 # Closed-form gaps above this are reported, not refused: the tables use the
 # modelled reform income either way.
 REPORTING_THRESHOLD_GBP = 1.0
@@ -419,8 +424,10 @@ def closed_form_check(model_change, closed_form_change, weights) -> dict:
 def weighted_tenths(values, weights) -> np.ndarray:
     """Put a tie in the tenth containing the midpoint of its UK weight.
 
-    An exact boundary belongs to the higher tenth. Sort weights within
-    ties too, so floating-point accumulation never follows record order.
+    A boundary belongs to the higher tenth. The result doesn't depend on the
+    scale of the weights: the midpoint is read as a share of the total, and
+    ``RANK_TOLERANCE`` absorbs the rounding that rescaling adds. Sort weights
+    within ties too, so floating-point accumulation never follows record order.
     """
     values = np.asarray(values, dtype=float)
     weights = np.asarray(weights, dtype=float)
@@ -428,14 +435,16 @@ def weighted_tenths(values, weights) -> np.ndarray:
         raise ValueError("rank values and weights must have one entry per household")
     if not np.isfinite(values).all() or not np.isfinite(weights).all() or (weights < 0).any():
         raise ValueError("rank values and weights must be finite with non-negative weights")
+    if not weights.any():
+        raise ValueError("ranking requires positive total weight")
+    weights = weights / weights.max()
     order = np.lexsort((weights, values))
     _, starts, inverse = np.unique(values[order], return_index=True, return_inverse=True)
     mass = np.add.reduceat(weights[order], starts)
     ends = np.cumsum(mass)
-    if not ends.size or not 0 < ends[-1] < np.inf:
-        raise ValueError("ranking requires positive finite total weight")
-    midpoint = ends - mass / 2
-    tenths = np.searchsorted(ends[-1] * np.arange(1, 10) / 10, midpoint, side="right") + 1
+    midpoint = (ends - mass / 2) / ends[-1]
+    boundaries = np.arange(1, 10) / 10 - RANK_TOLERANCE
+    tenths = np.searchsorted(boundaries, midpoint, side="right") + 1
     result = np.empty(len(values), dtype=int)
     result[order] = tenths[inverse]
     return result

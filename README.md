@@ -107,7 +107,7 @@ The pipeline checks model regions against the assigned area's region and transla
 
 #### Income and wealth tenths
 
-The baseline ranks all UK households once by `equiv_household_net_income` and by gross `total_wealth`, before exclusions. Each tied value goes to the tenth containing the midpoint of its combined household weight. An exact boundary goes to the higher tenth. The internal table doesn't use the tenths.
+The baseline ranks all UK households once by `equiv_household_net_income` and by gross `total_wealth`, before exclusions. Each tied value goes to the tenth containing the midpoint of its combined household weight. A boundary goes to the higher tenth. The scale of the weights makes no difference. The internal table doesn't use the tenths.
 
 ## Deployment
 

@@ -6,6 +6,8 @@ from types import ModuleType, SimpleNamespace
 
 import numpy as np
 import pytest
+from hypothesis import example, given, settings
+from hypothesis import strategies as st
 from synthetic_engine import (
     SYNTHETIC_CLONE_ID_MULTIPLIER,
     ABOLISH_COUNCIL_TAX,
@@ -595,3 +597,37 @@ def test_uk_tenths_use_household_weight_and_keep_ties_together():
             weighted_tenths(values[order], weights[order]), expected[order]
         )
     assert list(weighted_tenths([0, 1], [2, 8])) == [2, 7]
+
+
+@pytest.mark.parametrize("weight", [1, 0.7, 5e-324, 1e308])
+def test_equal_weights_give_the_same_tenths_at_any_scale(weight):
+    assert list(weighted_tenths([1, 2, 3, 4, 5], [weight] * 5)) == [2, 4, 6, 8, 10]
+
+
+@settings(max_examples=200, deadline=None)
+@given(
+    households=st.lists(
+        st.tuples(st.integers(0, 9), st.integers(0, 1_000)), min_size=1, max_size=40
+    ).filter(lambda rows: any(weight for _, weight in rows)),
+    scale=st.floats(1e-3, 1e3),
+    dtype=st.sampled_from([np.float32, np.float64]),
+)
+# Midpoints on a boundary that rounding would put just below it.
+@example([(0, 1), (1, 3), (2, 1)], 1.0, np.float64)
+@example([(0, 1), (1, 1), (2, 3)], 0.1, np.float32)
+def test_tenths_match_whole_number_arithmetic_at_any_scale(households, scale, dtype):
+    values, weights = zip(*households)
+    total = sum(weights)
+    expected = []
+    for value in values:
+        below = sum(weight for other, weight in households if other < value)
+        tied = sum(weight for other, weight in households if other == value)
+        expected.append(min(10 * (2 * below + tied) // (2 * total) + 1, 10))
+    scaled = (np.array(weights) * scale).astype(dtype)
+    assert list(weighted_tenths(values, scaled)) == expected
+
+
+@pytest.mark.parametrize("weights", [[], [0.0, 0.0]])
+def test_tenths_need_some_weight(weights):
+    with pytest.raises(ValueError, match="positive total weight"):
+        weighted_tenths(range(len(weights)), weights)
