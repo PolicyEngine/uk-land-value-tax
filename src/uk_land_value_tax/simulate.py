@@ -145,8 +145,8 @@ TOLERANCE_GBP = 1.0
 # step, and a change has two net incomes in it, so ten half steps.
 NET_INCOME_STEPS = 5
 # The engine rounds the land value tax rate, which moves the tax by less than
-# one step, and then the tax itself, by at most half a step. The replaced
-# taxes round too, by pennies.
+# one step, and then the tax itself, by at most half a step. Council tax adds
+# no rounding of its own. ``SDLT_TERMS`` has the steps for stamp duty.
 LAND_VALUE_TAX_STEPS = 2
 
 
@@ -484,13 +484,18 @@ def modelled_change(baseline: EngineRun, reformed: EngineRun, moved: set[str]) -
     return change
 
 
-def closed_form_gap(change: np.ndarray, swap: SwapResult) -> float:
-    """The largest gap from the closed form, which must hold for every household."""
+def closed_form_gap(
+    change: np.ndarray, swap: SwapResult, sdlt: Mapping[str, np.ndarray]
+) -> float:
+    """The largest gap from the closed form, which must hold for every household.
+
+    ``sdlt`` holds the baseline amount of each stamp duty term the swap moves.
+    """
     gap = np.abs(change - swap.net_change)
-    limit = np.maximum(
-        TOLERANCE_GBP, LAND_VALUE_TAX_STEPS * _float32_step(swap.land_value_tax)
-    )
-    if (gap > limit).any():
+    rounding = LAND_VALUE_TAX_STEPS * _float32_step(swap.land_value_tax)
+    for term, amounts in sdlt.items():
+        rounding = rounding + SDLT_TERMS[term] * _float32_step(amounts)
+    if (gap > np.maximum(TOLERANCE_GBP, rounding)).any():
         raise ValueError(
             "the change in net income does not match the replaced taxes less the land value tax"
         )
@@ -571,10 +576,12 @@ def simulate_scenarios(
         arrays = common.copy()
         # The budget terms this swap changes: the tax it adds and those it replaces.
         moved = {"LVT"}
+        sdlt = {}
         if COUNCIL_TAX in scenario.replaces:
             moved.update(baseline.terms_dropped_by(ABOLISH_COUNCIL_TAX))
         if STAMP_DUTY_LAND_TAX in scenario.replaces:
             moved.update(SDLT_TERMS)
+            sdlt = {term: household_values(baseline, term)[included] for term in SDLT_TERMS}
             arrays["residential_corporate_sdlt"] = residential_corporate_sdlt(baseline)[included]
         swap = revenue_neutral_swap(arrays, scenario)
         reformed = engine.run(
@@ -591,7 +598,7 @@ def simulate_scenarios(
         arrays["reform_net_income"] = arrays["baseline_net_income"] + change
         arrays["land_value_tax"] = np.asarray(reformed.calculate("LVT"), dtype=float)[included]
         swap = swap.with_modelled_revenue(arrays["weight"], arrays["land_value_tax"])
-        gap = closed_form_gap(change, swap)
+        gap = closed_form_gap(change, swap, sdlt)
         results.append(SimulationResult(arrays, swap, gap, land_variable, northern_ireland))
         # Free this run before the next one starts. The engine's simulations sit
         # in reference cycles, so dropping the name isn't enough.

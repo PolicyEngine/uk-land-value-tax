@@ -79,6 +79,7 @@ def synthetic_microcosm_households() -> tuple[pd.DataFrame, pd.DataFrame]:
                     "council_tax_benefit": reduction,
                     "high_value_council_tax_surcharge": surcharge,
                     "stamp_duty_land_tax": sdlt,
+                    "non_residential_sdlt": 0.0,
                     "corporate_sdlt": 0.0,
                     "household_land_value": land,
                     "corporate_land_value": 1_000.0,
@@ -135,11 +136,14 @@ class SyntheticRun:
             if "gov.hmrc.stamp_duty.residential.purchase.main.first.rate[0].rate" in self.reform:
                 return np.zeros(len(self.households))
             return self.households["stamp_duty_land_tax"].to_numpy()
+        if variable == "sdlt_on_non_residential_property_transactions":
+            return self.households["non_residential_sdlt"].to_numpy()
         if variable.startswith("sdlt_on_"):
             return np.zeros(len(self.households))
         if variable in ("expected_sdlt", "stamp_duty_land_tax"):
-            return self.calculate("sdlt_liable") * self.calculate(
-                "sdlt_on_residential_property_transactions"
+            return self.calculate("sdlt_liable") * (
+                self.calculate("sdlt_on_residential_property_transactions")
+                + self.calculate("sdlt_on_non_residential_property_transactions")
             )
         if variable == "shareholding":
             return self.households["corporate_sdlt"].to_numpy() / 100

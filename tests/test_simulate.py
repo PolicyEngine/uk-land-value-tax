@@ -26,6 +26,7 @@ from uk_land_value_tax.release import DataFile, ReleaseManifest, VerifiedRelease
 from uk_land_value_tax.simulate import (
     PolicyEngineUKEngine,
     _PolicyEngineUKRun,
+    closed_form_gap,
     modelled_change,
     simulate,
     simulate_scenarios,
@@ -228,7 +229,7 @@ def swap_runs(rows, **columns):
         region="WALES", **columns
     )
     zeros = ("household_land_value", "high_value_council_tax_surcharge",
-             "stamp_duty_land_tax", "corporate_sdlt")
+             "stamp_duty_land_tax", "non_residential_sdlt", "corporate_sdlt")
     households = households.assign(**dict.fromkeys(zeros, 0.0))
     reform = {ABOLISH_COUNCIL_TAX: True, "gov.contrib.ubi_center.land_value_tax.rate": 1.0}
     return SyntheticRun(households, None, None), SyntheticRun(households, None, reform)
@@ -275,6 +276,40 @@ def test_rounding_in_a_very_large_land_value_tax_is_allowed(tmp_path):
     )
     assert result.arrays["land_value_tax"][0] > 2**24
     assert result.closed_form_gap > 1
+
+
+@pytest.mark.parametrize(
+    "columns, amounts",
+    [
+        (["stamp_duty_land_tax", "non_residential_sdlt"], [30_000_002, 10_000_000]),
+        (["corporate_sdlt"], [300_000_080]),
+    ],
+)
+def test_rounding_in_very_large_stamp_duty_is_allowed(tmp_path, columns, amounts):
+    engine = very_large_landowner()
+    engine.households.loc[4, columns] = amounts
+    result = simulate(synthetic_release(tmp_path), SCENARIOS["B"], year=2026, engine=engine)
+    gap = result.arrays["reform_net_income"] - result.arrays["baseline_net_income"]
+    gap -= result.swap.net_change
+    assert abs(gap[4]) > 1
+
+
+@pytest.mark.parametrize(
+    "tax, sdlt, allowed, refused",
+    [
+        (500.0, {}, 1.0, 1.01),
+        (2.0**24, {}, 4.0, 4.5),
+        # Two steps of £2 and three of £4, and next to none for the land value tax.
+        (500.0, {"expected_sdlt": 2.0**24, "corporate_sdlt": 2.0**25}, 16.0, 16.5),
+    ],
+)
+def test_the_closed_form_limit_follows_the_rounding_of_each_tax(tax, sdlt, allowed, refused):
+    arrays = {"weight": np.ones(1), "council_tax": np.array([tax]), "land_value": np.array([tax])}
+    swap = revenue_neutral_swap(arrays, SCENARIOS["A"])
+    sdlt = {term: np.array([amount]) for term, amount in sdlt.items()}
+    assert closed_form_gap(swap.net_change + allowed, swap, sdlt) == allowed
+    with pytest.raises(ValueError, match="does not match the replaced taxes"):
+        closed_form_gap(swap.net_change - refused, swap, sdlt)
 
 
 @pytest.mark.parametrize("household, error", [(0, 8.0), (4, 1.5)])

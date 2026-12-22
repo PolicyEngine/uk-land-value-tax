@@ -111,7 +111,7 @@ A household's change is the sum of the taxes and benefits the swap moves, added 
 
 - A tax or benefit outside the swap changed. The error names it.
 - The added-up change differs from the change in the model's own net income by more than £1, or by more than the model's 32-bit rounding can explain if that is larger.
-- The change differs from the replaced taxes less the rate times the household's land by more than £1, or two 32-bit rounding steps of its land value tax if that is larger. The table records the largest difference.
+- The change differs from the replaced taxes less the rate times the household's land by more than £1, or by more than the 32-bit rounding of its land value tax and replaced stamp duty can explain if that is larger. The table records the largest difference.
 
 #### Income and wealth tenths
 

@@ -26,8 +26,12 @@ _NON_RESIDENTIAL = (
     "sdlt_on_non_residential_property_rent",
 )
 
-# The taxes in household net income that include residential SDLT.
-SDLT_TERMS = ("expected_sdlt", "corporate_sdlt")
+# The taxes in household net income that include residential SDLT, and how many
+# 32-bit steps of each the engine's rounding can move the residential part. It
+# adds the first from four charges in three sums, with one sum left after the
+# reform, each out by up to half a step. The second is a shareholding times a
+# rounded revenue, so it is out by up to one and a half steps in both runs.
+SDLT_TERMS = {"expected_sdlt": 2, "corporate_sdlt": 3}
 
 # The engine stores intermediate charges as floats and adds purchases and
 # leases separately. Allow for float32 rounding when regrouping by property.
