@@ -338,16 +338,16 @@ async function expectOnlyLoadError() {
   cleanup();
 }
 
-test("loads the v2 pair and boundaries and rejects a late invalid result without drawing a partial map", async () => {
+test("loads the v3 pair and boundaries and rejects a late invalid result without drawing a partial map", async () => {
   await withRelease(async (release, files) => {
     const loaded = await loadConstituencies();
     expect(loaded.data.byReform.get("council_tax_swap").constituency.size).toBe(2);
     expect(files.sort()).toEqual([
       "constituency/results.csv", "constituency/results.meta.json", "geo/westminster_2024_buc.geo.json",
     ]);
-    release.csv += "constituency,E14001063,council_tax_swap,2026,total_change,3,,,,withheld,disclosure_control,,False,direct,Synthetic East\n";
+    release.csv += csv.split("\n")[1] + "\n";
     release.meta = releaseMeta(release.csv);
-    await expect(loadConstituencies()).rejects.toThrow(/withheld/);
+    await expect(loadConstituencies()).rejects.toThrow(/Duplicate/);
     await expectOnlyLoadError();
   });
 });
