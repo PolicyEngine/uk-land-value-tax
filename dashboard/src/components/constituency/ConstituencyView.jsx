@@ -178,7 +178,7 @@ export default function ConstituencyView({
                     )}
                     {!preview ? (
                       <a className="mt-2 inline-block text-sm" href="#constituency-details">
-                        {selectedRow.notModelled ? "Why is this not modelled?" : "Compare figures and see the breakdown"}
+                        {selectedRow.notModelled ? "Why is this not modelled?" : "Compare figures and see results for the region"}
                       </a>
                     ) : null}
                   </>

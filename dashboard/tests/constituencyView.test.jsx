@@ -155,76 +155,34 @@ describe("selected constituency", () => {
     expect(html).not.toMatch(/withheld|No data|interval|£|%|groups/);
   });
 
-  test("compares both scenarios beside the region and Great Britain with a withheld component and visible total", () => {
+  test("compares both scenarios beside the region and Great Britain, without the parts of each change", () => {
     const html = details();
-    expect(html).toContain(scenario.label);
-    expect(html).toContain(second.label);
-    expect(html).toContain("Aldershot");
-    expect(html).toContain("South East");
-    expect(html).toContain(">Great Britain<");
-    expect(html).toContain("−£333");
-    expect(html).toContain("Land value tax");
-    expect(html).not.toContain("Council tax removed");
-    expect(html).not.toContain("Other changes");
-    expect(html).toContain("Some parts are withheld to protect survey respondents. The parts shown may not add up to the total because of withholding or rounding.");
-    expect(html).not.toContain("£555");
-  });
-
-  test("omits the second sentence when the visible parts add up despite withholding", () => {
-    // Only land value tax is shown for this seat. Make the displayed totals
-    // equal that part at each geography, keeping the other parts withheld.
-    const data = { ...results, byReform: new Map(results.byReform) };
-    const land = data.byReform.get("council_tax_swap.land_value_tax");
-    data.byReform.set(scenario.reform, land);
-    const html = details({ data });
-    expect(html).toContain("Some parts are withheld to protect survey respondents.");
-    expect(html).not.toMatch(/add up|rounding/);
-  });
-
-  test("includes stamp duty only in the second scenario and explains a rounding difference", () => {
-    const html = details({ scenario: second, measure: getMeasure("relative_change") });
-    expect(html).toContain("Change as a share of income");
-    for (const part of ["Council tax removed", "Residential stamp duty land tax removed", "Land value tax", "Other changes"]) {
-      expect(html).toContain(part);
+    for (const text of [scenario.label, second.label, "Aldershot", "South East", ">Great Britain<", "−£333"]) {
+      expect(html).toContain(text);
     }
-    expect(details({ code: "E14001067" })).toContain("because of rounding");
-    expect(details()).not.toContain("Residential stamp duty land tax removed");
+    expect(html).not.toMatch(/Council tax removed|Other changes|parts/);
   });
 
-  test("explains income and wealth groups and points a withheld or missing group to its region", () => {
+  test("adds the selected measure for the selected scenario", () => {
+    const html = details({ scenario: second, measure: getMeasure("relative_change") });
+    expect(html).toContain(">Change as a share of income</h5>");
+    expect(details()).not.toContain("Change as a share of income");
+  });
+
+  test("shows the region's groups beside Great Britain's and says they aren't the constituency's", () => {
     const html = details({ measure: getMeasure("share_gaining") });
-    const income = html.split("Income groups")[1].split("Wealth groups")[0];
-    expect(income).toContain("Share gaining");
-    expect(income).toContain("UK-wide tenths 1 to 3, 4 to 7 and 8 to 10, ranked before the reform");
-    for (const label of ["Lower", "Middle", "Upper"]) expect(income).toContain(label);
-    const lower = income.split("Lower")[1].split("Middle")[0];
-    expect(lower).toContain(WITHHELD_MESSAGE);
-    expect(lower).toContain("South East");
-    expect(lower).toContain("Use this regional figure");
-    expect(lower).toContain(">Great Britain<");
-    const wealth = details({ code: "E14001064" }).split("Wealth groups")[1].split("Upper")[1];
-    expect(wealth).toContain("No data");
-    expect(wealth).toContain("West Midlands");
-    expect(wealth).toContain("Use this regional figure");
-  });
-
-  test("region and Great Britain groups survive an absent constituency level, and absent breakdowns disappear", () => {
-    const data = { ...results, byReform: new Map(results.byReform) };
-    const { constituency, region, national, region_by_income, national_by_income } = first;
-    const core = { constituency, region, national };
-    data.byReform.set(scenario.reform, { ...core, region_by_income, national_by_income });
-    const partial = details({ data });
-    expect(partial).toContain("Income groups");
-    expect(count(partial, "Use this regional figure")).toBe(3);
-    expect(partial).not.toContain("Wealth groups");
-    expect(partial).toContain("Tenth 10");
-    expect(partial).toContain(">Great Britain<");
-    const tenth = national_by_income.get("K03000001|10").average_change;
-    expect(partial.split("Tenth 10")[1]).toContain(average.format(tenth.value));
-    data.byReform.set(scenario.reform, core);
-    const plain = details({ data });
-    expect(plain).not.toMatch(/Income groups|Wealth groups|Tenth|regional figure/);
-    expect(partial.startsWith(plain)).toBe(true);
+    const [, income, wealth] = html.split(/(?:Income|Wealth) groups in the region: South East/);
+    for (const section of [income, wealth]) {
+      expect(section).toContain("These figures cover the whole region, not Aldershot on its own.");
+      expect(section).toContain("UK-wide tenths 1 to 3, 4 to 7 and 8 to 10, ranked before the reform");
+      expect(section).toContain(`${scenario.label}: Share gaining`);
+      for (const label of ["Lower", "Middle", "Upper"]) expect(section).toContain(`>${label}</h5>`);
+      expect(count(section, ">South East</dt>")).toBe(3);
+      expect(count(section, ">Great Britain</dt>")).toBe(3);
+      expect(section).not.toContain(">Aldershot</dt>");
+    }
+    const lower = first.region_by_income.get("E12000008|lower").share_gaining;
+    expect(income.split(">Lower</h5>")[1].split("</dd>")[0]).toContain(getMeasure("share_gaining").format(lower.value));
   });
 
   test("explains the selected range, noise and direct estimation only under About this data", () => {
