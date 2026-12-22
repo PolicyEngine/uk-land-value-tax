@@ -20,6 +20,10 @@ would withhold it, since gains and losses cancel out, and then withhold region
 and constituency averages to protect it. So averages and shares are checked
 separately, and only the check on shares holds Great Britain's row.
 
+A reader can also subtract one swap's average from the other's, which leaves
+mostly the stamp duty of a few buyers. That difference must pass the same rules.
+Where it fails, the second swap's average is withheld.
+
 The parts of each change (council tax, stamp duty, land value tax) aren't
 published. They add up to the change, which would let readers solve for a
 withheld one.
@@ -37,6 +41,7 @@ import json
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
+from itertools import combinations
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -199,9 +204,14 @@ class _Checks:
     ``families`` are the kinds of figure to publish. The others are withheld
     throughout. Each set of levels in ``cuts`` is checked as one release, and
     a figure withheld in one is withheld in all.
+
+    ``differences`` maps the id of each difference between two reforms to the
+    ids of the first and second. Its estimates come after theirs. A reader
+    needs both figures to work it out, so protecting a difference withholds
+    the second reform's figure, and the first never changes.
     """
 
-    def __init__(self, estimates, labels, nestings, families, settings, cuts):
+    def __init__(self, estimates, labels, nestings, families, settings, cuts, differences=None):
         # Within a release, pairs with no tiling between them, such as
         # constituencies and income groups, are different cuts of one total.
         # The layer reports them without checking every partial overlap.
@@ -213,6 +223,7 @@ class _Checks:
         self.labels = labels
         self.by_run = {(e.level, e.reform, e.year): e for e in estimates}
         self.children = {}
+        self.differences = differences or {}
         self.hidden = set()
         # Figures that break the layer's rules themselves. Others are withheld
         # only to protect these.
@@ -236,12 +247,32 @@ class _Checks:
                 broken = {
                     (level, code, *run, family) for code, tier in tiers.items() if tier == WITHHELD
                 }
+                if run[0] in self.differences:
+                    # A first figure that breaks the rules is never worked out,
+                    # so neither is the difference.
+                    first = self.differences[run[0]][0]
+                    safe = {
+                        (level, code, *run, family) for code in tiers
+                        if (level, code, first, *run[1:], family) in self.own
+                    }
+                    self._hide(safe)
+                    broken -= safe
                 self.own |= broken
                 self.withhold({(level, code, *run, family) for code in tiers} if off else broken)
 
     def withhold(self, cells) -> bool:
         """Withhold these figures. False if they all were already."""
-        cells = set(cells) - self.hidden
+        cells = set(cells)
+        for difference, (_, second) in self.differences.items():
+            pair = {difference, second}
+            cells |= {
+                (level, code, each, year, family)
+                for level, code, reform, year, family in cells if reform in pair for each in pair
+            }
+        return self._hide(cells)
+
+    def _hide(self, cells) -> bool:
+        cells = cells - self.hidden
         for level, code, reform, year, family in sorted(cells):
             for levels, release in self.releases:
                 if level in levels:
@@ -487,6 +518,19 @@ def build_table(
     share_families = tuple(family for family in FAMILIES if family != FAMILY_CHANGE)
     shares = _Checks(estimates, labels, nestings, share_families, settings, [set(labels)])
     shares.settle()
+    differences = {}
+    for first, second in combinations(results, 2):
+        ids = first.swap.scenario.id, second.swap.scenario.id
+        name = f"{ids[1]}.less.{ids[0]}"
+        differences[name] = ids
+        before, after = (each.arrays["reform_net_income"][order] for each in (first, second))
+        changes[name] = np.where(
+            np.abs(after - before) > settings.change_tolerance, after - before, 0.0
+        )
+        estimates += _estimates(
+            {**arrays, "baseline_net_income": first.arrays["reform_net_income"]},
+            labels, order, {name: second.arrays["reform_net_income"]}, year, settings,
+        )
     local = [estimate for estimate in estimates if estimate.level != "national"]
     # Check averages one total at a time. All constituencies less one wealth
     # tenth, say, is another sum that nearly cancels, and the layer would
@@ -494,14 +538,17 @@ def build_table(
     cuts = [
         {child} if parent == "national" else {child, parent} for child, parent in nestings
     ]
-    averages = _Checks(local, labels, nestings, (FAMILY_CHANGE,), settings, cuts)
+    averages = _Checks(local, labels, nestings, (FAMILY_CHANGE,), settings, cuts, differences)
     averages.settle(lambda: averages.for_known_zero(weights, sources, changes))
 
     share_rows, average_rows = shares.rows(), averages.rows()
     is_average = share_rows["outcome"].isin(CHANGE_OUTCOMES)
     frame = _finished(pd.concat([
         share_rows.loc[~is_average | (share_rows["level"] == "national")],
-        average_rows.loc[average_rows["outcome"].isin(CHANGE_OUTCOMES)],
+        average_rows.loc[
+            average_rows["outcome"].isin(CHANGE_OUTCOMES)
+            & ~average_rows["reform"].isin(differences)
+        ],
     ]), names)
     return frame, {(e.level, e.reform): e for e in estimates}
 

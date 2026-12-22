@@ -185,6 +185,55 @@ def test_no_withheld_figure_can_be_solved_for(seed):
                 assert np.linalg.matrix_rank(stacked) == rank + 1, (level, code, outcome)
     assert checked
 
+    # Subtracting the swaps takes both averages, so a difference that breaks the
+    # rules may be solvable from one swap's figures but not from both.
+    first, second = (result.swap.scenario.id for result in results)
+    averages = frame.loc[(frame["outcome"] == "average_change") & (frame["tier"] != "withheld")]
+    known = {
+        reform: np.array([
+            np.ones(len(atoms)),
+            *(vector(row.level, row.area_code)
+              for row in averages.loc[averages["reform"] == reform].itertuples()),
+        ])
+        for reform in (first, second)
+    }
+    failing = 0
+    for level, codes in labels.items():
+        tiers = estimates[level, f"{second}.less.{first}"].family_tiers("change")
+        for code in set(codes):
+            if tiers[code] == "withheld" and level != "national":
+                failing += 1
+                assert not all(
+                    np.linalg.matrix_rank(np.vstack([rows, vector(level, code)]))
+                    == np.linalg.matrix_rank(rows)
+                    for rows in known.values()
+                ), (level, code)
+    assert failing
+
+
+def test_one_buyer_cannot_be_found_by_subtracting_the_swaps():
+    """One buyer in a large constituency: only the second swap's average goes."""
+    sizes = (300, 300, 300, 300, 300, 600)
+    land = np.repeat([400_000.0, 100_000.0], [900, 1200])
+    land *= np.random.default_rng(0).uniform(0.9, 1.1, len(land))
+    # Elsewhere every household has some stamp duty.
+    one = np.repeat([0.0, 400.0], [300, 1800])
+    one[0] = 300_000.0
+    tiers = {}
+    for name, amounts in (("one", one), ("spread", np.full(2100, 400.0))):
+        frame, _ = build_table(
+            made_up_results(sizes, land_value=land, sdlt_annualised=amounts), year=2026
+        )
+        rows = frame.loc[
+            (frame["outcome"] == "average_change") & (frame["area_code"] == "E14000001")
+        ]
+        tiers[name] = dict(zip(rows["reform"], rows["tier"]))
+        assert set(frame["reform"]) == {scenario.id for scenario in SCENARIOS.values()}
+    assert tiers["one"] == {
+        "council_tax_swap": "reported", "council_tax_sdlt_swap": "withheld",
+    }
+    assert set(tiers["spread"].values()) == {"reported"}
+
 
 def deferral_design(tmp_path, eligibility=(), amount=None, **others):
     """The illustrative deferral file with some tests changed."""
