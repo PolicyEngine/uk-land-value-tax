@@ -10,10 +10,12 @@ reader could work out by adding or subtracting published ones.
 * Great Britain also gets income and wealth tenths, tenure and age.
 
 Withheld figures can still add up to something a reader can work out. Within a
-total, that is the total less the published areas. Groups within regions add up
-both by region and by group, so there a reader can also combine several totals.
-Every such sum must pass the same rules as a single figure. The share seeing no
-change is checked the same way, because it is what gaining and losing leave.
+total, that is the total less the published areas. Withheld totals can be known
+together too, as Great Britain less the published ones. Groups within regions
+add up both by region and by group, so there a reader can combine several
+totals. Every such sum must pass the same rules as a single figure, on both
+sides of a share. The share seeing no change is checked the same way, because
+it is what gaining and losing leave.
 
 Each swap is revenue neutral, so everyone knows that Great Britain's average
 change is zero. The checks count that figure as known. Otherwise the layer
@@ -38,7 +40,7 @@ import json
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
-from itertools import combinations
+from itertools import combinations, product
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -158,6 +160,54 @@ def _checked_arrays(results: Sequence[SimulationResult]) -> dict[str, np.ndarray
     return common
 
 
+# Which of a region's three groups are in a sum, smallest first.
+PATTERNS = np.array(sorted(product([False, True], repeat=len(GROUPS)), key=sum))
+
+
+def _ways_to_add_up(withheld, either, regions_known, groups_known, total_known):
+    """How one figure's known totals can add up to withheld cells.
+
+    Gives, for each choice of what to multiply the groups by, whether each
+    region can then have each of the ``PATTERNS``, and the choice itself. Each
+    cell a reader doesn't know has to come out as in the pattern. Three groups
+    never need a number beyond 3 either way.
+    """
+    choices = np.array(sorted(
+        product(range(-3, 4), repeat=len(GROUPS)), key=lambda each: (sum(map(abs, each)), each)
+    ))
+    unknown = choices[:, ~np.array(groups_known)]
+    if unknown.shape[1]:
+        same = (unknown == unknown[:, :1]).all(axis=1)
+        choices = choices[same if total_known else (unknown == 0).all(axis=1)]
+    # What the region's number would have to be, for each cell.
+    needed = PATTERNS.astype(int)[None, None] - choices[:, None, None]
+    cells = withheld[None, :, None]
+    low = np.where(cells, needed, 99).min(axis=3)
+    high = np.where(cells, needed, -99).max(axis=3)
+    fits = low >= high
+    zero = (~cells | (needed == 0)).all(axis=3)
+    allowed = np.where(regions_known[None, :, None], fits, zero)
+    # Cells known in every figure can be taken away, so leave them out.
+    allowed &= ~(PATTERNS[None] & ~either[:, None]).any(axis=2)[None]
+    # Keep the simplest choice for each result, simplest first.
+    first = np.sort(np.unique(allowed, axis=0, return_index=True)[1])
+    return allowed[first], choices[first]
+
+
+def _region_numbers(cells, withheld, regions_known, choice):
+    """What each region is multiplied by, using as few published cells as it can."""
+    needed = cells.astype(int) - choice
+    numbers = []
+    for row, hidden, free in zip(needed, withheld, regions_known):
+        if not free:
+            numbers.append(0)
+        elif hidden.any():
+            numbers.append(row[hidden][0])
+        else:
+            numbers.append(max(sorted(set(row), key=abs), key=list(row).count))
+    return np.array(numbers)
+
+
 class _Checks:
     """Holds back figures until no withheld one can be worked out.
 
@@ -185,6 +235,7 @@ class _Checks:
         self.children = {}
         self.differences = differences or {}
         self.hidden = set()
+        self.tiers = {}  # Of the sums already checked.
         for levels, release in self.releases:
             for estimate in estimates:
                 if estimate.level in levels:
@@ -268,6 +319,13 @@ class _Checks:
                         if shown and len(shown) == len(codes) - 1:
                             yield self.smallest(level, shown, *run, family)
 
+    def known(self, level, code, reform, year, family) -> bool:
+        """Whether a reader knows this figure."""
+        # Everyone knows Great Britain's average: it is zero.
+        return (level, family) == ("national", FAMILY_CHANGE) or (
+            level, code, reform, year, family
+        ) not in self.hidden
+
     def for_sums(self, weights, sources, pairs):
         """Another figure wherever withheld areas add up to a sum that breaks the rules.
 
@@ -276,95 +334,163 @@ class _Checks:
         itself gives its own sum.
         """
         for year in sorted({year for _, _, year in self.by_run}):
-            for first, second, amounts in pairs:
-                def shown(level, code, keys=(first, second)):
-                    # Everyone knows Great Britain's average: it is zero.
-                    return all(
-                        (level, key[1]) == ("national", FAMILY_CHANGE)
-                        or (level, code, key[0], year, key[1]) not in self.hidden
-                        for key in keys
-                    )
+            for number, (first, second, amounts) in enumerate(pairs):
+                def known(level, code, key):
+                    return self.known(level, code, key[0], year, key[1])
 
+                keys = list(dict.fromkeys((first, second)))
                 for level, part, used in [
-                    *self.sums_in_totals(shown, first, second),
-                    *self.sums_across_groups(shown),
+                    *self.sums_in_totals(known, keys), *self.sums_across_groups(known, keys)
                 ]:
-                    inside = np.isin(self.labels[level], sorted(part))
-                    tier, _ = cell_tier(
-                        family_supports(
-                            weights[inside], amounts[inside], sources[inside], FAMILY_CHANGE
-                        ),
-                        self.settings, one_area_per_record=True, noise=False,
-                    )
-                    used = [code for code in used if shown(level, code, (second,))]
-                    if tier == WITHHELD and used:
-                        yield self.smallest(level, used, second[0], year, second[1])
+                    sum_id = (number, year, level, frozenset(part))
+                    if sum_id not in self.tiers:
+                        inside = np.isin(self.labels[level], sorted(part))
+                        self.tiers[sum_id], _ = cell_tier(
+                            family_supports(
+                                weights[inside], amounts[inside], sources[inside], FAMILY_CHANGE
+                            ),
+                            self.settings, one_area_per_record=True, noise=False,
+                        )
+                    if self.tiers[sum_id] != WITHHELD:
+                        continue
+                    # If none of those is published, one of the totals has to go.
+                    choices = [(level, used)] + [
+                        (parent, [total for total, codes in groups.items() if part & {*codes}])
+                        for (child, parent), groups in self.children.items() if child == level
+                    ]
+                    for at, codes in choices:
+                        codes = [
+                            code for code in codes
+                            if (at, code, second[0], year, second[1]) not in self.hidden
+                        ]
+                        if codes:
+                            yield self.smallest(at, codes, second[0], year, second[1])
+                            break
 
-    def sums_in_totals(self, shown, first, second):
-        """Withheld areas whose sum is a shown total less shown areas.
+    def sums_in_totals(self, known, keys):
+        """Withheld areas whose sum a reader can get from known totals.
+
+        A known total less its known areas gives the rest of it. Withheld
+        totals can be known together, as Great Britain less the known ones.
+        So each figure splits its withheld areas into blocks, and is known
+        only over whole blocks. A combination of two figures needs both, so
+        blocks that share an area join up.
 
         Yields each level, those areas, and the ones to choose from to protect
-        them. If the two figures are withheld in overlapping areas, their
-        combination is known only over both sets together. If not, it is known
-        over each.
+        them.
         """
         for (level, parent), groups in self.children.items():
-            for above, codes in groups.items():
-                if not shown(parent, above):
+            if level.startswith("region_by_"):
+                continue  # Two totals each: see sums_across_groups.
+            above = {code: total for total, codes in groups.items() for code in codes}
+            blocks = []
+            for key in keys:
+                rest = set()
+                for total, codes in groups.items():
+                    block = {code for code in codes if not known(level, code, key)}
+                    if known(parent, total, key):
+                        blocks.append((block, True))
+                    else:
+                        rest |= block
+                top = parent != "national" and known("national", GREAT_BRITAIN_CODE, key)
+                blocks.append((rest, top))
+            joined = []
+            for block, usable in blocks:
+                if not block:
                     continue
-                one, two = (
-                    {code for code in codes if not shown(level, code, (key,))}
-                    for key in (first, second)
-                )
-                for part in [one | two] if one & two else [one, two]:
-                    # All the areas together are the total, checked itself.
-                    if part and len(part) < len(codes):
-                        yield level, part, codes
+                for other in [other for other in joined if other[0] & block]:
+                    joined.remove(other)
+                    block, usable = block | other[0], usable and other[1]
+                joined.append((block, usable))
+            for block, usable in joined:
+                codes = [code for total in {above[c] for c in block} for code in groups[total]]
+                # Whole totals are checked as areas of the level above.
+                if usable and len(block) < len(codes):
+                    yield level, block, codes
 
-    def sums_across_groups(self, shown):
+    def sums_across_groups(self, known, keys):
         """The same for region groups, which add up by region and by group.
 
-        A reader can add up some regions and take away some groups. Where
-        those overlap they cancel. What is left is a sum of withheld cells if
-        every other withheld cell cancels too, and the same goes for groups
-        less regions.
+        A reader can multiply each known region and group total by any number,
+        and add them up. The published cells can be taken away, so what counts
+        is that the withheld cells in the sum each end up in it once or not at
+        all. The withheld regions share one number, because only their sum is
+        known, and so do the withheld groups. Adding the same number to every
+        region and taking it from every group changes nothing, so the withheld
+        regions' number can be 0.
         """
         for axis in AXES:
             level, group_level = f"region_by_{axis}", f"national_by_{axis}_group"
             if level not in self.labels:
                 continue
-            cells = [tuple(code.split("|")) for code in sorted(set(self.labels[level]))]
-            withheld = {cell for cell in cells if not shown(level, "|".join(cell))}
+            present = set(self.labels[level])
+            regions = sorted({code.split("|")[0] for code in present})
+            codes = [[f"{region}|{group}" for group in GROUPS] for region in regions]
             tenths = self.children[f"national_by_{axis}", group_level]
-            regions = {region for region, _ in cells if shown("region", region)}
-            groups = [
-                group for group in GROUPS
-                if (code := f"{GREAT_BRITAIN_CODE}|{group}") in tenths and (
-                    shown(group_level, code)
-                    or all(shown(f"national_by_{axis}", tenth) for tenth in tenths[code])
+
+            def group_known(group, key):
+                code = f"{GREAT_BRITAIN_CODE}|{group}"
+                return code not in tenths or known(group_level, code, key) or (
+                    bool(tenths[code])
+                    and all(known(f"national_by_{axis}", tenth, key) for tenth in tenths[code])
                 )
+
+            withheld = [
+                np.array([
+                    [code in present and not known(level, code, key) for code in row]
+                    for row in codes
+                ])
+                for key in keys
             ]
-            for size in range(1, len(groups) + 1):
-                for taken in combinations(groups, size):
-                    # Regions less groups: every region with a withheld cell in
-                    # those groups. Groups less regions: every region whose
-                    # other cells are all shown.
-                    needed = {region for region, group in withheld if group in taken}
-                    clear = regions - {region for region, group in withheld if group not in taken}
-                    for chosen, inside in ((needed, True), (clear, False)):
-                        if not chosen <= regions:
-                            continue
-                        uncancelled = {
-                            cell for cell in cells if (cell[0] in chosen) != (cell[1] in taken)
-                        }
-                        part = {
-                            cell for cell in uncancelled & withheld if (cell[0] in chosen) == inside
-                        }
-                        if part:
-                            yield (
-                                level, {"|".join(cell) for cell in part},
-                                ["|".join(cell) for cell in sorted(uncancelled)],
-                            )
+            either = np.logical_or.reduce(withheld)
+            if not either.any():
+                continue
+            free = [np.array([known("region", region, key) for region in regions]) for key in keys]
+            ways = [
+                _ways_to_add_up(
+                    cells, either, regions_known,
+                    [group_known(group, key) for group in GROUPS],
+                    known("national", GREAT_BRITAIN_CODE, key),
+                )
+                for cells, regions_known, key in zip(withheld, free, keys)
+            ]
+            # For each choice, the patterns that every figure allows, by region.
+            allowed, numbers = ways[-1]
+            if len(ways) == 2:
+                both = ways[0][0][:, None] & allowed[None]
+                _, last = np.indices(both.shape[:2])
+                allowed, numbers = both.reshape(-1, *allowed.shape[1:]), numbers[last.ravel()]
+            possible = allowed.any(axis=2).all(axis=1)
+            allowed, numbers = allowed[possible], numbers[possible]
+            # The smallest pattern in each region. They come smallest first.
+            sums = PATTERNS[allowed.argmax(axis=2)]
+            # That can be none at all, so add each region's own sums. The first
+            # choice leaves the groups out.
+            alone = [
+                np.where(np.arange(len(regions))[:, None] == region, PATTERNS[pattern], False)
+                for region, pattern in zip(*np.nonzero(allowed[0]))
+            ]
+            sums = np.concatenate([sums, alone])
+            numbers = np.concatenate([numbers, np.zeros((len(alone), len(GROUPS)), int)])
+            sums, first = np.unique(sums, axis=0, return_index=True)
+            size = sums.sum(axis=(1, 2))
+            smallest = []
+            for i in np.argsort(size, kind="stable"):
+                cells = sums[i]
+                # A sum that holds a smaller one is that one plus the rest.
+                if not size[i] or any((cells >= other).all() for other in smallest):
+                    continue
+                smallest.append(cells)
+                # Whole regions or groups are checked at their own level.
+                rows, columns = cells.any(axis=1), cells.any(axis=0)
+                there = np.isin(codes, sorted(present))
+                if (cells == there)[rows].all() or (cells == there)[:, columns].all():
+                    continue
+                times = _region_numbers(cells, withheld[-1], free[-1], numbers[first[i]])
+                used = (times[:, None] + numbers[first[i]] != cells) & there & ~withheld[-1]
+                yield (
+                    level, set(np.array(codes)[cells & there]), sorted(np.array(codes)[used])
+                )
 
     def settle(self, extra=lambda: ()) -> None:
         while True:
@@ -446,7 +572,15 @@ def build_table(
         ((each, FAMILY_LOSING), (each, FAMILY_GAINING), (changes[each] == 0).astype(float))
         for each in ids
     ]
-    shares.settle(lambda: shares.for_sums(weights, sources, unchanged))
+    # Each share must pass on both sides, as a single one does.
+    own = [
+        ((each, family), (each, family), side.astype(float))
+        for each in ids
+        for family, inside in ((FAMILY_GAINING, changes[each] > 0),
+                               (FAMILY_LOSING, changes[each] < 0))
+        for side in (inside, ~inside)
+    ]
+    shares.settle(lambda: shares.for_sums(weights, sources, [*unchanged, *own]))
     differences = {}
     for first, second in combinations(results, 2):
         pair = first.swap.scenario.id, second.swap.scenario.id

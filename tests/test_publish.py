@@ -1,7 +1,9 @@
 """The published table, on made-up households only."""
 
 import json
+from collections import defaultdict
 from dataclasses import replace
+from itertools import product
 
 import numpy as np
 import pandas as pd
@@ -10,7 +12,6 @@ import pytest
 pytest.importorskip("policyengine.disclosure")
 
 from policyengine.disclosure import DisclosureSettings, validate_public  # noqa: E402
-from policyengine.disclosure.support import cell_tier, family_supports  # noqa: E402
 from synthetic_engine import SyntheticEngine  # noqa: E402
 from test_constituency_pipeline import (  # noqa: E402
     PINS,
@@ -203,16 +204,52 @@ def test_no_withheld_figure_can_be_solved_for(seed):
     assert failing
 
 
-def breaks_the_rules(weight, amounts):
-    """Whether this sum, one survey household per row, fails as a single figure."""
-    supports = family_supports(weight, amounts, np.arange(len(weight)), "change")
-    tier, _ = cell_tier(supports, DisclosureSettings(), one_area_per_record=True, noise=False)
-    return tier == "withheld"
+def basis(rows, width):
+    """Orthogonal rows that span the same space."""
+    if not len(rows):
+        return np.zeros((0, width))
+    _, sizes, spanning = np.linalg.svd(np.array(rows, dtype=float), full_matrices=False)
+    return spanning[sizes > 1e-9]
+
+
+def can_make(spanning, targets):
+    """Which targets are weighted sums of the rows that ``spanning`` came from."""
+    return (np.abs(targets - targets @ spanning.T @ spanning) < 1e-8).all(axis=1)
+
+
+def sums_a_reader_can_make(labels, shown):
+    """Every set of withheld areas whose sum the published figures give away.
+
+    ``shown`` has the published (level, code) cells for each figure used. This
+    solves for each sum, instead of repeating how the command looks for them.
+    Yields each level and set of areas.
+    """
+    kinds = pd.DataFrame(labels).drop_duplicates()
+    for level in labels:
+        areas = np.unique(labels[level])
+        if len(areas) == 1:
+            continue
+        subsets = np.array(list(product([0.0, 1.0], repeat=len(areas))))[1:]
+        above = {}
+        for parent in labels:
+            for code, inside in kinds.groupby(parent)[level]:
+                outside = kinds.loc[kinds[parent] != code, level]
+                if parent != level and not inside.isin(outside).any():
+                    above[parent, code] = np.isin(areas, inside).astype(float)
+        for cells in shown:
+            # Totals can be solved for too, from any level.
+            everything = basis([kinds[at] == code for at, code in cells], len(kinds))
+            totals = np.array([kinds[at] == code for at, code in above], dtype=float)
+            known = [row for row, ok in zip(above.values(), can_make(everything, totals)) if ok]
+            known += [row for area, row in zip(areas, np.eye(len(areas))) if (level, area) in cells]
+            subsets = subsets[can_make(basis(known, len(areas)), subsets)]
+        out = np.array([any((level, area) not in cells for cells in shown) for area in areas])
+        for row in subsets[(subsets[:, ~out] == 0).all(axis=1)]:
+            yield level, tuple(areas[row > 0])
 
 
 @pytest.mark.parametrize("seed", range(8))
-def test_no_sum_of_withheld_areas_breaks_the_rules(seed):
-    """What a reader gets by taking the published areas from their total."""
+def test_no_sum_a_reader_can_make_rests_on_a_few_households(seed):
     rng = np.random.default_rng([seed, 3])
     sizes = rng.choice([12, 40, 60, 120, 200], 6)
     count = sizes.sum()
@@ -229,53 +266,109 @@ def test_no_sum_of_withheld_areas_breaks_the_rules(seed):
     )
     frame, _ = build_table(results, year=2026)
     arrays = results[0].arrays
-    weight = arrays["weight"]
-    labels, nestings = table_levels(arrays)
-    withheld = set(
-        frame.loc[frame["tier"] == "withheld", ["level", "area_code", "reform", "outcome"]]
-        .itertuples(index=False, name=None)
-    )
-    first, second = (result.swap.scenario.id for result in results)
+    labels = {level: np.asarray(codes) for level, codes in table_levels(arrays)[0].items()}
+    published = frame.loc[frame["tier"] != "withheld"]
+    shown = defaultdict(set)
+    for row in published.itertuples():
+        shown[row.reform, row.outcome].add((row.level, row.area_code))
+    ids = [result.swap.scenario.id for result in results]
     rates = [result.swap.rate for result in results]
     one, two = (
         result.arrays["reform_net_income"] - arrays["baseline_net_income"] for result in results
     )
-    sums = [
+    averages = [(reform, "average_change") for reform in ids]
+    for key in averages:
+        shown[key].add(("national", "K03000001"))  # It is zero.
+    figures = [
+        (averages, two - one),
         # The published rates cancel the land value tax.
-        ((first, "average_change"), (second, "average_change"), two - one),
-        ((first, "average_change"), (second, "average_change"),
-         (rates[1] * one - rates[0] * two) / (rates[1] - rates[0])),
+        (averages, (rates[1] * one - rates[0] * two) / (rates[1] - rates[0])),
     ]
-    for reform, change in ((first, one), (second, two)):
-        sums += [
-            ((reform, "average_change"), (reform, "average_change"), change),
-            ((reform, "share_gaining"), (reform, "share_losing"), np.abs(change) <= 1),
+    for reform, change in zip(ids, (one, two)):
+        gains, loses = (reform, "share_gaining"), (reform, "share_losing")
+        figures += [
+            ([(reform, "average_change")], change),
+            ([gains, loses], np.abs(change) <= 1),
+            ([gains], change > 1), ([gains], change <= 1),
+            ([loses], change < -1), ([loses], change >= -1),
         ]
     checked = 0
-    for a, b, amounts in sums:
-        amounts = np.where(np.abs(amounts) > 1, amounts, 0) if amounts.dtype != bool else amounts
-        amounts = amounts.astype(float)
-        average = a[1] == "average_change"
-        for level, codes in labels.items():
-            for code in set(codes):
-                here = codes == code
-                hidden = {(level, code, *a), (level, code, *b)} & withheld
-                if not hidden and not (average and level == "national"):
-                    assert not breaks_the_rules(weight[here], amounts[here]), (level, code, a, b)
-        for level, parent in nestings:
-            for above in set(labels[parent]):
-                known = average and parent == "national"  # It is zero.
-                if not known and {(parent, above, *a), (parent, above, *b)} & withheld:
-                    continue
-                codes = set(labels[level][labels[parent] == above])
-                missing = [{c for c in codes if (level, c, *key) in withheld} for key in (a, b)]
-                parts = [missing[0] | missing[1]] if missing[0] & missing[1] else missing
-                for part in parts:
-                    if part and part != codes:
-                        checked += 1
-                        here = np.isin(labels[level], sorted(part))
-                        assert not breaks_the_rules(weight[here], amounts[here]), (level, part)
+    for keys, amounts in figures:
+        if amounts.dtype != bool:
+            amounts = np.where(np.abs(amounts) > 1, amounts, 0)
+        parts = np.abs(arrays["weight"] * amounts)
+        for level, codes in sums_a_reader_can_make(labels, [shown[key] for key in keys]):
+            some = parts[np.isin(labels[level], codes) & (parts > 0)]
+            checked += 1
+            assert len(some) == 0 or (
+                len(some) >= 10 and some.max() <= some.sum() / 2
+            ), (keys, level, codes)
     assert checked
+
+
+@pytest.mark.parametrize("figures", [1, 2])
+@pytest.mark.parametrize("axis", ["income", "wealth"])
+def test_the_search_for_sums_misses_none_and_adds_none(figures, axis):
+    """Hide areas at random, and compare with every sum a reader can make."""
+    arrays = made_up_results()[0].arrays
+    every, nestings = table_levels(arrays)
+    rng = np.random.default_rng([figures, len(axis)])
+    tenths, groups = f"national_by_{axis}", f"national_by_{axis}_group"
+    keys = [("swap", "share_gaining"), ("swap", "share_losing")][:figures]
+    seen = 0
+    for number in range(150):
+        # Three breakdowns, each with the totals it adds up to.
+        names = (
+            ["constituency", "region", "national"], [tenths, groups, "national"],
+            [f"region_by_{axis}", "region", tenths, groups, "national"],
+        )[number % 3]
+        labels = {name: every[name] for name in names}
+        checks = object.__new__(_Checks)
+        checks.labels, checks.children, checks.hidden = labels, {}, set()
+        for child, parent in nestings:
+            if {child, parent} <= set(labels):
+                checks.children[child, parent] = {
+                    above: sorted(set(labels[child][labels[parent] == above]))
+                    for above in sorted(set(labels[parent]))
+                }
+        cells = [(level, code) for level in labels for code in sorted(set(labels[level]))]
+        shown = []
+        for key in keys:
+            chance = rng.choice([0.2, 0.5, 0.8])
+            hidden = {cell for cell in cells if rng.random() < chance}
+            shown.append(set(cells) - hidden)
+            checks.hidden |= {(*cell, key[0], 2026, key[1]) for cell in hidden}
+
+        def known(level, code, key):
+            return checks.known(level, code, key[0], 2026, key[1])
+
+        level = names[0]
+        expected = []
+        sums = [set(part) for at, part in sums_a_reader_can_make(labels, shown) if at == level]
+        for part in sorted(sums, key=len):
+            # A sum that holds a smaller one is that one plus the rest.
+            if not any(part >= other for other in expected):
+                expected.append(part)
+        # Whole totals are checked at their own level.
+        for (child, parent), totals in checks.children.items():
+            if child == level:
+                whole = [set(codes) for codes in totals.values()]
+                expected = [
+                    part for part in expected
+                    if part != set().union(*(codes for codes in whole if codes <= part))
+                ]
+        found = {
+            frozenset(part): used
+            for at, part, used in [
+                *checks.sums_in_totals(known, keys), *checks.sums_across_groups(known, keys)
+            ] if at == level
+        }
+        assert set(found) == set(map(frozenset, expected)), (names, checks.hidden)
+        seen += len(found)
+        # Each has a published area that can go, to protect it.
+        for part, used in found.items():
+            assert any((level, code) in shown[-1] for code in used), (part, checks.hidden)
+    assert seen > 50
 
 
 def test_regions_and_groups_together_cannot_give_a_small_sum():
@@ -304,6 +397,7 @@ def test_regions_and_groups_together_cannot_give_a_small_sum():
             f"{great_britain}|{group}": [] for group in ("lower", "middle", "upper")
         },
     }
+    checks.tiers = {}
     checks.hidden = {(level, code, "swap", 2026, "share_losing") for code in withheld}
     checks.smallest = lambda level, codes, *run: tuple(sorted(codes))
     key = ("swap", "share_losing")
@@ -316,7 +410,74 @@ def test_regions_and_groups_together_cannot_give_a_small_sum():
     assert ("1|upper", "2|middle", "3|lower", "4|lower") in found()
     # With 10 households in the sum, nothing is wrong.
     codes[np.flatnonzero(codes == "1|upper")[:2]] = "1|middle"
+    checks.tiers.clear()
     assert ("1|upper", "2|middle", "3|lower", "4|lower") not in found()
+
+
+class SmallSum:
+    """The pattern above in 2,400 households, for 8 of the ``chosen`` ones.
+
+    Every published figure rests on enough of them, but two regions less the
+    lower group, plus published cells, leaves two cells with 4 each.
+    """
+
+    regions = ["E12000007", "E12000008", "E12000009", "W92000004"]
+    few = {"0|lower": 6, "0|middle": 4, "1|lower": 6, "1|upper": 4, "2|middle": 8, "2|upper": 8}
+    sizes = (2_400, 0, 0, 0, 0, 0)
+
+    def __init__(self, others=45):
+        self.region = np.repeat(np.arange(4), 600)
+        self.arrays = {
+            "constituency": np.array(
+                ["E14000001", "E14000002", "E14000003", "W07000001"]
+            )[self.region],
+            "region": np.array(self.regions)[self.region],
+            "tenure": np.full(2_400, "owner_outright"),
+        }
+        tenths = made_up_results(self.sizes, **self.arrays)[0].arrays["income_tenth"]
+        self.arrays["wealth_tenth"] = tenths
+        groups = income_or_wealth_groups(tenths)
+        self.chosen = np.zeros(2_400, dtype=bool)
+        for region in range(4):
+            for group in ("lower", "middle", "upper"):
+                here = np.flatnonzero((self.region == region) & (groups == group))
+                self.chosen[here[:self.few.get(f"{region}|{group}", others)]] = True
+
+    def results(self, **arrays):
+        return made_up_results(self.sizes, **{**self.arrays, **arrays})
+
+    def is_readable(self, frame, reform, outcome):
+        shown = frame.loc[
+            (frame["reform"] == reform) & (frame["outcome"] == outcome)
+            & (frame["tier"] != "withheld"), ["level", "area_code"],
+        ]
+        assert ("region", self.regions[3]) in set(shown.itertuples(index=False, name=None))
+        one, two, three, four = self.regions
+        return {
+            ("region", one), ("region", two), ("national_by_income_group", "K03000001|lower"),
+            ("region_by_income", f"{one}|upper"), ("region_by_income", f"{two}|middle"),
+            ("region_by_income", f"{three}|lower"), ("region_by_income", f"{four}|lower"),
+        } <= set(shown.itertuples(index=False, name=None))
+
+
+@pytest.mark.parametrize("few_lose", [True, False])
+def test_regions_and_groups_together_cannot_give_a_small_share(few_lose):
+    """Few who lose, or few who don't: half of those gain, and half see no change."""
+    case = SmallSum()
+    rng = np.random.default_rng(1)
+    lose = case.chosen if few_lose else ~case.chosen
+    idle = ~lose & (np.arange(2_400) % 2 == 0) & (not few_lose)
+    results = case.results(
+        land_value=np.where(idle, 0, np.where(lose, 4e5, 4e4) * rng.uniform(0.9, 1.1, 2_400)),
+        # When few gain, they need to gain enough for everyone else to lose.
+        council_tax=np.where(
+            idle, 0, np.where(lose | few_lose, 1, 40) * rng.uniform(1_400, 1_600, 2_400)
+        ),
+    )[:1]
+    change = results[0].arrays["reform_net_income"] - results[0].arrays["baseline_net_income"]
+    assert np.array_equal(change < -1, lose)
+    frame, _ = build_table(results, year=2026)
+    assert not case.is_readable(frame, "council_tax_swap", "share_losing")
 
 
 def test_groups_and_age_bands_start_where_the_readme_says():
