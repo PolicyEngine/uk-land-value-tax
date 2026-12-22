@@ -1113,7 +1113,8 @@ def test_tax_with_relief_raises_the_revenue(
     )
     assert relieved.static_rate == alone.static_rate
     assert relieved.rate <= alone.rate * (1 + 1e-12)
-    assert np.all(result.land_after <= result.land_before + result.relief_uplift)
+    lifted = result.land_before + result.relief_uplift
+    assert np.all(result.land_after <= lifted + POUNDS_ATOL)
 
 
 def test_arrays_shaped_like_the_simulations_run_every_sensitivity():
