@@ -33,6 +33,9 @@ _NON_RESIDENTIAL = (
 # rounded revenue, so it is out by up to one and a half steps in both runs.
 SDLT_TERMS = {"expected_sdlt": 2, "corporate_sdlt": 3}
 
+# What a swap of residential SDLT must leave as it was for every household.
+SDLT_UNCHANGED = ("sdlt_liable", *_NON_RESIDENTIAL, "shareholding")
+
 # The engine stores intermediate charges as floats and adds purchases and
 # leases separately. Allow for float32 rounding when regrouping by property.
 _RTOL = 4 * np.finfo(np.float32).eps
@@ -100,7 +103,7 @@ def check_sdlt_reform(baseline: EngineRun, reformed: EngineRun) -> None:
     for variable in _RESIDENTIAL:
         if np.any(household_values(reformed, variable, shape) != 0):
             raise ValueError(f"the reform must zero '{variable}' for every household")
-    for variable in ("sdlt_liable", *_NON_RESIDENTIAL, "shareholding"):
+    for variable in SDLT_UNCHANGED:
         before = household_values(baseline, variable, shape)
         if not np.array_equal(before, household_values(reformed, variable, shape)):
             raise ValueError(f"the reform must leave '{variable}' unchanged")

@@ -73,6 +73,7 @@ from .constituency import MODEL_REGION_CODES, REGION_NAMES, normalise_ids
 from .release import VerifiedRelease
 from .sdlt import (
     SDLT_TERMS,
+    SDLT_UNCHANGED,
     check_sdlt_reform,
     household_values,
     residential_corporate_sdlt,
@@ -122,6 +123,12 @@ BASELINE_VARIABLES = {
 # the budget terms, enters it.
 BUDGET_SIGNS = {"tax": -1, "benefit": 1}
 OTHER_INCOME_SIGNS = {"household_market_income": 1, "pension_contributions": -1}
+INCOME_TOTALS = (
+    "household_market_income",
+    "household_benefits",
+    "household_tax",
+    "household_net_income",
+)
 
 TENURE_CATEGORIES = {
     "OWNED_OUTRIGHT": "owner_outright",
@@ -259,6 +266,28 @@ class PolicyEngineUKEngine:
             window = f"{year}-01-01.{year}-12-31"
             kwargs["reform"] = {path: {window: value} for path, value in reform.items()}
         return _PolicyEngineUKRun(Microsimulation(**kwargs), year, household)
+
+
+class _SavedRun:
+    """What the checks need from a baseline run, without the simulation behind it."""
+
+    def __init__(self, run: EngineRun):
+        self._budget_terms = run.budget_terms()
+        self._corporate_sdlt_revenues = run.corporate_sdlt_revenues()
+        variables = {
+            "household_id", *self._budget_terms, *OTHER_INCOME_SIGNS, *INCOME_TOTALS,
+            *SDLT_UNCHANGED,
+        }
+        self._values = {name: np.array(run.calculate(name)) for name in variables}
+
+    def calculate(self, variable: str) -> np.ndarray:
+        return self._values[variable]
+
+    def budget_terms(self) -> dict[str, int]:
+        return self._budget_terms
+
+    def corporate_sdlt_revenues(self) -> tuple[float, float]:
+        return self._corporate_sdlt_revenues
 
 
 @dataclass(frozen=True)
@@ -439,13 +468,7 @@ def _largest_running_total(run: EngineRun) -> np.ndarray:
     big, so ``NET_INCOME_STEPS`` holds for this amount and not for those.
     """
     market, benefits, tax, net = (
-        household_values(run, name).astype(np.float32)
-        for name in (
-            "household_market_income",
-            "household_benefits",
-            "household_tax",
-            "household_net_income",
-        )
+        household_values(run, name).astype(np.float32) for name in INCOME_TOTALS
     )
     gross = market + benefits
     return np.max(np.abs([benefits, tax, gross, gross - tax, net]), axis=0)
@@ -566,6 +589,11 @@ def simulate_scenarios(
     run_args = {"year": year, "dataset_year": manifest.dataset_year or year}
     baseline = engine.run(release.dataset_path, **run_args, reform=None)
     uk = baseline_arrays(baseline, manifest.clone_id_multiplier, land_variable)
+    council_tax_terms = baseline.terms_dropped_by(ABOLISH_COUNCIL_TAX)
+    # Free each run, this one included, before the next one starts. The engine's
+    # simulations sit in reference cycles, so dropping the name isn't enough.
+    baseline = _SavedRun(baseline)
+    gc.collect()
     # UK ranks include Northern Ireland even when the reform excludes it.
     uk["income_tenth"] = weighted_tenths(uk["equivalised_net_income"], uk["weight"])
     uk["wealth_tenth"] = weighted_tenths(uk["household_wealth"], uk["weight"])
@@ -578,7 +606,7 @@ def simulate_scenarios(
         moved = {"LVT"}
         sdlt = {}
         if COUNCIL_TAX in scenario.replaces:
-            moved.update(baseline.terms_dropped_by(ABOLISH_COUNCIL_TAX))
+            moved.update(council_tax_terms)
         if STAMP_DUTY_LAND_TAX in scenario.replaces:
             moved.update(SDLT_TERMS)
             sdlt = {term: household_values(baseline, term)[included] for term in SDLT_TERMS}
@@ -600,8 +628,6 @@ def simulate_scenarios(
         swap = swap.with_modelled_revenue(arrays["weight"], arrays["land_value_tax"])
         gap = closed_form_gap(change, swap, sdlt)
         results.append(SimulationResult(arrays, swap, gap, land_variable, northern_ireland))
-        # Free this run before the next one starts. The engine's simulations sit
-        # in reference cycles, so dropping the name isn't enough.
         del reformed
         gc.collect()
     return results

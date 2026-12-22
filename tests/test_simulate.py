@@ -130,25 +130,35 @@ def test_simulate_solves_the_rate_and_runs_the_matching_reform(tmp_path):
     assert_revenue_neutral(result)
 
 
-def test_each_reform_run_is_freed_before_the_next_starts(tmp_path):
-    reform_runs = []
+def test_each_run_is_freed_before_the_next_starts(tmp_path):
+    runs = []
 
     class TrackingEngine(SyntheticEngine):
-        def run(self, *args, reform, **kwargs):
-            assert not any(earlier() for earlier in reform_runs)
-            run = super().run(*args, reform=reform, **kwargs)
+        def run(self, *args, **kwargs):
+            assert not any(earlier() for earlier in runs)
+            run = super().run(*args, **kwargs)
             run.link = run  # like the real engine's reference cycles
-            if reform:
-                reform_runs.append(weakref.ref(run))
+            runs.append(weakref.ref(run))
             return run
 
-    release = synthetic_release(tmp_path)
     scenarios = tuple(SCENARIOS.values())
-    results = simulate_scenarios(release, scenarios, year=2026, engine=TrackingEngine())
-    assert len(reform_runs) == len(scenarios) == 2
-    for scenario, result in zip(scenarios, results):
+    simulate_scenarios(
+        synthetic_release(tmp_path), scenarios, year=2026, engine=TrackingEngine()
+    )
+    assert len(runs) == 1 + len(scenarios) == 3
+
+
+@pytest.mark.parametrize("keys", ["AB", "BA"])
+def test_scenarios_run_together_match_each_run_alone(tmp_path, keys):
+    release = synthetic_release(tmp_path)
+    scenarios = tuple(SCENARIOS[key] for key in keys)
+    together = simulate_scenarios(release, scenarios, year=2026, engine=SyntheticEngine())
+    for scenario, result in zip(scenarios, together):
         alone = simulate(release, scenario, year=2026, engine=SyntheticEngine())
         assert result.swap.rate == alone.swap.rate
+        assert result.arrays.keys() == alone.arrays.keys()
+        for name, values in alone.arrays.items():
+            np.testing.assert_array_equal(result.arrays[name], values, err_msg=name)
 
 
 def test_the_target_counts_the_whole_reduction_even_above_the_bill(tmp_path):
