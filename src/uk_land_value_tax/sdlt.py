@@ -26,6 +26,9 @@ _NON_RESIDENTIAL = (
     "sdlt_on_non_residential_property_rent",
 )
 
+# The taxes in household net income that include residential SDLT.
+SDLT_TERMS = ("expected_sdlt", "corporate_sdlt")
+
 # The engine stores intermediate charges as floats and adds purchases and
 # leases separately. Allow for float32 rounding when regrouping by property.
 _RTOL = 4 * np.finfo(np.float32).eps
@@ -45,7 +48,8 @@ def residential_sdlt_parameters() -> dict[str, float]:
     return parameters
 
 
-def _array(run: EngineRun, variable: str, shape=None) -> np.ndarray:
+def household_values(run: EngineRun, variable: str, shape=None) -> np.ndarray:
+    """One finite 64-bit value per household."""
     values = np.asarray(run.calculate(variable), dtype=np.float64)
     if values.ndim != 1 or (shape is not None and values.shape != shape):
         raise ValueError(f"'{variable}' must have one entry per household")
@@ -62,15 +66,15 @@ def sdlt_annualised(run: EngineRun) -> np.ndarray:
     countries where SDLT does not apply. Sum the masked residential charges
     directly to avoid subtracting two potentially large, rounded amounts.
     """
-    expected = _array(run, "expected_sdlt")
+    expected = household_values(run, "expected_sdlt")
     shape = expected.shape
-    if not np.array_equal(expected, _array(run, "stamp_duty_land_tax", shape)):
+    if not np.array_equal(expected, household_values(run, "stamp_duty_land_tax", shape)):
         raise ValueError("expected_sdlt must equal unscaled household stamp_duty_land_tax")
-    liable = _array(run, "sdlt_liable", shape)
+    liable = household_values(run, "sdlt_liable", shape)
     if not np.isin(liable, (0, 1)).all():
         raise ValueError("sdlt_liable must be a household indicator")
-    residential = liable * sum(_array(run, name, shape) for name in _RESIDENTIAL)
-    remaining = liable * sum(_array(run, name, shape) for name in _NON_RESIDENTIAL)
+    residential = liable * sum(household_values(run, name, shape) for name in _RESIDENTIAL)
+    remaining = liable * sum(household_values(run, name, shape) for name in _NON_RESIDENTIAL)
     if not np.allclose(expected, residential + remaining, rtol=_RTOL, atol=0):
         raise ValueError("expected_sdlt must equal the household's liable SDLT components")
     return residential
@@ -79,8 +83,8 @@ def sdlt_annualised(run: EngineRun) -> np.ndarray:
 def residential_corporate_sdlt(run: EngineRun) -> np.ndarray:
     """Split corporate_sdlt with the model's own allocation and revenue series."""
     residential, remaining = run.corporate_sdlt_revenues()
-    shares = _array(run, "shareholding")
-    total = _array(run, "corporate_sdlt", shares.shape)
+    shares = household_values(run, "shareholding")
+    total = household_values(run, "corporate_sdlt", shares.shape)
     if not np.allclose(total, shares * (residential + remaining), rtol=_RTOL, atol=0):
         raise ValueError("corporate_sdlt must match both corporate series by shareholding")
     return shares * residential
@@ -88,13 +92,13 @@ def residential_corporate_sdlt(run: EngineRun) -> np.ndarray:
 
 def check_sdlt_reform(baseline: EngineRun, reformed: EngineRun) -> None:
     """Check every household's residential and non-residential charges."""
-    shape = _array(baseline, "sdlt_liable").shape
+    shape = household_values(baseline, "sdlt_liable").shape
     for variable in _RESIDENTIAL:
-        if np.any(_array(reformed, variable, shape) != 0):
+        if np.any(household_values(reformed, variable, shape) != 0):
             raise ValueError(f"the reform must zero '{variable}' for every household")
     for variable in ("sdlt_liable", *_NON_RESIDENTIAL, "shareholding"):
-        before = _array(baseline, variable, shape)
-        if not np.array_equal(before, _array(reformed, variable, shape)):
+        before = household_values(baseline, variable, shape)
+        if not np.array_equal(before, household_values(reformed, variable, shape)):
             raise ValueError(f"the reform must leave '{variable}' unchanged")
     residential, remaining = reformed.corporate_sdlt_revenues()
     if residential != 0 or remaining != baseline.corporate_sdlt_revenues()[1]:

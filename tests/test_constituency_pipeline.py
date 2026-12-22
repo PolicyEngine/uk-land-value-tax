@@ -154,19 +154,17 @@ def test_cli_preserves_both_land_bases_in_the_same_directory(
 
 
 def test_cli_records_the_measured_float32_gap(
-    internal_root, mocked_engine, pinned_engine_versions, monkeypatch
+    internal_root, mocked_engine, pinned_engine_versions
 ):
     manifest, data = write_synthetic_release(internal_root)
     output = internal_root / ".internal"
-    original = SyntheticRun._lvt
-    monkeypatch.setattr(SyntheticRun, "_lvt", lambda run: original(run).astype(np.float32))
     assert cli.main(cli_args(manifest, data, output)) == 0
     households = mocked_engine.households
     weights = households["household_weight"]
     target = weights @ council_tax_removed(households)
     (path,) = output.glob("*.table.json")
     scenario = json.loads(path.read_text())["scenario"]
-    lvt = (households["land_value"] * scenario["lvt_rate"]).astype(np.float32)
+    lvt = scenario["lvt_rate"] * households["land_value"].to_numpy(np.float32)
     expected = abs(weights @ lvt - target) / target
     assert 0 < expected < scenario["revenue_relative_tolerance"]
     assert scenario["revenue_relative_gap"] == pytest.approx(expected)

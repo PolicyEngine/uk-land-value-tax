@@ -18,7 +18,7 @@ The household change follows uk-lvt-paper's closed form
 ``LVT_i = rate * L_i``, and the swap has no benefit interactions, so a
 household's change in net income is the council tax it no longer pays (plus,
 in scenario B, the stamp duty it no longer pays) minus ``rate * L_i``. The
-simulate step compares this with full reform runs.
+simulate step stops unless every household in the reform run matches this.
 
 Everything here is plain numpy, so it is tested on synthetic arrays.
 """

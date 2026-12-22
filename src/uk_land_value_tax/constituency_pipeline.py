@@ -127,7 +127,7 @@ def run(
         "company_land_share": result.company_land_share,
         "northern_ireland": northern_ireland,
         "land_base_description": LAND_BASE_DESCRIPTIONS[land_variable],
-        "closed_form_check": result.closed_form_check,
+        "closed_form_gap_gbp": result.closed_form_gap,
     }
     output_dir.mkdir(parents=True, exist_ok=True)
     stem = _stem(manifest.release, swap_scenario.id, year, land_variable)

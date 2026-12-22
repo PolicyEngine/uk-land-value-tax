@@ -5,13 +5,14 @@ import sys
 from types import ModuleType, SimpleNamespace
 
 import numpy as np
+import pandas as pd
 import pytest
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 from synthetic_engine import (
-    SYNTHETIC_CLONE_ID_MULTIPLIER,
     ABOLISH_COUNCIL_TAX,
     BUDGET_TERMS,
+    SYNTHETIC_CLONE_ID_MULTIPLIER,
     SyntheticEngine,
     SyntheticRun,
     council_tax_removed,
@@ -24,6 +25,7 @@ from uk_land_value_tax.release import DataFile, ReleaseManifest, VerifiedRelease
 from uk_land_value_tax.simulate import (
     PolicyEngineUKEngine,
     _PolicyEngineUKRun,
+    modelled_change,
     simulate,
     source_household_ids,
     weighted_tenths,
@@ -66,6 +68,11 @@ def synthetic_release(tmp_path, clone_id_multiplier=SYNTHETIC_CLONE_ID_MULTIPLIE
     return VerifiedRelease(
         manifest=manifest, data_dir=tmp_path, paths={"synthetic_households.h5": path}
     )
+
+
+def assert_revenue_neutral(result):
+    change = result.arrays["reform_net_income"] - result.arrays["baseline_net_income"]
+    assert abs(result.arrays["weight"] @ change) < 1e-6 * result.swap.revenue_replaced
 
 
 def test_simulate_returns_the_shared_household_arrays_and_reform_fields(tmp_path):
@@ -116,12 +123,8 @@ def test_simulate_solves_the_rate_and_runs_the_matching_reform(tmp_path):
     np.testing.assert_allclose(
         result.arrays["land_value_tax"], rate * result.arrays["land_value"]
     )
-    # The mocked engine has no benefit interactions, so the closed form holds.
-    assert result.closed_form_check["max_abs_gap_gbp"] < 1e-6
-    assert result.closed_form_check["share_households_gap_over_threshold"] == 0.0
-    weights = result.arrays["weight"]
-    change = result.arrays["reform_net_income"] - result.arrays["baseline_net_income"]
-    assert abs(float(np.dot(weights, change))) < 1e-6  # revenue neutral
+    assert result.closed_form_gap < 0.01
+    assert_revenue_neutral(result)
 
 
 def test_the_target_counts_the_whole_reduction_even_above_the_bill(tmp_path):
@@ -150,19 +153,121 @@ def test_the_target_follows_the_terms_the_abolition_switch_removes(tmp_path, mon
     np.testing.assert_array_equal(
         after.arrays["council_tax"], before.arrays["council_tax"] - sign * 50
     )
-    assert after.closed_form_check["max_abs_gap_gbp"] < 1e-6
+    assert after.closed_form_gap < 0.01
 
 
-def test_simulate_reports_a_closed_form_gap(tmp_path):
+@pytest.mark.parametrize(
+    "variable",
+    ["universal_credit", "income_tax", "household_market_income", "pension_contributions"],
+)
+def test_nothing_the_swap_leaves_alone_may_change(tmp_path, variable):
     households, persons = synthetic_microcosm_households()
     reform_households = households.copy()
-    reform_households.loc[0, "universal_credit"] += 25.0  # a benefit interaction
+    reform_households.loc[0, variable] += 0.01  # one household, by a penny
     engine = SyntheticEngine(households, persons, reform_households=reform_households)
-    result = simulate(synthetic_release(tmp_path), SCENARIOS["A"], year=2026, engine=engine)
-    assert result.closed_form_check["max_abs_gap_gbp"] == pytest.approx(25.0)
-    assert result.closed_form_check["share_households_gap_over_threshold"] == pytest.approx(
-        10 / households["household_weight"].sum()
+    with pytest.raises(ValueError, match=f"must leave '{variable}' unchanged"):
+        simulate(synthetic_release(tmp_path), SCENARIOS["A"], year=2026, engine=engine)
+
+
+def test_a_tax_that_drops_out_of_net_income_has_changed(tmp_path, monkeypatch):
+    # The reform run still reports the same income tax, but no longer deducts it.
+    switch = "gov.contrib.ubi_center.land_value_tax.rate"
+    monkeypatch.setitem(BUDGET_TERMS, "income_tax", (-1, switch))
+    with pytest.raises(ValueError, match="must leave 'income_tax' unchanged"):
+        simulate(
+            synthetic_release(tmp_path), SCENARIOS["A"], year=2026, engine=SyntheticEngine()
+        )
+
+
+def test_the_terms_must_explain_the_change_in_net_income(tmp_path, monkeypatch):
+    formula = SyntheticRun._formula
+
+    def with_an_unlisted_part(self, variable):
+        values = formula(self, variable)
+        return values - 25 if variable == "household_net_income" and self.reform else values
+
+    monkeypatch.setattr(SyntheticRun, "_formula", with_an_unlisted_part)
+    with pytest.raises(ValueError, match="do not add up to the change in net income"):
+        simulate(
+            synthetic_release(tmp_path), SCENARIOS["A"], year=2026, engine=SyntheticEngine()
+        )
+
+
+AMOUNTS = (
+    "household_market_income", "pension_contributions", "income_tax", "universal_credit",
+    "council_tax", "council_tax_benefit", "land_value",
+)
+
+
+def swap_runs(rows, **columns):
+    """One household per row of ``AMOUNTS``, before and after a swap with a rate of 1."""
+    households = pd.DataFrame(rows, columns=AMOUNTS, dtype=float).assign(
+        region="WALES", **columns
     )
+    zeros = ("household_land_value", "high_value_council_tax_surcharge",
+             "stamp_duty_land_tax", "corporate_sdlt")
+    households = households.assign(**dict.fromkeys(zeros, 0.0))
+    reform = {ABOLISH_COUNCIL_TAX: True, "gov.contrib.ubi_center.land_value_tax.rate": 1.0}
+    return SyntheticRun(households, None, None), SyntheticRun(households, None, reform)
+
+
+MOVED = {"council_tax", "council_tax_benefit", "high_value_council_tax_surcharge", "LVT"}
+
+
+@settings(max_examples=200, deadline=None)
+@given(
+    st.lists(
+        st.tuples(*[st.floats(0, 2**26, width=32) for _ in AMOUNTS]), min_size=1, max_size=20
+    )
+)
+def test_rounding_never_stops_a_swap_that_moves_only_its_own_terms(rows):
+    change = modelled_change(*swap_runs(rows), MOVED)
+    expected = [council_tax - reduction - land for *_, council_tax, reduction, land in rows]
+    np.testing.assert_allclose(change, expected, rtol=1e-12, atol=1e-6)
+
+
+def test_the_rounding_allowance_uses_the_largest_running_total(monkeypatch):
+    # Each amount puts a sum on a tie, so the engine's own change is £11 out.
+    # Every total it reports is below 2**25, where five steps make only £10,
+    # but market income plus benefits is above it.
+    monkeypatch.setitem(BUDGET_TERMS, "second_benefit", (1, None))
+    row = (33_000_002, 15_000_000, 8_000_000, 10_000_000, 1_000_002.5, 2_000_002, 3_000_005.5)
+    before, after = swap_runs([row], second_benefit=10_000_001.0)
+    (change,) = modelled_change(before, after, MOVED)
+    assert change == -4_000_005
+    net = [float(run.calculate("household_net_income")[0]) for run in (before, after)]
+    assert abs(net[1] - net[0] - change) == 11
+
+
+def very_large_landowner():
+    households, persons = synthetic_microcosm_households()
+    households.loc[0, "land_value"] = 3e9
+    households.loc[1, "council_tax"] = 3.1e7
+    return SyntheticEngine(households, persons)
+
+
+def test_rounding_in_a_very_large_land_value_tax_is_allowed(tmp_path):
+    result = simulate(
+        synthetic_release(tmp_path), SCENARIOS["A"], year=2026, engine=very_large_landowner()
+    )
+    assert result.arrays["land_value_tax"][0] > 2**24
+    assert result.closed_form_gap > 1
+
+
+@pytest.mark.parametrize("household, error", [(0, 8.0), (4, 1.5)])
+def test_every_household_must_match_the_closed_form(tmp_path, monkeypatch, household, error):
+    # Too small to show up in the total revenue, but wrong for one household.
+    lvt = SyntheticRun._lvt
+
+    def with_an_error(self):
+        wrong = np.arange(len(self.households)) == household
+        return lvt(self) + (error * wrong if self.reform else 0)
+
+    monkeypatch.setattr(SyntheticRun, "_lvt", with_an_error)
+    engine = very_large_landowner()
+    engine.households.loc[4, "household_weight"] = 0.01
+    with pytest.raises(ValueError, match="does not match the replaced taxes"):
+        simulate(synthetic_release(tmp_path), SCENARIOS["A"], year=2026, engine=engine)
 
 
 def test_simulated_arrays_feed_the_constituency_tables(tmp_path):
@@ -175,7 +280,7 @@ def test_simulated_arrays_feed_the_constituency_tables(tmp_path):
     assert by_key[("constituency", "W07000001")]["distinct_survey_households"] == 1
     assert by_key[("constituency", "E14000001")]["distinct_survey_households"] == 2
     assert by_key[("uk", "K02000001")]["distinct_survey_households"] == 3
-    assert by_key[("uk", "K02000001")]["mean_net_change_gbp"] == pytest.approx(0.0, abs=1e-9)
+    assert by_key[("uk", "K02000001")]["mean_net_change_gbp"] == pytest.approx(0.0, abs=0.01)
     assert {row["code"] for row in rows if row["table"] == "region"} == {
         "E12000007", "W92000004",
     }
@@ -283,10 +388,8 @@ def test_scenario_a_stays_revenue_neutral_with_the_high_value_surcharge(tmp_path
     assert engine.households["high_value_council_tax_surcharge"].sum() > 0
     result = simulate(synthetic_release(tmp_path), SCENARIOS["A"], year=2028, engine=engine)
     assert result.swap.rate == pytest.approx(expected_rate(engine.households, replaces_sdlt=False))
-    weights = result.arrays["weight"]
-    change = result.arrays["reform_net_income"] - result.arrays["baseline_net_income"]
-    assert abs(float(np.dot(weights, change))) < 1e-6
-    assert result.closed_form_check["max_abs_gap_gbp"] < 1e-6
+    assert_revenue_neutral(result)
+    assert result.closed_form_gap < 0.01
 
 
 class _Columns:
@@ -496,9 +599,11 @@ def test_household_sdlt_is_unscaled_and_corporate_sdlt_is_counted_once(tmp_path)
         for key in ("A", "B")
     ]
     np.testing.assert_array_equal(b.arrays["sdlt_annualised"], [0, 80, 0, 0, 0, 0])
-    assert b.swap.revenue_replaced - a.swap.revenue_replaced == 10 * (80 + 0.75 * (5 + 3))
+    assert b.swap.revenue_replaced - a.swap.revenue_replaced == pytest.approx(
+        10 * (80 + 0.75 * (5 + 3))
+    )
     assert revenue_neutral_swap(b.arrays, SCENARIOS["B"]).rate == b.swap.rate
-    assert b.closed_form_check["max_abs_gap_gbp"] < 1e-6
+    assert b.closed_form_gap < 0.01
 
 
 def test_simulate_refuses_an_engine_that_includes_corporate_sdlt(tmp_path, monkeypatch):
@@ -522,7 +627,7 @@ def test_simulate_refuses_an_engine_that_includes_corporate_sdlt(tmp_path, monke
     "ignored, message",
     [
         ("gov.contrib.ubi_center.land_value_tax.rate", "does not match replaced revenue"),
-        ("gov.contrib.abolish_council_tax", "has not removed council tax"),
+        ("gov.contrib.abolish_council_tax", "does not match the replaced taxes"),
         ("gov.hmrc.stamp_duty.residential.purchase.main.first.rate[0].rate", "must zero"),
         ("gov.hmrc.stamp_duty.statistics.residential.corporate.revenue", "must zero"),
     ],
@@ -538,7 +643,7 @@ def test_ignored_reform_parameters_prevent_output(tmp_path, ignored, message):
         simulate(synthetic_release(tmp_path), SCENARIOS["B"], year=2026, engine=IgnoringEngine())
 
 
-def test_uk_adapter_checks_terms_actually_included_in_household_totals(monkeypatch):
+def test_uk_adapter_reads_the_programme_registry(monkeypatch):
     # A synthetic programme registry, without importing a real engine.
     system = SimpleNamespace(parameters=lambda year: year)
     run = _PolicyEngineUKRun(SimpleNamespace(tax_benefit_system=system), 2028, None)
@@ -555,12 +660,11 @@ def test_uk_adapter_checks_terms_actually_included_in_household_totals(monkeypat
     in_effect = {"tax": ["income_tax", "council_tax"], "benefit": ["council_tax_benefit"]}
     programs.budget_variables_in_effect = lambda kind, parameters: in_effect[kind]
     monkeypatch.setitem(sys.modules, "policyengine_uk.programs", programs)
-    assert run.terms_dropped_by(ABOLISH_COUNCIL_TAX) == {"council_tax": -1, "council_tax_benefit": 1}
-    assert not run.council_tax_abolished()
+    dropped = {"council_tax": -1, "council_tax_benefit": 1}
+    assert run.terms_dropped_by(ABOLISH_COUNCIL_TAX) == dropped
+    assert run.budget_terms() == {"income_tax": -1, "council_tax": -1, "council_tax_benefit": 1}
     in_effect["tax"].remove("council_tax")
-    assert not run.council_tax_abolished()
-    in_effect["benefit"].clear()
-    assert run.council_tax_abolished()
+    assert run.budget_terms() == {"income_tax": -1, "council_tax_benefit": 1}
 
 
 def test_northern_ireland_is_excluded_from_both_sides_of_the_swap(tmp_path):

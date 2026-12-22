@@ -103,7 +103,15 @@ The table goes to `.internal/constituency/` and has constituency, region and UK 
 - The annual buyer draw in `expected_sdlt` stands in for each owner's yearly chance of buying multiplied by the tax on their home. Microcosm will supply that measure. The `sdlt_annualised` function checks the draw against the household liability and takes its liable residential part. Scenario B adds the household's share of residential corporate SDLT once.
 - Northern Ireland's treatment remains open. The default `--northern-ireland exclude` removes its households from both the land base and replaced revenue and omits its areas from the tables. `replace_domestic_rates` raises a “not built yet” error.
 
-The pipeline checks model regions against the assigned area's region and translates Microcosm's pseudo codes to ONS region codes. It also checks that modelled LVT raises the replaced revenue to a relative tolerance of `1e-6` for engine rounding. A zero target requires zero receipts. The internal table records the measured gap and the difference between the modelled and closed-form household changes.
+The pipeline checks model regions against the assigned area's region and translates Microcosm's pseudo codes to ONS region codes. It also checks that modelled LVT raises the replaced revenue to a relative tolerance of `1e-6` for engine rounding. A zero target requires zero receipts. The internal table records the measured gap.
+
+#### How each household's change is added up
+
+A household's change is the sum of the taxes and benefits the swap moves, added in 64-bit floats. Every other tax and benefit in household net income must be identical in both runs for every household. The run stops and writes nothing if one of these checks fails for any household:
+
+- A tax or benefit outside the swap changed. The error names it.
+- The added-up change differs from the change in the model's own net income by more than £1, or by more than the model's 32-bit rounding can explain if that is larger.
+- The change differs from the replaced taxes less the rate times the household's land by more than £1, or two 32-bit rounding steps of its land value tax if that is larger. The table records the largest difference.
 
 #### Income and wealth tenths
 

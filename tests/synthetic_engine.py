@@ -2,8 +2,9 @@
 
 It holds a handful of made-up households cloned the way Microcosm UK clones
 survey households (``household_id = source_id + clone_index * 100``) and
-answers ``calculate`` with simple closed-form arithmetic. Nothing here runs
-the real engine or reads real data.
+answers ``calculate`` with simple closed-form arithmetic. Like the real
+engine it stores money as 32-bit floats and adds net income in the same order.
+Nothing here runs the real engine or reads real data.
 """
 
 from __future__ import annotations
@@ -110,9 +111,9 @@ class SyntheticRun:
             "gov.contrib.ubi_center.land_value_tax.household_rate", 0.0
         )
         rate = self.reform.get("gov.contrib.ubi_center.land_value_tax.rate", 0.0)
-        return (
-            household_rate * self.households["household_land_value"].to_numpy()
-            + rate * self.households["land_value"].to_numpy()
+        # A Python rate times a 32-bit column rounds both the rate and the tax.
+        return household_rate * self.calculate("household_land_value") + rate * self.calculate(
+            "land_value"
         )
 
     def corporate_sdlt_revenues(self):
@@ -122,6 +123,10 @@ class SyntheticRun:
     def calculate(self, variable, map_to="household"):
         if map_to == "person":
             return self.persons[variable].to_numpy()
+        values = self._formula(variable)
+        return values.astype(np.float32) if values.dtype.kind == "f" else values
+
+    def _formula(self, variable):
         if variable == "LVT":
             return self._lvt()
         if variable == "sdlt_liable":
@@ -142,26 +147,27 @@ class SyntheticRun:
             return self.calculate("shareholding") * sum(self.corporate_sdlt_revenues())
         if variable in ("household_tax", "household_benefits"):
             wanted = -1 if variable == "household_tax" else 1
-            return sum(
-                self.calculate(term)
-                for term, (sign, switch) in BUDGET_TERMS.items()
-                if sign == wanted and not self.reform.get(switch)
-            )
+            terms = [term for term, sign in self.budget_terms().items() if sign == wanted]
+            return sum(self.calculate(term).astype(np.float64) for term in terms)
         if variable == "household_net_income":
             gross = self.calculate("household_market_income") + self.calculate("household_benefits")
             after_tax = gross - self.calculate("household_tax")
-            return after_tax - self.calculate("pension_contributions")
+            # Pension contributions are per person, so they come off in 64 bits.
+            return after_tax.astype(np.float64) - self.calculate("pension_contributions")
         if variable == "is_SP_age":
             counts = self.persons.groupby("household_id")["is_SP_age"].sum()
             return counts.reindex(self.households["household_id"]).to_numpy()
         return self.households[variable].to_numpy()
 
+    def budget_terms(self):
+        # As in the real model, a dropped term keeps its raw amounts.
+        return {
+            term: sign for term, (sign, switch) in BUDGET_TERMS.items()
+            if not self.reform.get(switch)
+        }
+
     def terms_dropped_by(self, switch):
         return {term: sign for term, (sign, drop) in BUDGET_TERMS.items() if drop == switch}
-
-    def council_tax_abolished(self):
-        # As in the real model, the raw bills stay positive.
-        return bool(self.reform.get(ABOLISH_COUNCIL_TAX))
 
     def household_column(self, column):
         if column not in DATASET_COLUMNS or column not in self.households.columns:
