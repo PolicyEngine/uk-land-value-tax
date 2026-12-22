@@ -27,6 +27,7 @@ NAMES_CSV = (
     "E14000002,Synthetic South\n"
     "W07000001,Synthetic West\n"
     "S14000001,Synthetic Empty\n"
+    "N05000001,Synthetic Across\n"
 )
 
 
@@ -108,9 +109,27 @@ def test_cli_writes_the_internal_table(
     rows = {(row["table"], row["code"]): row for row in table["rows"]}
     assert rows[("constituency", "E14000001")]["name"] == "Synthetic North"
     assert rows[("constituency", "S14000001")]["distinct_survey_households"] == 0
-    assert rows[("uk", "K02000001")]["distinct_survey_households"] == 3
+    assert rows[("national", "K03000001")]["distinct_survey_households"] == 3
     assert table["company_land_share"] > 0
     assert table["northern_ireland"] == "exclude"
+
+
+def test_cli_leaves_northern_ireland_out_of_every_table(
+    internal_root, mocked_engine, pinned_engine_versions
+):
+    mocked_engine.households.loc[0, ["region", "constituency_code_oa"]] = [
+        "NORTHERN_IRELAND", "N05000001"
+    ]
+    manifest, data = write_synthetic_release(internal_root)
+    output = internal_root / ".internal" / "constituency"
+    assert cli.main(cli_args(manifest, data, output)) == 0
+    (path,) = output.glob("*.table.json")
+    rows = {(row["table"], row["code"]): row for row in json.loads(path.read_text())["rows"]}
+    assert not [code for _, code in rows if code.startswith("N")]
+    # The household left out had a weight of 10.
+    national = rows[("national", "K03000001")]
+    assert national["name"] == "Great Britain"
+    assert national["households"] == mocked_engine.households["household_weight"].sum() - 10
 
 
 @pytest.mark.parametrize(

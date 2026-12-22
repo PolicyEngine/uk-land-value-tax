@@ -279,8 +279,9 @@ def test_simulated_arrays_feed_the_constituency_tables(tmp_path):
     # Two clones of survey household 2 sit in W07000001: counted once.
     assert by_key[("constituency", "W07000001")]["distinct_survey_households"] == 1
     assert by_key[("constituency", "E14000001")]["distinct_survey_households"] == 2
-    assert by_key[("uk", "K02000001")]["distinct_survey_households"] == 3
-    assert by_key[("uk", "K02000001")]["mean_net_change_gbp"] == pytest.approx(0.0, abs=0.01)
+    national = by_key[("national", "K03000001")]
+    assert national["distinct_survey_households"] == 3
+    assert national["mean_net_change_gbp"] == pytest.approx(0.0, abs=0.01)
     assert {row["code"] for row in rows if row["table"] == "region"} == {
         "E12000007", "W92000004",
     }

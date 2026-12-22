@@ -39,7 +39,7 @@ def build_parser() -> argparse.ArgumentParser:
     constituencies = subparsers.add_parser(
         "constituencies",
         help=(
-            "Build the internal constituency, region and UK tables from a "
+            "Build the internal constituency, region and national tables from a "
             "pinned Microcosm UK release (writes only to .internal/)."
         ),
         description=(

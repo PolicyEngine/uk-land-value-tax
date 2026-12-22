@@ -1,4 +1,4 @@
-"""Internal constituency, region and UK checks from household arrays.
+"""Internal constituency, region and national checks from household arrays.
 
 Input is one dict of equal-length arrays, one entry per household (Microcosm
 UK clones included):
@@ -33,11 +33,14 @@ from microdf import MicroDataFrame
 
 CONSTITUENCY = "constituency"
 REGION = "region"
-UK = "uk"
-TABLES = (CONSTITUENCY, REGION, UK)
+NATIONAL = "national"
+TABLES = (CONSTITUENCY, REGION, NATIONAL)
 
+# The national row is the United Kingdom only if the households include some in
+# Northern Ireland.
 UK_CODE = "K02000001"
-UK_NAME = "United Kingdom"
+GREAT_BRITAIN_CODE = "K03000001"
+NATIONAL_NAMES = {UK_CODE: "United Kingdom", GREAT_BRITAIN_CODE: "Great Britain"}
 
 # ONS codes for the four nations, keyed by the first letter every ONS code
 # in that nation shares.
@@ -223,11 +226,12 @@ def validate_table_arrays(arrays: Mapping[str, Iterable]) -> dict[str, np.ndarra
 def _household_frame(arrays: Mapping[str, Iterable]) -> pd.DataFrame:
     checked = validate_table_arrays(arrays)
     net_change = checked["reform_net_income"] - checked["baseline_net_income"]
+    national = UK_CODE if NATION_CODES["N"] in checked["region"] else GREAT_BRITAIN_CODE
     return pd.DataFrame(
         {
             CONSTITUENCY: checked["constituency"],
             REGION: checked["region"],
-            UK: np.full(len(net_change), UK_CODE, dtype=object),
+            NATIONAL: np.full(len(net_change), national, dtype=object),
             "source_household_id": checked["source_household_id"],
             "weight": checked["weight"],
             "one": np.ones(len(net_change)),
@@ -307,7 +311,9 @@ def _table_codes(
     return {
         CONSTITUENCY: constituencies,
         REGION: [(code, name) for code, name in REGION_NAMES.items() if code in regions_needed],
-        UK: [(UK_CODE, UK_NAME)],
+        NATIONAL: [
+            (code, name) for code, name in NATIONAL_NAMES.items() if code in set(frame[NATIONAL])
+        ],
     }
 
 

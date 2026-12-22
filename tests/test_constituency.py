@@ -13,6 +13,7 @@ from uk_land_value_tax.constituency import (
     CHANGE_THRESHOLD_GBP,
     NUMERIC_FIELDS,
     REGION_NAMES,
+    GREAT_BRITAIN_CODE,
     UK_CODE,
     _shares,
     build_internal_table,
@@ -73,6 +74,7 @@ def synthetic_population(draw):
 
 def brute_force(arrays):
     """Loop over households one at a time and accumulate each table."""
+    national = UK_CODE if "N92000002" in arrays["region"] else GREAT_BRITAIN_CODE
     groups = defaultdict(lambda: defaultdict(float))
     members = defaultdict(set)
     for i in range(len(arrays["weight"])):
@@ -81,7 +83,7 @@ def brute_force(arrays):
         keys = [
             ("constituency", arrays["constituency"][i]),
             ("region", arrays["region"][i]),
-            ("uk", UK_CODE),
+            ("national", national),
         ]
         for key in keys:
             group = groups[key]
@@ -141,7 +143,7 @@ def test_shares_are_proportions_that_sum_to_at_most_one(arrays):
 @given(arrays=synthetic_population())
 def test_parent_totals_equal_the_sum_of_their_constituencies(arrays):
     rows = build_internal_table(arrays)
-    uk = next(row for row in rows if row["table"] == "uk")
+    national = next(row for row in rows if row["table"] == "national")
     constituencies = [row for row in rows if row["table"] == "constituency"]
     regions = [row for row in rows if row["table"] == "region"]
     region_of = dict(zip(arrays["constituency"], arrays["region"]))
@@ -149,12 +151,12 @@ def test_parent_totals_equal_the_sum_of_their_constituencies(arrays):
     def weighted(row, field):
         return 0.0 if row[field] is None else row[field] * row["households"]
 
-    parents = [(uk, constituencies)]
+    parents = [(national, constituencies)]
     for row in rows:
         if row["table"] == "region":
             children = [c for c in constituencies if region_of[c["code"]] == row["code"]]
             parents.append((row, children))
-    parents.append((uk, regions))
+    parents.append((national, regions))
     for parent, children in parents:
         total = sum(child["households"] for child in children)
         assert close(parent["households"], total, total)
@@ -252,13 +254,13 @@ def test_a_fixed_population_gives_hand_computed_rows():
     assert empty["distinct_survey_households"] == 0
     assert all(empty[field] is None for field in NUMERIC_FIELDS[1:])
 
-    uk = rows[("uk", UK_CODE)]
-    assert uk["name"] == "United Kingdom"
-    assert uk["households"] == 10.0
-    assert uk["distinct_survey_households"] == 2  # "a" counted once across clones
-    assert uk["mean_net_change_gbp"] == pytest.approx((3 * 500 - 1.5 + 4 * 500) / 10)
+    national = rows[("national", "K03000001")]
+    assert national["name"] == "Great Britain"
+    assert national["households"] == 10.0
+    assert national["distinct_survey_households"] == 2  # "a" counted once across clones
+    assert national["mean_net_change_gbp"] == pytest.approx((3 * 500 - 1.5 + 4 * 500) / 10)
 
-    assert {key[0] for key in rows} == {"constituency", "region", "uk"}
+    assert {key[0] for key in rows} == {"constituency", "region", "national"}
     assert rows[("region", "S92000003")]["households"] == 0.0
     assert [key for key in rows if key[0] == "region"] == [
         ("region", "E12000007"),
@@ -266,6 +268,13 @@ def test_a_fixed_population_gives_hand_computed_rows():
         ("region", "W92000004"),
         ("region", "S92000003"),
     ]
+
+
+def test_the_national_row_is_the_uk_only_with_northern_ireland():
+    arrays = small_population()
+    arrays["constituency"][-1], arrays["region"][-1] = "N05000001", "N92000002"
+    (national,) = [row for row in build_internal_table(arrays) if row["table"] == "national"]
+    assert (national["code"], national["name"]) == ("K02000001", "United Kingdom")
 
 
 def test_a_malformed_listed_constituency_is_refused():
