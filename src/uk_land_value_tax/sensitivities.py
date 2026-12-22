@@ -23,9 +23,15 @@ constituency aggregator can tabulate like any other.
 
 Inputs follow the shared household-array contract: a dict of equal-length
 numpy arrays, one entry per household (clones included), with at least
-``weight``, ``region``, ``land_value`` and ``council_tax``, and
-``sdlt_annualised`` for scenario ``"B"``. :func:`validate_household_arrays`
-checks only the fields this module uses.
+``weight``, ``land_value`` and ``council_tax``, and ``sdlt_annualised`` and
+``residential_corporate_sdlt`` for scenario ``"B"``. ``council_tax`` is net of
+council tax reduction, so it is negative where the reduction exceeds the bill.
+:func:`validate_household_arrays` checks only the fields this module uses.
+
+``REGION_CODES`` and the taxes each scenario replaces repeat small pieces of
+the simulation (``constituency.MODEL_REGION_CODES`` and
+``swap.replaced_revenue``). Import them from there once both are on one
+branch.
 
 Nothing here reads data or writes files. Parameter files under
 ``params/sensitivities/`` hold synthetic or illustrative values only, and the
@@ -45,14 +51,38 @@ import numpy as np
 
 SCENARIOS: dict[str, tuple[str, ...]] = {
     "A": ("council_tax",),
-    "B": ("council_tax", "sdlt_annualised"),
+    "B": ("council_tax", "sdlt_annualised", "residential_corporate_sdlt"),
 }
 """Revenue each scenario replaces: the household fields summed per household."""
 
+CORPORATE_SDLT = "residential_corporate_sdlt"
+"""Residential stamp duty paid by companies, split between their shareholders.
+Scenario B needs it unless the caller passes ``allow_missing_corporate_sdlt``."""
+
 NUMERIC_FIELDS = frozenset(
-    {"weight", "land_value", "council_tax", "sdlt_annualised"}
+    {"weight", "land_value", "council_tax", "sdlt_annualised", CORPORATE_SDLT}
 )
+SIGNED_FIELDS = frozenset({"council_tax"})
 TEXT_FIELDS = frozenset({"region"})
+
+REGION_CODES = {
+    "NORTH_EAST": "E12000001",
+    "NORTH_WEST": "E12000002",
+    "YORKSHIRE": "E12000003",
+    "EAST_MIDLANDS": "E12000004",
+    "WEST_MIDLANDS": "E12000005",
+    "EAST_OF_ENGLAND": "E12000006",
+    "LONDON": "E12000007",
+    "SOUTH_EAST": "E12000008",
+    "SOUTH_WEST": "E12000009",
+    "WALES": "W92000004",
+    "SCOTLAND": "S92000003",
+    "NORTHERN_IRELAND": "N92000002",
+}
+"""policyengine-uk region names and their ONS codes. Household arrays and
+regional parameters may use either."""
+
+_REGION_NAMES = {code: name for name, code in REGION_CODES.items()}
 
 DEFAULT_ZERO_BAND = 1.0
 """Net changes within plus or minus this many pounds a year count as no change."""
@@ -108,15 +138,30 @@ def _above_threshold(
 # ---------------------------------------------------------------------------
 
 
-def required_fields(scenario: str, *, needs_region: bool = False) -> tuple[str, ...]:
-    """Household fields a sensitivity needs for ``scenario``."""
+def replaced_fields(
+    arrays: Mapping[str, object],
+    scenario: str,
+    *,
+    allow_missing_corporate_sdlt: bool = False,
+) -> tuple[str, ...]:
+    """The household fields that make up the revenue ``scenario`` replaces.
+
+    Scenario B includes ``residential_corporate_sdlt``. If the arrays lack it,
+    the run stops unless ``allow_missing_corporate_sdlt=True``, because the
+    rate would otherwise be too low with no warning.
+    """
     if scenario not in SCENARIOS:
         raise SensitivityInputError(
             f"unknown scenario {scenario!r}; expected one of {sorted(SCENARIOS)}"
         )
-    fields = ("weight", "land_value", *SCENARIOS[scenario])
-    if needs_region:
-        fields = (*fields, "region")
+    fields = SCENARIOS[scenario]
+    if CORPORATE_SDLT in fields and CORPORATE_SDLT not in arrays:
+        if allow_missing_corporate_sdlt is not True:
+            raise SensitivityInputError(
+                f"scenario {scenario} replaces {CORPORATE_SDLT}, which the household "
+                "arrays lack; pass allow_missing_corporate_sdlt=True to leave it out"
+            )
+        fields = tuple(field for field in fields if field != CORPORATE_SDLT)
     return fields
 
 
@@ -126,8 +171,8 @@ def validate_household_arrays(
     """Check and convert the household fields this module uses.
 
     Each field must be present and one-dimensional, all fields must have the
-    same non-zero length, numeric fields must be finite and non-negative,
-    and ``region`` must hold strings. Weights must not sum to zero. Returns
+    same non-zero length, numeric fields must be finite and, except for
+    ``council_tax``, non-negative, and ``region`` must hold strings. Weights must not sum to zero. Returns
     float64 arrays for numeric fields and an object array of ``str`` for
     ``region``; fields not named are ignored.
     """
@@ -162,7 +207,7 @@ def validate_household_arrays(
         values = raw.astype(np.float64)
         if not np.all(np.isfinite(values)):
             raise SensitivityInputError(f"{field} must be finite")
-        if np.any(values < 0):
+        if field not in SIGNED_FIELDS and np.any(values < 0):
             raise SensitivityInputError(f"{field} must be non-negative")
         out[field] = values
 
@@ -173,10 +218,12 @@ def validate_household_arrays(
     return out
 
 
-def replaced_revenue(validated: Mapping[str, np.ndarray], scenario: str) -> np.ndarray:
-    """Per-household revenue the land value tax replaces under ``scenario``."""
+def replaced_revenue(
+    validated: Mapping[str, np.ndarray], fields: Sequence[str]
+) -> np.ndarray:
+    """Per-household revenue the land value tax replaces: the sum of ``fields``."""
     total = np.zeros_like(validated["weight"])
-    for field in SCENARIOS[scenario]:
+    for field in fields:
         total = total + validated[field]
     return total
 
@@ -184,10 +231,18 @@ def replaced_revenue(validated: Mapping[str, np.ndarray], scenario: str) -> np.n
 def _region_lookup(
     regions: np.ndarray, values: Mapping[str, float], label: str
 ) -> np.ndarray:
-    missing = sorted({region for region in regions if region not in values})
+    """Each household's value, matching region names and ONS codes to each other."""
+    by_name: dict[str, float] = {}
+    for region, value in values.items():
+        name = _REGION_NAMES.get(region, region)
+        if name in by_name:
+            raise SensitivityInputError(f"two {label} values for region {name}")
+        by_name[name] = float(value)
+    names = [_REGION_NAMES.get(region, region) for region in regions]
+    missing = sorted(set(names) - set(by_name))
     if missing:
         raise SensitivityInputError(f"no {label} for regions: {missing}")
-    return np.array([float(values[region]) for region in regions], dtype=np.float64)
+    return np.array([by_name[name] for name in names], dtype=np.float64)
 
 
 # ---------------------------------------------------------------------------
@@ -204,10 +259,12 @@ class SwapResult:
     ``replaced`` (the council tax, and stamp duty in scenario B, no longer
     paid) and ``net_change`` (replaced minus tax; positive means better off).
     ``revenue`` is the weighted total replaced, which the tax raises exactly.
+    ``replaced_taxes`` names the household fields in ``replaced``.
     """
 
     basis: str
     scenario: str
+    replaced_taxes: tuple[str, ...]
     rate: float
     revenue: float
     base: np.ndarray
@@ -223,7 +280,8 @@ def revenue_neutral_rate(
 
     The rate raises the replaced revenue exactly from the given base. It
     refuses a base that sums to zero, since no flat rate on it raises
-    anything.
+    anything, and a negative revenue total. Single households may have
+    negative ``replaced``.
     """
     # Contiguous sums use NumPy's pairwise reduction. The comparison margin
     # below accounts for the depth of these two sums.
@@ -231,12 +289,15 @@ def revenue_neutral_rate(
     base_total = float(np.sum(weights * base))
     if not base_total > 0:
         raise SensitivityInputError("the weighted tax base must be positive")
+    if revenue < 0:
+        raise SensitivityInputError("the weighted revenue replaced must not be negative")
     return revenue / base_total, revenue
 
 
 def _swap(
     basis: str,
     scenario: str,
+    replaced_taxes: tuple[str, ...],
     weights: np.ndarray,
     base: np.ndarray,
     replaced: np.ndarray,
@@ -246,6 +307,7 @@ def _swap(
     return SwapResult(
         basis=basis,
         scenario=scenario,
+        replaced_taxes=replaced_taxes,
         rate=rate,
         revenue=revenue,
         base=base,
@@ -255,19 +317,28 @@ def _swap(
     )
 
 
-def capital_basis_swap(arrays: Mapping[str, object], scenario: str = "A") -> SwapResult:
+def capital_basis_swap(
+    arrays: Mapping[str, object],
+    scenario: str = "A",
+    *,
+    allow_missing_corporate_sdlt: bool = False,
+) -> SwapResult:
     """The static swap: a flat annual rate on land capital value.
 
     This is the main analysis's own calculation, repeated here so the
     sensitivities compare against it without importing the pipeline.
     """
-    data = validate_household_arrays(arrays, required_fields(scenario))
+    taxes = replaced_fields(
+        arrays, scenario, allow_missing_corporate_sdlt=allow_missing_corporate_sdlt
+    )
+    data = validate_household_arrays(arrays, ("weight", "land_value", *taxes))
     return _swap(
         "capital",
         scenario,
+        taxes,
         data["weight"],
         data["land_value"],
-        replaced_revenue(data, scenario),
+        replaced_revenue(data, taxes),
     )
 
 
@@ -304,6 +375,8 @@ def rental_basis_swap(
     arrays: Mapping[str, object],
     yields: Mapping[str, float],
     scenario: str = "A",
+    *,
+    allow_missing_corporate_sdlt: bool = False,
 ) -> SwapResult:
     """A flat annual rate on land rental value instead of capital value.
 
@@ -318,18 +391,21 @@ def rental_basis_swap(
     Differences come only from yields that vary between regions: a region
     with a high yield carries more of the tax than under the capital basis.
     """
-    data = validate_household_arrays(arrays, required_fields(scenario, needs_region=True))
+    taxes = replaced_fields(
+        arrays, scenario, allow_missing_corporate_sdlt=allow_missing_corporate_sdlt
+    )
+    data = validate_household_arrays(arrays, ("weight", "land_value", *taxes, "region"))
     household_yield = _region_lookup(data["region"], validate_yields(yields), "yield")
     land = data["land_value"]
     base = land * household_yield
-    replaced = replaced_revenue(data, scenario)
+    replaced = replaced_revenue(data, taxes)
     if np.all(household_yield == household_yield[0]):
         # The common yield cancels out. Keep static payments bit for bit.
-        static = _swap("capital", scenario, data["weight"], land, replaced)
+        static = _swap("capital", scenario, taxes, data["weight"], land, replaced)
         return replace(
             static, basis="rental", base=base, rate=static.rate / float(household_yield[0])
         )
-    return _swap("rental", scenario, data["weight"], base, replaced)
+    return _swap("rental", scenario, taxes, data["weight"], base, replaced)
 
 
 def _read_parameter_file(
@@ -596,10 +672,13 @@ def compare_valuation_bases(
     yields: Mapping[str, float],
     scenario: str = "A",
     zero_band: float = DEFAULT_ZERO_BAND,
+    *,
+    allow_missing_corporate_sdlt: bool = False,
 ) -> BasisComparison:
     """Run both bases and compare net changes (capital first, rental second)."""
-    capital = capital_basis_swap(arrays, scenario)
-    rental = rental_basis_swap(arrays, yields, scenario)
+    options = {"allow_missing_corporate_sdlt": allow_missing_corporate_sdlt}
+    capital = capital_basis_swap(arrays, scenario, **options)
+    rental = rental_basis_swap(arrays, yields, scenario, **options)
     weights = np.asarray(arrays["weight"], dtype=np.float64)
     return BasisComparison(
         capital=capital,
@@ -754,7 +833,8 @@ class CapitalisationResult:
     Scalars: ``static_rate`` (the rate with no capitalisation), ``rate`` (the
     revenue-neutral annual rate on land value after capitalisation),
     ``theta_bar`` (land-weighted mean share capitalised), ``discount_rate``,
-    ``revenue`` and ``iterations``.
+    ``revenue`` and ``iterations``. ``replaced_taxes`` names the household
+    fields in ``replaced``.
 
     Per-household arrays: ``theta``; ``land_before`` and ``land_after``;
     ``land_wealth_change`` (``land_after - land_before``, a one-off change,
@@ -764,6 +844,7 @@ class CapitalisationResult:
     """
 
     scenario: str
+    replaced_taxes: tuple[str, ...]
     discount_rate: float
     theta_bar: float
     static_rate: float
@@ -795,6 +876,8 @@ def capitalisation_swap(
     theta: float | Mapping[str, float],
     discount_rate: float,
     scenario: str = "A",
+    *,
+    allow_missing_corporate_sdlt: bool = False,
 ) -> CapitalisationResult:
     """The revenue-neutral swap when part of the tax capitalises into land prices.
 
@@ -824,11 +907,15 @@ def capitalisation_swap(
     is a one-off loss of land wealth proportional to land value. A theta that
     varies by region does move the annual distribution.
     """
-    data = validate_household_arrays(
-        arrays, required_fields(scenario, needs_region=isinstance(theta, Mapping))
+    taxes = replaced_fields(
+        arrays, scenario, allow_missing_corporate_sdlt=allow_missing_corporate_sdlt
     )
+    fields = ("weight", "land_value", *taxes)
+    if isinstance(theta, Mapping):
+        fields = (*fields, "region")
+    data = validate_household_arrays(arrays, fields)
     weights, land = data["weight"], data["land_value"]
-    replaced = replaced_revenue(data, scenario)
+    replaced = replaced_revenue(data, taxes)
     household_theta = _household_theta(theta, data)
     r = _check_discount_rate(discount_rate)
 
@@ -850,6 +937,7 @@ def capitalisation_swap(
     tax = static_rate * land if uniform else rate * land_after
     return CapitalisationResult(
         scenario=scenario,
+        replaced_taxes=taxes,
         discount_rate=r,
         theta_bar=theta_bar,
         static_rate=static_rate,
@@ -880,13 +968,16 @@ def capitalisation_scenarios(
     discount_rate: float,
     scenario: str = "A",
     zero_band: float = DEFAULT_ZERO_BAND,
+    *,
+    allow_missing_corporate_sdlt: bool = False,
 ) -> list[CapitalisationScenario]:
     """Run :func:`capitalisation_swap` for each theta and compare with the static swap."""
-    static = capital_basis_swap(arrays, scenario)
+    options = {"allow_missing_corporate_sdlt": allow_missing_corporate_sdlt}
+    static = capital_basis_swap(arrays, scenario, **options)
     weights = np.asarray(arrays["weight"], dtype=np.float64)
     scenarios = []
     for theta in thetas:
-        result = capitalisation_swap(arrays, theta, discount_rate, scenario)
+        result = capitalisation_swap(arrays, theta, discount_rate, scenario, **options)
         scenarios.append(
             CapitalisationScenario(
                 result=result,
@@ -906,6 +997,7 @@ __all__ = [
     "ILLUSTRATIVE_CAPITALISATION_PATH",
     "MAX_CONTRACTION",
     "PARAMS_DIR",
+    "REGION_CODES",
     "SCENARIOS",
     "SYNTHETIC_RENTAL_YIELDS_PATH",
     "BasisComparison",
@@ -925,6 +1017,7 @@ __all__ = [
     "load_capitalisation_params",
     "load_rental_yields",
     "rental_basis_swap",
+    "replaced_fields",
     "replaced_revenue",
     "revenue_neutral_rate",
     "solve_capitalised_rate",

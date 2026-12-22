@@ -24,6 +24,7 @@ from uk_land_value_tax.sensitivities import (
     ILLUSTRATIVE_CAPITALISATION_PATH,
     MAX_CONTRACTION,
     PARAMS_DIR,
+    REGION_CODES,
     SYNTHETIC_RENTAL_YIELDS_PATH,
     CapitalisationDomainError,
     SensitivityInputError,
@@ -88,20 +89,25 @@ def synthetic_households(draw, min_size=1, max_size=25, max_static_rate=None):
     sdlt = draw(
         st.lists(st.floats(0.0, 3000.0, allow_nan=False), min_size=n, max_size=n)
     )
+    corporate = draw(
+        st.lists(st.floats(0.0, 500.0, allow_nan=False), min_size=n, max_size=n)
+    )
     region = draw(st.lists(st.sampled_from(REGION_ORDER), min_size=n, max_size=n))
     weight, land = np.array(weight), np.array(land)
-    council_tax, sdlt = np.array(council_tax), np.array(sdlt)
+    council_tax, sdlt, corporate = map(np.array, (council_tax, sdlt, corporate))
     if max_static_rate is not None:
         target = draw(st.floats(0.0, max_static_rate, allow_nan=False))
-        replaced = float(np.dot(weight, council_tax + sdlt))
+        replaced = float(np.dot(weight, council_tax + sdlt + corporate))
         if replaced > 1.0:
             factor = target * float(np.dot(weight, land)) / replaced
             council_tax, sdlt = council_tax * factor, sdlt * factor
+            corporate = corporate * factor
     return {
         "weight": weight,
         "land_value": land,
         "council_tax": council_tax,
         "sdlt_annualised": sdlt,
+        "residential_corporate_sdlt": corporate,
         "region": np.array(region),
         "constituency": np.array([f"SYNTH{i:03d}" for i in range(n)]),
         "source_household_id": np.array([f"synthetic-{i}" for i in range(n)]),
@@ -141,6 +147,7 @@ def two_region_synthetic_households():
         "land_value": np.array([100_000.0, 300_000.0, 100_000.0, 300_000.0]),
         "council_tax": np.array([1_500.0, 1_500.0, 1_500.0, 1_500.0]),
         "sdlt_annualised": np.array([0.0, 0.0, 0.0, 0.0]),
+        "residential_corporate_sdlt": np.array([0.0, 0.0, 0.0, 0.0]),
         "region": np.array(["NORTH_EAST", "NORTH_EAST", "LONDON", "LONDON"]),
     }
 
@@ -204,7 +211,9 @@ def test_swaps_refuse_unknown_scenario_and_zero_land():
 @given(synthetic_households(), synthetic_yields, scenarios)
 def test_both_bases_are_revenue_neutral(households, yields, scenario):
     replaced = households["council_tax"] + (
-        households["sdlt_annualised"] if scenario == "B" else 0.0
+        households["sdlt_annualised"] + households["residential_corporate_sdlt"]
+        if scenario == "B"
+        else 0.0
     )
     expected = weighted_total(households["weight"], replaced)
     for scale in WEIGHT_SCALES:
@@ -296,6 +305,65 @@ def test_scenario_b_adds_stamp_duty_to_the_revenue_replaced():
     assert b.revenue == pytest.approx(a.revenue + 800.0)
     assert b.rate == pytest.approx(6_800.0 / 800_000.0)
     np.testing.assert_allclose(b.replaced, a.replaced + data["sdlt_annualised"])
+
+
+def test_scenario_b_counts_company_stamp_duty_or_refuses_to_run_without_it():
+    data = two_region_synthetic_households()
+    data["sdlt_annualised"] = np.array([0.0, 400.0, 0.0, 400.0])
+    data["residential_corporate_sdlt"] = np.array([0.0, 100.0, 0.0, 300.0])
+    full = capital_basis_swap(data, "B")
+    # Council tax 6,000, stamp duty 800, company stamp duty 400.
+    assert full.rate == pytest.approx(7_200.0 / 800_000.0)
+    assert full.replaced_taxes[-1] == "residential_corporate_sdlt"
+    np.testing.assert_allclose(full.replaced, [1_500.0, 2_000.0, 1_500.0, 2_200.0])
+
+    del data["residential_corporate_sdlt"]
+    capital_basis_swap(data, "A")
+    for run in (
+        lambda **kw: capital_basis_swap(data, "B", **kw),
+        lambda **kw: compare_valuation_bases(
+            data, {"NORTH_EAST": 0.03, "LONDON": 0.03}, "B", **kw
+        ).rental,
+        lambda **kw: capitalisation_scenarios(data, [0.5], 0.05, "B", **kw)[0].result,
+    ):
+        for not_true in ({}, {"allow_missing_corporate_sdlt": "yes"}):
+            with pytest.raises(SensitivityInputError, match="allow_missing_corporate_sdlt"):
+                run(**not_true)
+        partial = run(allow_missing_corporate_sdlt=True)
+        assert partial.replaced_taxes == ("council_tax", "sdlt_annualised")
+        assert partial.revenue == pytest.approx(6_800.0)
+
+
+def test_negative_council_tax_is_allowed_unless_the_total_is_negative():
+    data = two_region_synthetic_households()
+    data["council_tax"] = np.array([-500.0, 2_500.0, 1_000.0, 3_000.0])
+    swap = capital_basis_swap(data)
+    assert swap.rate == pytest.approx(0.0075)
+    np.testing.assert_allclose(swap.net_change, [-1_250.0, 250.0, 250.0, 750.0])
+
+    data["council_tax"] = np.array([-5_000.0, 1_000.0, 1_000.0, 1_000.0])
+    with pytest.raises(SensitivityInputError, match="must not be negative"):
+        capital_basis_swap(data)
+
+
+def test_region_names_and_ons_codes_match_each_other():
+    assert tuple(REGION_CODES) == REGION_ORDER
+    named = two_region_synthetic_households()
+    coded = dict(named, region=np.array([REGION_CODES[name] for name in named["region"]]))
+    values = {"NORTH_EAST": 0.02, "LONDON": 0.06}
+    by_code = {REGION_CODES[name]: value for name, value in values.items()}
+    rental = rental_basis_swap(named, values)
+    capitalised = capitalisation_swap(named, values, 0.05)
+    for data in (named, coded):
+        for parameters in (values, by_code):
+            np.testing.assert_array_equal(
+                rental_basis_swap(data, parameters).tax, rental.tax
+            )
+            np.testing.assert_array_equal(
+                capitalisation_swap(data, parameters, 0.05).tax, capitalised.tax
+            )
+    with pytest.raises(SensitivityInputError, match="two yield values for region LONDON"):
+        rental_basis_swap(coded, {**values, "E12000007": 0.05})
 
 
 # ---------------------------------------------------------------------------
