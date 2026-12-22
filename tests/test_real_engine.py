@@ -76,8 +76,10 @@ def run(path, year=2024, **kwargs):
 
 def test_the_files_isa_declaration_holds(data_file):
     # Savings interest excludes the £5,000 of ISA interest, so both count.
-    income = run(data_file).calculate("household_market_income")
-    assert income[0] == pytest.approx(13_000)
+    # Scaling land rewrites the household table, and must keep the declaration.
+    for factor in (1.0, 0.933):
+        income = run(data_file, home_land_factor=factor).calculate("household_market_income")
+        assert income[0] == pytest.approx(13_000)
 
 
 def test_amounts_are_uprated_from_the_files_own_year(data_file):
