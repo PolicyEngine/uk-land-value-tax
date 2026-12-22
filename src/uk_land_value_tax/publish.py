@@ -9,10 +9,11 @@ reader could work out by adding or subtracting published ones.
 * Regions and Great Britain also get income and wealth groups.
 * Great Britain also gets income and wealth tenths, tenure and age.
 
-Groups within regions add up both by region and by group, so a reader could
-combine totals that the layer checks one at a time. For those tables the code
-treats every published figure as an equation, and withholds more until none of
-the withheld ones can be solved for.
+Withheld figures can still add up to something a reader can work out. Within a
+total, that is the total less the published areas. Groups within regions add up
+both by region and by group, so there a reader can also combine several totals.
+Every such sum must pass the same rules as a single figure. The share seeing no
+change is checked the same way, because it is what gaining and losing leave.
 
 Each swap is revenue neutral, so everyone knows that Great Britain's average
 change is zero. The checks count that figure as known. Otherwise the layer
@@ -20,9 +21,11 @@ would withhold it, since gains and losses cancel out, and then withhold region
 and constituency averages to protect it. So averages and shares are checked
 separately, and only the check on shares holds Great Britain's row.
 
-A reader can also subtract one swap's average from the other's, which leaves
-mostly the stamp duty of a few buyers. That difference must pass the same rules.
-Where it fails, the second swap's average is withheld.
+A reader can also combine the two swaps' averages. Subtracting them leaves the
+stamp duty relief less the difference in land value tax. Weighting them by the
+published tax rates cancels the land value tax, which leaves council tax less a
+share of stamp duty. Both can rest mostly on a few buyers, so both must pass the
+same rules. Where one fails, the second swap's average is withheld.
 
 The parts of each change (council tax, stamp duty, land value tax) aren't
 published. They add up to the change, which would let readers solve for a
@@ -54,6 +57,8 @@ from policyengine.disclosure.schema import (
     CHANGE_OUTCOMES,
     FAMILIES,
     FAMILY_CHANGE,
+    FAMILY_GAINING,
+    FAMILY_LOSING,
     RECOVERABLE_PARENT,
     RECOVERABLE_REMAINDER,
     TOTAL_CHANGE,
@@ -160,10 +165,10 @@ class _Checks:
     throughout. Each set of levels in ``cuts`` is checked as one release, and
     a figure withheld in one is withheld in all.
 
-    ``differences`` maps the id of each difference between two reforms to the
-    ids of the first and second. Its estimates come after theirs. A reader
-    needs both figures to work it out, so protecting a difference withholds
-    the second reform's figure, and the first never changes.
+    ``differences`` maps the id of each combination of two reforms to the ids
+    of the first and second. Its estimates come after theirs. A reader needs
+    both figures to work it out, so protecting a combination withholds the
+    second reform's figure, and the first never changes.
     """
 
     def __init__(self, estimates, labels, nestings, families, settings, cuts, differences=None):
@@ -180,9 +185,6 @@ class _Checks:
         self.children = {}
         self.differences = differences or {}
         self.hidden = set()
-        # Figures that break the layer's rules themselves. Others are withheld
-        # only to protect these.
-        self.own = set()
         for levels, release in self.releases:
             for estimate in estimates:
                 if estimate.level in levels:
@@ -202,32 +204,20 @@ class _Checks:
                 broken = {
                     (level, code, *run, family) for code, tier in tiers.items() if tier == WITHHELD
                 }
-                if run[0] in self.differences:
-                    # A first figure that breaks the rules is never worked out,
-                    # so neither is the difference.
-                    first = self.differences[run[0]][0]
-                    safe = {
-                        (level, code, *run, family) for code in tiers
-                        if (level, code, first, *run[1:], family) in self.own
-                    }
-                    self._hide(safe)
-                    broken -= safe
-                self.own |= broken
                 self.withhold({(level, code, *run, family) for code in tiers} if off else broken)
 
     def withhold(self, cells) -> bool:
         """Withhold these figures. False if they all were already."""
-        cells = set(cells)
-        for difference, (_, second) in self.differences.items():
-            pair = {difference, second}
-            cells |= {
-                (level, code, each, year, family)
-                for level, code, reform, year, family in cells if reform in pair for each in pair
-            }
-        return self._hide(cells)
-
-    def _hide(self, cells) -> bool:
-        cells = cells - self.hidden
+        linked = defaultdict(set)
+        for name, (_, second) in self.differences.items():
+            linked[second] |= {second, name}
+        for name, (_, second) in self.differences.items():
+            linked[name] = linked[second]
+        cells = {
+            (level, code, each, year, family)
+            for level, code, reform, year, family in cells
+            for each in linked.get(reform, {reform})
+        } - self.hidden
         for level, code, reform, year, family in sorted(cells):
             for levels, release in self.releases:
                 if level in levels:
@@ -278,81 +268,103 @@ class _Checks:
                         if shown and len(shown) == len(codes) - 1:
                             yield self.smallest(level, shown, *run, family)
 
-    def for_region_groups(self):
-        """Another figure wherever a region's group can be solved for.
+    def for_sums(self, weights, sources, pairs):
+        """Another figure wherever withheld areas add up to a sum that breaks the rules.
 
-        One unknown for each group in each region, and one equation for each
-        published figure that adds some of them up.
+        Each pair has two published figures, as (reform, family), and what
+        each household adds to a combination of them. A figure paired with
+        itself gives its own sum.
         """
-        for (level, *run), _ in self.by_run.items():
-            if not level.startswith("region_by_"):
-                continue
-            axis = level.removeprefix("region_by_")
-            codes = sorted(set(self.labels[level]))
-            regions, groups = (np.array(part) for part in zip(*(c.split("|") for c in codes)))
-            national_group = f"national_by_{axis}_group"
-            tenths = self.children[f"national_by_{axis}", national_group]
-            for family in self.families:
-                def shown(where, code):
-                    return (where, code, *run, family) not in self.hidden
+        for year in sorted({year for _, _, year in self.by_run}):
+            for first, second, amounts in pairs:
+                def shown(level, code, keys=(first, second)):
+                    # Everyone knows Great Britain's average: it is zero.
+                    return all(
+                        (level, key[1]) == ("national", FAMILY_CHANGE)
+                        or (level, code, key[0], year, key[1]) not in self.hidden
+                        for key in keys
+                    )
 
-                rows = {code: np.array(codes) == code for code in codes}
-                margins = {("region", region): regions == region for region in set(regions)}
-                margins |= {
-                    (national_group, f"{GREAT_BRITAIN_CODE}|{group}"): groups == group
-                    for group in set(groups)
-                }
-                known = [row for code, row in rows.items() if shown(level, code)]
-                for (where, code), row in margins.items():
-                    if shown(where, code) or (
-                        where == national_group
-                        and all(shown(f"national_by_{axis}", tenth) for tenth in tenths[code])
-                    ):
-                        known.append(row)
-                if family == FAMILY_CHANGE or shown("national", GREAT_BRITAIN_CODE):
-                    known.append(np.ones(len(codes), dtype=bool))
-                known = np.array(known, dtype=float).reshape(-1, len(codes))
-                rank = np.linalg.matrix_rank(known) if len(known) else 0
-                cells = {(level, code): row for code, row in rows.items()} | margins
-                for (where, code), row in cells.items():
-                    if (where, code, *run, family) not in self.own:
-                        continue
-                    if np.linalg.matrix_rank(np.vstack([known, row])) > rank:
-                        continue
-                    # Prefer another region in the same group, then any cell.
-                    left = [c for c in codes if shown(level, c)]
-                    same = [c for c in left if c.endswith(code.partition("|")[2])]
-                    if left:
-                        yield self.smallest(level, same or left, *run, family)
-                        break
+                for level, part, used in [
+                    *self.sums_in_totals(shown, first, second),
+                    *self.sums_across_groups(shown),
+                ]:
+                    inside = np.isin(self.labels[level], sorted(part))
+                    tier, _ = cell_tier(
+                        family_supports(
+                            weights[inside], amounts[inside], sources[inside], FAMILY_CHANGE
+                        ),
+                        self.settings, one_area_per_record=True, noise=False,
+                    )
+                    used = [code for code in used if shown(level, code, (second,))]
+                    if tier == WITHHELD and used:
+                        yield self.smallest(level, used, second[0], year, second[1])
 
-    def for_known_zero(self, weights, sources, changes):
-        """Another average wherever Great Britain's zero gives the withheld ones away.
+    def sums_in_totals(self, shown, first, second):
+        """Withheld areas whose sum is a shown total less shown areas.
 
-        The withheld areas' total is minus the published ones', so together
-        they must pass the layer's rules for a single figure. If every area is
-        withheld, a reader learns only that they add up to zero.
+        Yields each level, those areas, and the ones to choose from to protect
+        them. If the two figures are withheld in overlapping areas, their
+        combination is known only over both sets together. If not, it is known
+        over each.
         """
         for (level, parent), groups in self.children.items():
-            if parent != "national":
+            for above, codes in groups.items():
+                if not shown(parent, above):
+                    continue
+                one, two = (
+                    {code for code in codes if not shown(level, code, (key,))}
+                    for key in (first, second)
+                )
+                for part in [one | two] if one & two else [one, two]:
+                    # All the areas together are the total, checked itself.
+                    if part and len(part) < len(codes):
+                        yield level, part, codes
+
+    def sums_across_groups(self, shown):
+        """The same for region groups, which add up by region and by group.
+
+        A reader can add up some regions and take away some groups. Where
+        those overlap they cancel. What is left is a sum of withheld cells if
+        every other withheld cell cancels too, and the same goes for groups
+        less regions.
+        """
+        for axis in AXES:
+            level, group_level = f"region_by_{axis}", f"national_by_{axis}_group"
+            if level not in self.labels:
                 continue
-            [codes] = groups.values()
-            for run_level, *run in self.by_run:
-                if run_level != level:
-                    continue
-                key = (*run, FAMILY_CHANGE)
-                shown = [code for code in codes if (level, code, *key) not in self.hidden]
-                inside = ~np.isin(self.labels[level], shown)
-                if not shown or not inside.any():
-                    continue
-                supports = family_supports(
-                    weights[inside], changes[run[0]][inside], sources[inside], FAMILY_CHANGE
+            cells = [tuple(code.split("|")) for code in sorted(set(self.labels[level]))]
+            withheld = {cell for cell in cells if not shown(level, "|".join(cell))}
+            tenths = self.children[f"national_by_{axis}", group_level]
+            regions = {region for region, _ in cells if shown("region", region)}
+            groups = [
+                group for group in GROUPS
+                if (code := f"{GREAT_BRITAIN_CODE}|{group}") in tenths and (
+                    shown(group_level, code)
+                    or all(shown(f"national_by_{axis}", tenth) for tenth in tenths[code])
                 )
-                tier, _ = cell_tier(
-                    supports, self.settings, one_area_per_record=True, noise=False
-                )
-                if tier == WITHHELD:
-                    yield self.smallest(level, shown, *key)
+            ]
+            for size in range(1, len(groups) + 1):
+                for taken in combinations(groups, size):
+                    # Regions less groups: every region with a withheld cell in
+                    # those groups. Groups less regions: every region whose
+                    # other cells are all shown.
+                    needed = {region for region, group in withheld if group in taken}
+                    clear = regions - {region for region, group in withheld if group not in taken}
+                    for chosen, inside in ((needed, True), (clear, False)):
+                        if not chosen <= regions:
+                            continue
+                        uncancelled = {
+                            cell for cell in cells if (cell[0] in chosen) != (cell[1] in taken)
+                        }
+                        part = {
+                            cell for cell in uncancelled & withheld if (cell[0] in chosen) == inside
+                        }
+                        if part:
+                            yield (
+                                level, {"|".join(cell) for cell in part},
+                                ["|".join(cell) for cell in sorted(uncancelled)],
+                            )
 
     def settle(self, extra=lambda: ()) -> None:
         while True:
@@ -363,9 +375,7 @@ class _Checks:
             if findings:
                 if not self.withhold(self.for_findings(findings)):
                     raise DisclosureError(f"can't resolve: {findings[0].message}")
-            elif not self.withhold(
-                [*self.for_lone_figures(), *self.for_region_groups(), *extra()]
-            ):
+            elif not self.withhold([*self.for_lone_figures(), *extra()]):
                 return
 
     def rows(self) -> pd.DataFrame:
@@ -429,28 +439,40 @@ def build_table(
             ))
 
     share_families = tuple(family for family in FAMILIES if family != FAMILY_CHANGE)
+    ids = [result.swap.scenario.id for result in results]
     shares = _Checks(estimates, labels, nestings, share_families, settings, [set(labels)])
-    shares.settle()
+    # Gaining and losing together give the share that sees no change.
+    unchanged = [
+        ((each, FAMILY_LOSING), (each, FAMILY_GAINING), (changes[each] == 0).astype(float))
+        for each in ids
+    ]
+    shares.settle(lambda: shares.for_sums(weights, sources, unchanged))
     differences = {}
     for first, second in combinations(results, 2):
-        ids = first.swap.scenario.id, second.swap.scenario.id
-        name = f"{ids[1]}.less.{ids[0]}"
-        differences[name] = ids
+        pair = first.swap.scenario.id, second.swap.scenario.id
         before, after = (each.arrays["reform_net_income"][order] for each in (first, second))
-        changes[name] = np.where(
-            np.abs(after - before) > settings.change_tolerance, after - before, 0.0
-        )
-        for level, codes in labels.items():
-            estimates.append(estimate_change(
-                level=level,
-                reform=name,
-                year=year,
-                areas=AreaWeights.from_labels(codes, weights),
-                source_ids=arrays["source_household_id"][order],
-                baseline=before,
-                reformed=after,
-                settings=settings,
-            ))
+        base = arrays["baseline_net_income"][order]
+        combined = {f"{pair[1]}.less.{pair[0]}": after - before}
+        rates = first.swap.rate, second.swap.rate
+        if rates[0] != rates[1]:
+            # The rates are published, so a reader can cancel the land value tax.
+            combined[f"{pair[1]}.without_land.{pair[0]}"] = (
+                rates[1] * (before - base) - rates[0] * (after - base)
+            ) / (rates[1] - rates[0])
+        for name, amounts in combined.items():
+            differences[name] = pair
+            changes[name] = np.where(np.abs(amounts) > settings.change_tolerance, amounts, 0.0)
+            for level, codes in labels.items():
+                estimates.append(estimate_change(
+                    level=level,
+                    reform=name,
+                    year=year,
+                    areas=AreaWeights.from_labels(codes, weights),
+                    source_ids=arrays["source_household_id"][order],
+                    baseline=base,
+                    reformed=base + amounts,
+                    settings=settings,
+                ))
     local = [estimate for estimate in estimates if estimate.level != "national"]
     # Check averages one total at a time. All constituencies less one wealth
     # tenth, say, is another sum that nearly cancels, and the layer would
@@ -459,7 +481,11 @@ def build_table(
         {child} if parent == "national" else {child, parent} for child, parent in nestings
     ]
     averages = _Checks(local, labels, nestings, (FAMILY_CHANGE,), settings, cuts, differences)
-    averages.settle(lambda: averages.for_known_zero(weights, sources, changes))
+    pairs = [
+        ((first, FAMILY_CHANGE), (second, FAMILY_CHANGE), changes[name])
+        for name, (first, second) in {**{each: (each, each) for each in ids}, **differences}.items()
+    ]
+    averages.settle(lambda: averages.for_sums(weights, sources, pairs))
 
     share_rows, average_rows = shares.rows(), averages.rows()
     is_average = share_rows["outcome"].isin(CHANGE_OUTCOMES)
@@ -546,7 +572,10 @@ def write_table(
         "company_land_share": first.company_land_share,
         "supplied_home_land_share": first.supplied_home_land_share,
         "disclosure": settings.model_dump(
-            include={"min_sources", "max_top_share", "min_rest_share", "noise", "interval"}
+            include={
+                "min_sources", "max_top_share", "min_rest_share", "noise", "interval",
+                "change_tolerance",
+            }
         ),
         "scenarios": [
             {
