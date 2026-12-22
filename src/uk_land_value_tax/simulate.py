@@ -166,6 +166,9 @@ LAND_VALUE_TAX_STEPS = 2
 class EngineRun(Protocol):
     """One finished engine run over every household in the dataset."""
 
+    # The year the dataset holds, before uprating.
+    data_year: int
+
     def calculate(self, variable: str, map_to: str = "household") -> np.ndarray: ...
 
     def corporate_sdlt_revenues(self) -> tuple[float, float]: ...
@@ -196,7 +199,8 @@ class Engine(Protocol):
 
 
 class _PolicyEngineUKRun:
-    def __init__(self, simulation, year: int, household: pd.DataFrame):
+    def __init__(self, simulation, year: int, household: pd.DataFrame, data_year: int):
+        self.data_year = data_year
         self._simulation = simulation
         self._year = year
         self._household = household
@@ -266,6 +270,13 @@ class PolicyEngineUKEngine:
                 f"the manifest's dataset_year is {dataset_year}, but the file holds {file_year}"
             )
         household = dataset.household.copy()
+        # policyengine-uk fills either gap without a warning: it assumes savings
+        # interest includes ISA interest, and ignores the supplied land.
+        isa_income = import_module("policyengine_uk.data.isa_income")
+        if isa_income.read_h5_contract(dataset_path) is isa_income.MISSING_CONTRACT:
+            raise ValueError("the file doesn't say whether savings interest includes ISA interest")
+        if HOME_LAND in household and HOME_LAND_SUPPLIED not in household:
+            raise ValueError(f"the file has {HOME_LAND} but not {HOME_LAND_SUPPLIED}")
         parameters = dict(reform or {})
         if home_land_factor != 1:
             if HOME_LAND in household:
@@ -282,13 +293,14 @@ class PolicyEngineUKEngine:
         if parameters:
             window = f"{year}-01-01.{year}-12-31"
             kwargs["reform"] = {path: {window: value} for path, value in parameters.items()}
-        return _PolicyEngineUKRun(Microsimulation(**kwargs), year, household)
+        return _PolicyEngineUKRun(Microsimulation(**kwargs), year, household, file_year)
 
 
 class _SavedRun:
     """What the checks need from a baseline run, without the simulation behind it."""
 
     def __init__(self, run: EngineRun):
+        self.data_year = run.data_year
         self._budget_terms = run.budget_terms()
         self._corporate_sdlt_revenues = run.corporate_sdlt_revenues()
         variables = {
@@ -315,6 +327,7 @@ class SimulationResult:
     land_variable: str
     northern_ireland: str
     home_land_factor: float = 1.0
+    data_year: int | None = None
 
     @property
     def supplied_home_land_share(self) -> float:
@@ -667,7 +680,8 @@ def simulate_scenarios(
         swap = swap.with_modelled_revenue(arrays["weight"], arrays["land_value_tax"])
         gap = closed_form_gap(change, swap, sdlt)
         results.append(SimulationResult(
-            arrays, swap, gap, land_variable, northern_ireland, home_land_factor
+            arrays, swap, gap, land_variable, northern_ireland, home_land_factor,
+            baseline.data_year,
         ))
         del reformed
         gc.collect()

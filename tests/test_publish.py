@@ -2,6 +2,7 @@
 
 import json
 from dataclasses import replace
+from types import SimpleNamespace
 from pathlib import Path
 
 import numpy as np
@@ -10,7 +11,8 @@ import pytest
 
 pytest.importorskip("policyengine.disclosure")
 
-from policyengine.disclosure import validate_public  # noqa: E402
+from policyengine.disclosure import DisclosureSettings, validate_public  # noqa: E402
+from policyengine.disclosure.support import cell_tier, family_supports  # noqa: E402
 from synthetic_engine import SyntheticEngine  # noqa: E402
 from test_constituency_pipeline import (  # noqa: E402
     PINS,
@@ -19,6 +21,7 @@ from test_constituency_pipeline import (  # noqa: E402
 
 from uk_land_value_tax import cli, constituency_pipeline, release  # noqa: E402
 from uk_land_value_tax.publish import (  # noqa: E402
+    _Checks,
     build_table,
     build_transitions,
     income_or_wealth_groups,
@@ -101,6 +104,17 @@ def reordered(results, order):
     ]
 
 
+def rounding(row):
+    """Half a step. Published figures are rounded in steps set by their uncertainty."""
+    digits = [np.format_float_positional(each) for each in (row.value, row.lo, row.hi)]
+    places = max(len(each.partition(".")[2]) for each in digits)
+    if places:
+        return 0.5 * 10.0**-places + 1e-9
+    ends = [each.strip("-.") for each in digits if float(each)]
+    zeros = min((len(each) - len(each.rstrip("0")) for each in ends), default=0)
+    return 0.5 * 10.0**zeros + 1e-9
+
+
 @pytest.fixture(scope="module")
 def published():
     results = made_up_results()
@@ -142,8 +156,7 @@ def test_shown_figures_match_a_direct_calculation(published):
                 "share_losing": weight @ (change[here] < 0) / weight.sum(),
                 "share_no_change": weight @ (change[here] == 0) / weight.sum(),
             }[row.outcome]
-            # Published values are rounded in steps set by their uncertainty.
-            assert abs(row.value - expected) <= max(row.hi - row.lo, 1e-3)
+            assert abs(row.value - expected) <= rounding(row)
 
 
 @pytest.mark.parametrize("seed", range(8))
@@ -211,16 +224,142 @@ def test_no_withheld_figure_can_be_solved_for(seed):
     assert failing
 
 
+def breaks_the_rules(weight, amounts):
+    """Whether this sum, one survey household per row, fails as a single figure."""
+    supports = family_supports(weight, amounts, np.arange(len(weight)), "change")
+    tier, _ = cell_tier(supports, DisclosureSettings(), one_area_per_record=True, noise=False)
+    return tier == "withheld"
+
+
+@pytest.mark.parametrize("seed", range(8))
+def test_no_sum_of_withheld_areas_breaks_the_rules(seed):
+    """What a reader gets by taking the published areas from their total."""
+    rng = np.random.default_rng([seed, 3])
+    sizes = rng.choice([12, 40, 60, 120, 200], 6)
+    count = sizes.sum()
+    # In half the datasets, some households see no change at all.
+    idle = rng.random(count) < (0.05 if seed % 2 else 0)
+    results = made_up_results(
+        sizes, seed=seed,
+        council_tax=np.where(idle, 0, rng.uniform(800, 3_000, count)),
+        land_value=np.where(
+            idle, 0, rng.uniform(0.7, 1.3, count) * np.repeat(rng.uniform(5e4, 5e5, 6), sizes)
+        ),
+        sdlt_annualised=np.where(~idle & (rng.random(count) < 0.05), 5_000.0, 0.0),
+        residential_corporate_sdlt=np.zeros(count),
+    )
+    frame, _ = build_table(results, year=2026)
+    arrays = results[0].arrays
+    weight = arrays["weight"]
+    labels, nestings = table_levels(arrays)
+    withheld = set(
+        frame.loc[frame["tier"] == "withheld", ["level", "area_code", "reform", "outcome"]]
+        .itertuples(index=False, name=None)
+    )
+    first, second = (result.swap.scenario.id for result in results)
+    rates = [result.swap.rate for result in results]
+    one, two = (
+        result.arrays["reform_net_income"] - arrays["baseline_net_income"] for result in results
+    )
+    sums = [
+        # The published rates cancel the land value tax.
+        ((first, "average_change"), (second, "average_change"), two - one),
+        ((first, "average_change"), (second, "average_change"),
+         (rates[1] * one - rates[0] * two) / (rates[1] - rates[0])),
+    ]
+    for reform, change in ((first, one), (second, two)):
+        sums += [
+            ((reform, "average_change"), (reform, "average_change"), change),
+            ((reform, "share_gaining"), (reform, "share_losing"), np.abs(change) <= 1),
+        ]
+    checked = 0
+    for a, b, amounts in sums:
+        amounts = np.where(np.abs(amounts) > 1, amounts, 0) if amounts.dtype != bool else amounts
+        amounts = amounts.astype(float)
+        average = a[1] == "average_change"
+        for level, codes in labels.items():
+            for code in set(codes):
+                here = codes == code
+                hidden = {(level, code, *a), (level, code, *b)} & withheld
+                if not hidden and not (average and level == "national"):
+                    assert not breaks_the_rules(weight[here], amounts[here]), (level, code, a, b)
+        for level, parent in nestings:
+            for above in set(labels[parent]):
+                known = average and parent == "national"  # It is zero.
+                if not known and {(parent, above, *a), (parent, above, *b)} & withheld:
+                    continue
+                codes = set(labels[level][labels[parent] == above])
+                missing = [{c for c in codes if (level, c, *key) in withheld} for key in (a, b)]
+                parts = [missing[0] | missing[1]] if missing[0] & missing[1] else missing
+                for part in parts:
+                    if part and part != codes:
+                        checked += 1
+                        here = np.isin(labels[level], sorted(part))
+                        assert not breaks_the_rules(weight[here], amounts[here]), (level, part)
+    assert checked
+
+
+def test_regions_and_groups_together_cannot_give_a_small_sum():
+    """Every row and column clears the floor, but two withheld cells don't.
+
+    Region 1 and region 2, less the lower group, plus published cells, leaves
+    region 1's middle group and region 2's upper group: 8 households.
+    """
+    withheld = {"1|lower": 6, "1|middle": 4, "2|lower": 6, "2|upper": 4,
+                "3|middle": 8, "3|upper": 8}
+    counts = {
+        f"{region}|{group}": withheld.get(f"{region}|{group}", 50)
+        for region in "1234" for group in ("lower", "middle", "upper")
+    }
+    codes = np.repeat(list(counts), list(counts.values()))
+    level, great_britain = "region_by_income", "K03000001"
+    checks = object.__new__(_Checks)
+    checks.settings = DisclosureSettings()
+    checks.labels = {level: codes}
+    checks.by_run = {(level, "swap", 2026): None}
+    checks.children = {
+        (level, "region"): {
+            region: [code for code in counts if code[0] == region] for region in "1234"
+        },
+        ("national_by_income", "national_by_income_group"): {
+            f"{great_britain}|{group}": [] for group in ("lower", "middle", "upper")
+        },
+    }
+    checks.hidden = {(level, code, "swap", 2026, "share_losing") for code in withheld}
+    checks.smallest = lambda level, codes, *run: tuple(sorted(codes))
+    key = ("swap", "share_losing")
+    weights = np.ones(len(codes))
+
+    def found():
+        return list(checks.for_sums(weights, np.arange(len(codes)), [(key, key, weights)]))
+
+    # The published cells used in that sum: one of them has to go.
+    assert ("1|upper", "2|middle", "3|lower", "4|lower") in found()
+    # With 10 households in the sum, nothing is wrong.
+    codes[np.flatnonzero(codes == "1|upper")[:2]] = "1|middle"
+    assert ("1|upper", "2|middle", "3|lower", "4|lower") not in found()
+
+
+def test_groups_and_age_bands_start_where_the_readme_says():
+    groups = ["lower"] * 3 + ["middle"] * 4 + ["upper"] * 3
+    assert list(income_or_wealth_groups(np.arange(1, 11))) == groups
+    ages = {34: "under_35", 35: "35_to_49", 49: "35_to_49", 50: "50_to_64", 64: "50_to_64",
+            65: "65_to_74", 74: "65_to_74", 75: "75_and_over"}
+    arrays = {name: values[:8] for name, values in made_up_results()[0].arrays.items()}
+    labels, _ = table_levels({**arrays, "head_age": np.array(list(ages))})
+    assert list(labels["national_by_age"]) == [f"K03000001|{band}" for band in ages.values()]
+
+
 def test_one_buyer_cannot_be_found_by_subtracting_the_swaps():
     """One buyer in a large constituency: only the second swap's average goes."""
     sizes = (300, 300, 300, 300, 300, 600)
     land = np.repeat([400_000.0, 100_000.0], [900, 1200])
     land *= np.random.default_rng(0).uniform(0.9, 1.1, len(land))
-    # Elsewhere every household has some stamp duty.
+    # Elsewhere, and in the second case everywhere, each household has a little.
     one = np.repeat([0.0, 400.0], [300, 1800])
     one[0] = 300_000.0
     tiers = {}
-    for name, amounts in (("one", one), ("spread", np.full(2100, 400.0))):
+    for name, amounts in (("one", one), ("spread", 0.002 * land)):
         frame, _ = build_table(
             made_up_results(sizes, land_value=land, sdlt_annualised=amounts), year=2026
         )
@@ -385,7 +524,7 @@ def test_shown_deferral_figures_match_a_direct_calculation(deferred):
                 / (weight @ arrays["baseline_net_income"][here]),
                 "share_losing": weight @ (change[here] < -1) / weight.sum(),
             }[row.outcome]
-            assert abs(row.value - expected) <= max(row.hi - row.lo, 1e-3)
+            assert abs(row.value - expected) <= rounding(row)
 
 
 def test_deferral_shows_nothing_that_the_static_table_withholds(deferred, published):
@@ -405,6 +544,70 @@ def test_deferral_shows_nothing_that_the_static_table_withholds(deferred, publis
         )
         tiers = estimates[row.level, f"{row.reform}.{figure}"].family_tiers(family)
         assert tiers[row.area_code] != "withheld"
+
+
+def test_both_swaps_withhold_the_same_deferral_figures(deferred):
+    _, _, frame, _ = deferred
+    tiers = frame.assign(hidden=frame["tier"] == "withheld").pivot(
+        index=["level", "area_code", "outcome"], columns="reform", values="hidden"
+    )
+    assert tiers.iloc[:, 0].equals(tiers.iloc[:, 1])
+    assert 0 < tiers.iloc[:, 0].sum() < len(tiers)
+
+
+def test_deferral_must_use_the_static_swaps_rate(published):
+    results, static = published
+    other = replace(results[0].swap, rate=results[0].swap.rate * 2)
+    design = SimpleNamespace(
+        scenarios=(other.scenario.id,),
+        run=lambda arrays, scenario: SimpleNamespace(swap=other, amount_deferred=0),
+    )
+    with pytest.raises(ValueError, match="static swap's rate"):
+        build_transitions(results, design, static, year=2026)
+
+
+def test_regions_and_groups_together_cannot_give_a_small_deferral(tmp_path):
+    """The pattern above, as households who defer, in both files."""
+    regions = ["E12000007", "E12000008", "E12000009", "W92000004"]
+    few = {"0|lower": 6, "0|middle": 4, "1|lower": 6, "1|upper": 4, "2|middle": 8, "2|upper": 8}
+    size, rng = 600, np.random.default_rng(10)
+    region = np.repeat(np.arange(4), size)
+    others = {
+        "constituency": np.array(["E14000001", "E14000002", "E14000003", "W07000001"])[region],
+        "region": np.array(regions)[region],
+        "tenure": np.full(4 * size, "owner_outright"),
+        "council_tax": rng.uniform(800, 3_000, 4 * size),
+        "land_value": np.array([3e5, 3e5, 1.2e5, 1.6e5])[region] * rng.uniform(0.9, 1.1, 4 * size),
+    }
+    sizes = (4 * size, 0, 0, 0, 0, 0)
+    tenths = made_up_results(sizes, **others)[0].arrays["income_tenth"]
+    groups = income_or_wealth_groups(tenths)
+    defers = np.zeros(4 * size, dtype=bool)
+    for i in range(4):
+        for group in ("lower", "middle", "upper"):
+            here = np.flatnonzero((region == i) & (groups == group))
+            defers[here[:few.get(f"{i}|{group}", 40)]] = True
+    results = made_up_results(sizes, wealth_tenth=tenths, is_pension_age=defers, **others)[:1]
+    design = deferral_design(
+        tmp_path, **DEFERRAL_VARIANTS["pension age, all the tax"], scenario="council_tax_swap"
+    )
+    static, _ = build_table(results, year=2026)
+    # Nothing withheld there, so only the checks on deferral can stop it.
+    frame, _ = build_transitions(results, design, static.assign(tier="reported"), year=2026)
+    shown = set(
+        frame.loc[
+            (frame["outcome"] == "average_change") & (frame["tier"] != "withheld"),
+            ["level", "area_code"],
+        ].itertuples(index=False, name=None)
+    )
+    assert ("region", regions[3]) in shown
+    needed = {("region", regions[0]), ("region", regions[1])}
+    needed.add(("national_by_income_group", "K03000001|lower"))
+    needed |= {
+        ("region_by_income", f"{regions[i]}|{group}")
+        for i, group in ((0, "upper"), (1, "middle"), (2, "lower"), (3, "lower"))
+    }
+    assert not needed <= shown
 
 
 def test_the_order_of_households_makes_no_difference_to_deferral(deferred, published):
@@ -449,11 +652,11 @@ def test_averages_near_zero_elsewhere_leave_the_map_complete():
     results = made_up_results(
         sizes, land_value=land * np.random.default_rng(0).uniform(0.9, 1.1, len(land))
     )
-    frame, _ = build_table(results, year=2026)
+    frame, _ = build_table(results[:1], year=2026)
     change = frame.loc[frame["outcome"] == "average_change"].set_index("level")["tier"]
     assert set(change.loc[["constituency", "region"]]) == {"reported"}
     assert "withheld" in set(change.loc["national_by_income"])
-    assert set(change.loc["national"]) == {"withheld"}
+    assert change.loc["national"] == "withheld"
 
 
 def test_averages_that_cancel_everywhere_are_all_withheld():
@@ -546,8 +749,9 @@ def test_seat_group_support_matches_a_plain_count():
 
 
 def test_the_written_files_pass_the_layers_own_check(tmp_path):
+    results = made_up_results()
     paths = write_table(
-        made_up_results(), MANIFEST, year=2026, output_dir=tmp_path, built_at="2026-01-01T00:00:00Z"
+        results, MANIFEST, year=2026, output_dir=tmp_path, built_at="2026-01-01T00:00:00Z"
     )
     assert validate_public(paths["results"]) == []
     assert sorted(path.name for path in tmp_path.iterdir()) == ["results.csv", "results.meta.json"]
@@ -555,6 +759,10 @@ def test_the_written_files_pass_the_layers_own_check(tmp_path):
     assert meta["results_sha256"] == sha256_of(paths["results"])
     assert meta["schema_version"] == "3" and meta["illustrative"] is True
     assert meta["disclosure"]["min_sources"] == 10
+    assert meta["disclosure"]["change_tolerance"] == 1
+    for scenario, result in zip(meta["scenarios"], results, strict=True):
+        assert scenario["lvt_rate"] == pytest.approx(result.swap.rate, rel=1e-9)
+        assert scenario["revenue_neutral"] is True
     assert "components" not in json.dumps(meta)
 
 
