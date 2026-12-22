@@ -1,3 +1,6 @@
 {
-  "more than £1 a year": "The survey change threshold separates gains and losses from no change."
+  "more than £1 a year": "The survey change threshold separates gains and losses from no change.",
+  "caps this at 90 per cent of": "Design setting: Microcosm's land_cap_share (PolicyEngine/microcosm#2115).",
+  "it removed 3.4 per cent of the land": "Sourced: the share of owners' land the cap removed in dense build 2, reading 3 (PolicyEngine/microcosm#2123, comment 7916979674).",
+  "came to 61 per cent of the published total": "Sourced: Scotland's modelled reduction over the published one in dense build 2, reading 5 (PolicyEngine/microcosm#2123, comment 7916979674)."
 }

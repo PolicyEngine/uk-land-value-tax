@@ -17,19 +17,23 @@ In Great Britain, Microcosm scales a survey bill by the assigned authority's 202
 
 Microcosm adjusts Council Tax Reduction with the bill and caps the reduction at the bill. We use the resulting net charge on main residences only. We exclude council tax on second homes and empty homes.
 
-We plan to compare each authority's modelled net total with its published net total where available. In Scotland we will also compare reductions separately \citep{collection}.
+Microcosm compares each authority's modelled net total with its published net total where available. The survey covers main homes only, so for now the check for England and Wales restates the published totals for occupied homes. For Scotland it also compares the reductions separately \citep{collection,readings}. Section~\ref{sec:limitations} describes a gap in the Scottish reductions.
 
 \todo{Check the spread of bills within each authority and band.}
 
 \subsection{Land under the main home}
 
-Microcosm currently values owner-occupied homes in England and Wales from constituency distributions \citep{fullbuild}. We plan to use the following method and the council tax checks above. Microcosm has yet to merge these changes \citep{homevalues,overlay,collection}.
+Microcosm uses the following method for owner-occupied homes in England and Wales \citep{homevalues,overlay}.
 
-\paragraph{Home value.} Each owner's small area and council tax band identify a cell in the stock table (Section~\ref{sec:land}). The household's weight gives it a slice of the cell's distribution of home values. We read the value at a point within that slice \citep{homevalues}.
+\paragraph{Home value.} Each owner's small area and council tax band identify a cell in the stock table (Section~\ref{sec:land}). Microcosm ranks the owners who share a region, deprivation tenth and band, using their weights. It reads the household's home value at that rank in the cell's distribution of values \citep{homevalues}.
 
 This step uses observed bands for Family Resources Survey households. For copies that represent the Survey of Personal Incomes, it uses bands that the model draws. If the band is unusable or the cell has no owner-occupied homes, we use the constituency distribution. When a copy changes cell, we look up its value again.
 
-\paragraph{Land value.} After Microcosm sets the weights, we multiply the home's value by the share of property value that represents land in its cell. This step requires an observed band and a cell with owner-occupied homes. Other owners with a home value use the regional land share, including those with a drawn band \citep{overlay}.
+\paragraph{Land value.} After Microcosm sets the weights, it gives each owner the mean value of land per home in the household's cell. It caps this at 90 per cent of the home's value, so that part of the value always remains for the building. An owner whose home value came from the constituency distribution instead receives the regional land share times the home's value, under the same cap \citep{overlay}.
+
+The cap matters most where a cell's homes differ widely in value, because every owner in the cell starts from the same amount. In the December 2026 local-area build it removed 3.4 per cent of the land under owner-occupied homes in England and Wales. London accounted for over half of the land removed \citep{readings}.
+
+Microcosm also calculates two variants. The first multiplies the home's value by the cell's land share, the part of property value that represents land. The second takes the land share at the household's rank in the cell's distribution and multiplies it by the home's value. This second variant will become the central value in Microcosm's next local-area build \citep{readings}.
 
 Renters and owners without a home value receive zero land under their main home. Outside England and Wales we retain the model's own estimates.
 
