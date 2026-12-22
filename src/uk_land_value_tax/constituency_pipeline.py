@@ -13,8 +13,14 @@ import pandas as pd
 from . import release as release_module
 from .constituency import build_internal_table
 from .release import CONSTITUENCY_NAMES_ROLE, VerifiedRelease, load_manifest, verify
-from .simulate import DEFAULT_NORTHERN_IRELAND, Engine, PolicyEngineUKEngine, simulate
-from .swap import DEFAULT_LAND_VARIABLE, LAND_BASE_DESCRIPTIONS, get_scenario
+from .simulate import (
+    DEFAULT_NORTHERN_IRELAND,
+    Engine,
+    PolicyEngineUKEngine,
+    simulate,
+    simulate_scenarios,
+)
+from .swap import DEFAULT_LAND_VARIABLE, LAND_BASE_DESCRIPTIONS, SCENARIOS, get_scenario
 
 INTERNAL_DIR_NAME = ".internal"
 # .gitignore lines that ignore a .internal folder beside the .gitignore.
@@ -139,3 +145,62 @@ def run(
     table_path = output_dir / f"{stem}.table.json"
     table_path.write_text(json.dumps({**header, "rows": rows}, indent=2) + "\n")
     return {"table": table_path}
+
+
+def publish(
+    manifest_path: Path,
+    data_dir: Path,
+    *,
+    year: int,
+    public_dir: Path,
+    internal_dir: Path = DEFAULT_OUTPUT_DIR,
+    land_variable: str = DEFAULT_LAND_VARIABLE,
+    home_land_factor: float = 1.0,
+    confirm_public: bool = False,
+    engine: Engine | None = None,
+    version_lookup: Callable[[str], str | None] | None = None,
+    built_at: str | None = None,
+) -> dict[str, Path]:
+    """Run both swaps, then write the public table and private support counts."""
+    # policyengine is an optional dependency, needed only here.
+    from .publish import seat_group_support, write_table
+
+    internal_dir = ensure_internal_dir(internal_dir)
+    if INTERNAL_DIR_NAME in Path(public_dir).expanduser().resolve().parts:
+        raise OutputLocationError("write the public table outside .internal/")
+    manifest = load_manifest(manifest_path)
+    # Refuse before the long run, not after it.
+    if not manifest.illustrative and not confirm_public:
+        raise ValueError("real results need --confirm-public")
+    verified = verify(
+        manifest, data_dir, version_lookup=version_lookup or release_module.installed_version
+    )
+    names = load_constituency_names(verified)
+    if names is None and not manifest.illustrative:
+        raise ValueError("real results need a constituency_names file in the manifest")
+    results = simulate_scenarios(
+        verified,
+        tuple(SCENARIOS.values()),
+        year=year,
+        engine=engine or default_engine(),
+        land_variable=land_variable,
+        home_land_factor=home_land_factor,
+    )
+    support = {
+        "internal": True,
+        "note": INTERNAL_NOTE,
+        "illustrative": manifest.illustrative,
+        "microcosm_release": manifest.release,
+        "year": year,
+        "home_land_factor": home_land_factor,
+        "income_groups_within_constituencies": seat_group_support(results),
+    }
+    paths = write_table(
+        results, manifest, year=year, output_dir=public_dir, constituency_names=names,
+        confirm_public=confirm_public, built_at=built_at,
+    )
+    internal_dir.mkdir(parents=True, exist_ok=True)
+    parts = [manifest.release, year, land_variable, f"homes-x{home_land_factor}"]
+    support_path = internal_dir / f"{_stem(*parts)}.support.json"
+    support_path.write_text(json.dumps(support, indent=2) + "\n")
+    return {**paths, "support": support_path}

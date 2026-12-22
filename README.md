@@ -39,6 +39,7 @@ The comparison figures in this repo should come from two sources only: upstream 
 │   ├── simulate.py     # Baseline and reform runs
 │   ├── sdlt.py         # Residential household and corporate stamp duty
 │   ├── constituency.py # Internal constituency, region and national checks
+│   ├── publish.py     # Public table, through policyengine's disclosure layer
 │   ├── constituency_pipeline.py  # verify -> simulate -> tables -> .internal/
 │   └── cli.py          # CLI entrypoint
 ├── tests/
@@ -118,6 +119,32 @@ A household's change is the sum of the taxes and benefits the swap moves, added 
 #### Income and wealth tenths
 
 The baseline ranks all UK households once by `equiv_household_net_income` and by gross `total_wealth`, before exclusions. Each tied value goes to the tenth containing the midpoint of its combined household weight. A boundary goes to the higher tenth. The scale of the weights makes no difference. The internal table doesn't use the tenths.
+
+### The published table
+
+The `publish` command runs both swaps and writes `results.csv` and `results.meta.json`:
+
+```bash
+uk-land-value-tax-build publish --manifest manifest.json --data-dir data/ --output-dir out/
+```
+
+It has the average and relative change, and the shares gaining, losing and seeing no change:
+
+| Area | Overall | Income and wealth groups | Income and wealth tenths, tenure, age |
+|---|---|---|---|
+| Constituency | yes | no | no |
+| Region | yes | yes | no |
+| Great Britain | yes | yes | yes |
+
+One rule protects it: `policyengine.disclosure` withholds a figure that rests on fewer than ten survey households, or mostly on one. Both sides of a share must clear the floor. The layer then checks whether a withheld figure can be worked out from the published ones, and the command withholds more until none can. Income and wealth groups within regions add up two ways, so each of those tables is published whole or not at all, for each measure. The floor can't be lowered here.
+
+The layer also withholds an average when large gains and losses nearly cancel out, however many households it covers. That always applies to Great Britain's average change, which is zero because each swap is revenue neutral. The checks treat that zero as known to every reader, and the metadata records `revenue_neutral` for each scenario.
+
+The parts of each change (council tax, stamp duty, land value tax) aren't published, because they add up to the change. Income groups within constituencies aren't either. The command counts how many of those would clear a floor of 10 and of 3, and writes the counts to `.internal/`, for the decision in issue 20.
+
+The checks assume a reader doesn't already know survey households' weights and locations. A reader who did could sometimes narrow down a withheld share from the share for its region.
+
+Real data needs `--confirm-public`.
 
 ## Deployment
 

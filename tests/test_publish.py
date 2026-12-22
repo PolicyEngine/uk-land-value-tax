@@ -1,0 +1,352 @@
+"""The published table, on made-up households only."""
+
+import json
+from dataclasses import replace
+
+import numpy as np
+import pandas as pd
+import pytest
+
+pytest.importorskip("policyengine.disclosure")
+
+from policyengine.disclosure import validate_public  # noqa: E402
+from synthetic_engine import SyntheticEngine  # noqa: E402
+from test_constituency_pipeline import (  # noqa: E402
+    PINS,
+    write_synthetic_release,
+)
+
+from uk_land_value_tax import cli, constituency_pipeline, release  # noqa: E402
+from uk_land_value_tax.publish import (  # noqa: E402
+    build_table,
+    income_or_wealth_groups,
+    seat_group_support,
+    table_levels,
+    write_table,
+)
+from uk_land_value_tax.release import ReleaseManifest, sha256_of  # noqa: E402
+from uk_land_value_tax.simulate import SimulationResult, weighted_tenths  # noqa: E402
+from uk_land_value_tax.swap import SCENARIOS, revenue_neutral_swap  # noqa: E402
+
+MANIFEST = ReleaseManifest(
+    release="synthetic",
+    files=(),
+    policyengine_version="9.9.9",
+    policyengine_uk_version="9.9.9",
+    land_dataset_commit="0" * 40,
+    illustrative=True,
+)
+SEATS = {
+    "E14000001": "E12000007", "E14000002": "E12000007", "E14000003": "E12000007",
+    "E14000004": "E12000008", "E14000005": "E12000008", "W07000001": "W92000004",
+}
+FAMILY = {"average_change": "average_change", "relative_change": "average_change",
+          "share_gaining": "share_gaining", "share_losing": "share_losing"}
+
+
+def made_up_results(sizes=(6, 84, 90, 90, 90, 40), seed=43, **overrides):
+    """One thin constituency beside larger ones, in three regions."""
+    seat = np.repeat(list(SEATS), sizes)
+    count = len(seat)
+    rng = np.random.default_rng(seed)
+    weight = rng.uniform(50, 150, count)
+    income, wealth = rng.permutation(count), rng.permutation(count)
+    common = {
+        "weight": weight,
+        "constituency": seat,
+        "region": np.array([SEATS[code] for code in seat]),
+        "source_household_id": np.array([f"made-up-{i}" for i in range(count)]),
+        "baseline_net_income": 20_000.0 + income * 50,
+        "income_tenth": weighted_tenths(income, weight),
+        "wealth_tenth": weighted_tenths(wealth, weight),
+        "tenure": rng.choice(["owner_outright", "owner_mortgage", "social_rent"], count),
+        "head_age": rng.integers(20, 90, count),
+        "council_tax": rng.uniform(800, 3_000, count),
+        # Land is dearer in some constituencies and for wealthier households.
+        "land_value": rng.uniform(0.7, 1.3, count) * np.repeat(rng.uniform(5e4, 5e5, 6), sizes)
+        * (0.5 + wealth / count),
+        "sdlt_annualised": rng.choice([0.0, 500.0], count, p=[0.8, 0.2]),
+        "residential_corporate_sdlt": np.full(count, 5.0),
+        **overrides,
+    }
+    common["direct_land_value"] = common["land_value"]
+    common["supplied_home_land"] = 0.5 * common["land_value"]
+    results = []
+    for scenario in SCENARIOS.values():
+        swap = revenue_neutral_swap(common, scenario)
+        swap = swap.with_modelled_revenue(common["weight"], swap.land_value_tax)
+        arrays = {
+            **common,
+            "land_value_tax": swap.land_value_tax,
+            "reform_net_income": common["baseline_net_income"] + swap.net_change,
+        }
+        results.append(SimulationResult(arrays, swap, {}, "land_value", "exclude"))
+    return results
+
+
+def reordered(results, order):
+    return [
+        replace(result, arrays={name: values[order] for name, values in result.arrays.items()})
+        for result in results
+    ]
+
+
+@pytest.fixture(scope="module")
+def published():
+    results = made_up_results()
+    return results, build_table(results, year=2026)[0]
+
+
+def test_the_table_holds_only_the_planned_cuts(published):
+    _, frame = published
+    assert set(frame["level"]) == {
+        "constituency", "region", "national",
+        "region_by_income", "region_by_wealth",
+        "national_by_income", "national_by_income_group",
+        "national_by_wealth", "national_by_wealth_group",
+        "national_by_tenure", "national_by_age",
+    }
+    assert set(frame["reform"]) == {scenario.id for scenario in SCENARIOS.values()}
+    assert set(frame["outcome"]) == {
+        "average_change", "relative_change", "share_gaining", "share_losing", "share_no_change",
+    }
+
+
+def test_shown_figures_match_a_direct_calculation(published):
+    results, frame = published
+    labels, _ = table_levels(results[0].arrays)
+    for result in results:
+        arrays = result.arrays
+        change = arrays["reform_net_income"] - arrays["baseline_net_income"]
+        change = np.where(np.abs(change) > 1, change, 0)
+        shown = frame.loc[frame["tier"] != "withheld"]
+        rows = shown.loc[shown["reform"] == result.swap.scenario.id]
+        for row in rows.itertuples():
+            here = labels[row.level] == row.area_code
+            weight = arrays["weight"][here]
+            expected = {
+                "average_change": weight @ change[here] / weight.sum(),
+                "relative_change": weight @ change[here]
+                / (weight @ arrays["baseline_net_income"][here]),
+                "share_gaining": weight @ (change[here] > 0) / weight.sum(),
+                "share_losing": weight @ (change[here] < 0) / weight.sum(),
+                "share_no_change": weight @ (change[here] == 0) / weight.sum(),
+            }[row.outcome]
+            # Published values are rounded in steps set by their uncertainty.
+            assert abs(row.value - expected) <= max(row.hi - row.lo, 1e-3)
+
+
+@pytest.mark.parametrize("seed", range(8))
+def test_no_withheld_figure_can_be_solved_for(seed):
+    """Independent of the layer: treat every published cell as a known sum.
+
+    A reader who knew every area's weighted count would hold one linear
+    equation per published cell. No cell that breaks the rules itself may
+    lie in their span. Others are withheld only to protect those.
+    """
+    sizes = np.random.default_rng(seed).choice([4, 8, 12, 60, 200, 300], 6)
+    results = made_up_results(sizes, seed=seed)
+    frame, estimates = build_table(results, year=2026)
+    labels, _ = table_levels(results[0].arrays)
+    # Households in the same cell at every level are interchangeable.
+    atoms = pd.DataFrame(labels).astype(str).drop_duplicates().reset_index(drop=True)
+
+    def vector(level, code):
+        return (atoms[level] == code).to_numpy(dtype=float)
+
+    checked = 0
+    for (reform, outcome), rows in frame.groupby(["reform", "outcome"]):
+        if outcome not in ("average_change", "share_gaining", "share_losing"):
+            continue
+        family = "change" if outcome == "average_change" else outcome
+        shown = rows.loc[rows["tier"] != "withheld"]
+        known = [vector(row.level, row.area_code) for row in shown.itertuples()]
+        if family == "change":
+            known.append(np.ones(len(atoms)))  # Revenue neutral: Great Britain's sum is zero.
+        known = np.array(known).reshape(-1, len(atoms))
+        rank = np.linalg.matrix_rank(known) if len(known) else 0
+        for level, codes in labels.items():
+            tiers = estimates[level, reform].family_tiers(family)
+            for code in set(codes):
+                if tiers[code] != "withheld" or (family == "change" and level == "national"):
+                    continue
+                checked += 1
+                stacked = np.vstack([known, vector(level, code)])
+                assert np.linalg.matrix_rank(stacked) == rank + 1, (level, code, outcome)
+    assert checked
+
+
+def test_clones_of_one_survey_household_count_once():
+    results = made_up_results()
+    frame, _ = build_table(results, year=2026)
+    thin = frame.loc[frame["area_code"] == "E14000001"]
+    assert set(thin["tier"]) == {"withheld"}
+    # Four copies of each household give 24 records from 6 survey households.
+    copies = np.repeat(np.arange(len(results[0].arrays["weight"])), 4)
+    frame, _ = build_table(reordered(results, copies), year=2026)
+    assert set(frame.loc[frame["area_code"] == "E14000001", "tier"]) == {"withheld"}
+
+
+def test_the_order_of_households_makes_no_difference(published):
+    results, frame = published
+    order = np.random.default_rng(1).permutation(len(results[0].arrays["weight"]))
+    pd.testing.assert_frame_equal(build_table(reordered(results, order), year=2026)[0], frame)
+
+
+def test_region_groups_are_published_whole_or_not_at_all():
+    frame, _ = build_table(made_up_results((60, 60, 60, 60, 60, 24)), year=2026)
+    cells = frame.loc[frame["level"].str.startswith("region_by_")]
+    hidden = cells.assign(hidden=cells["tier"] == "withheld").groupby(
+        ["level", "reform", "outcome"]
+    )["hidden"].agg(["any", "all"])
+    assert (hidden["any"] == hidden["all"]).all()
+    assert hidden["any"].any()
+
+
+def test_averages_near_zero_elsewhere_leave_the_map_complete():
+    """Great Britain's zero, or an income tenth near zero, must not hide a constituency."""
+    sizes = (300, 300, 300, 300, 300, 600)
+    # Land is dear in the first region, so averages are clearly above or below zero.
+    land = np.repeat([400_000.0, 100_000.0], [900, 1200])
+    results = made_up_results(
+        sizes, land_value=land * np.random.default_rng(0).uniform(0.9, 1.1, len(land))
+    )
+    frame, _ = build_table(results, year=2026)
+    change = frame.loc[frame["outcome"] == "average_change"].set_index("level")["tier"]
+    assert set(change.loc[["constituency", "region"]]) == {"reported"}
+    assert "withheld" in set(change.loc["national_by_income"])
+    assert set(change.loc["national"]) == {"withheld"}
+
+
+def test_averages_that_cancel_everywhere_are_all_withheld():
+    results = made_up_results((40,) * 6)
+    change = np.tile([-500.0, 500.0], 120)
+    results = [
+        replace(result, arrays={
+            **result.arrays,
+            "weight": np.full(240, 100.0),
+            "reform_net_income": result.arrays["baseline_net_income"] + change,
+        })
+        for result in results
+    ]
+    frame, _ = build_table(results, year=2026)
+    regions = frame.loc[frame["level"] == "region"].set_index("outcome")["tier"]
+    assert set(regions["average_change"]) == {"withheld"}
+    assert "withheld" not in set(regions["share_losing"])
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="Known limit, for the data owner to accept: a reader who knows every survey "
+    "household's weight and constituency can narrow down a withheld share from its region's.",
+)
+def test_known_weights_do_not_reveal_a_withheld_share():
+    # Max's example on issue 20: 12 households of weight 2 beside 8 of weight 0.1,
+    # half of each losing. The region's share fits only 6 losers in the first seat.
+    losing = np.tile([True, False], 10)
+    weight = np.repeat([2.0, 0.1], [12, 8])
+    base = made_up_results((12, 8, 0, 0, 0, 0), weight=weight)
+    results = [
+        replace(result, arrays={
+            **result.arrays,
+            "reform_net_income": result.arrays["baseline_net_income"]
+            + np.where(losing, -100.0, 100.0),
+        })
+        for result in base
+    ]
+    frame, _ = build_table(results, year=2026)
+    share = frame.loc[(frame["outcome"] == "share_losing")]
+    assert set(share.loc[share["level"] == "constituency", "tier"]) == {"withheld"}
+    assert set(share.loc[share["level"] == "region", "tier"]) == {"withheld"}
+
+
+def test_scenarios_must_share_a_baseline():
+    a, b = made_up_results()
+    b = replace(b, arrays={**b.arrays, "weight": b.arrays["weight"] * 2})
+    with pytest.raises(ValueError, match="differ in 'weight'"):
+        build_table([a, b], year=2026)
+    with pytest.raises(ValueError, match="differ in 'home_land_factor'"):
+        build_table([a, replace(made_up_results()[1], home_land_factor=0.933)], year=2026)
+
+
+def test_a_named_constituency_without_households_stops_the_table():
+    names = dict.fromkeys([*SEATS, "E14000099"], "Made up")
+    with pytest.raises(ValueError, match="1 named constituencies have no households"):
+        build_table(made_up_results(), year=2026, constituency_names=names)
+    # Northern Ireland isn't modelled, so its names are expected to be unused.
+    names = dict.fromkeys([*SEATS, "N05000001"], "Made up")
+    frame, _ = build_table(made_up_results(), year=2026, constituency_names=names)
+    assert set(frame.loc[frame["level"] == "constituency", "area_name"]) == {"Made up"}
+
+
+def test_seat_group_support_matches_a_plain_count():
+    results = made_up_results((6, 84, 90, 90, 90, 5))
+    arrays = results[0].arrays
+    change = arrays["reform_net_income"] - arrays["baseline_net_income"]
+    groups = income_or_wealth_groups(arrays["income_tenth"])
+    expected = {10: 0, 3: 0}
+    cells = 0
+    for seat in SEATS:
+        for group in ("lower", "middle", "upper"):
+            here = (arrays["constituency"] == seat) & (groups == group)
+            if not here.any():
+                continue
+            cells += 1
+            gaining = int((change[here] > 1).sum())
+            sides = (gaining, int(here.sum()) - gaining)
+            for floor in expected:
+                expected[floor] += all(side == 0 or side >= floor for side in sides)
+    row = next(
+        row for row in seat_group_support(results)
+        if row["measure"] == "share_gaining" and row["scenario"] == results[0].swap.scenario.id
+    )
+    assert row == {
+        "scenario": results[0].swap.scenario.id, "measure": "share_gaining",
+        "cells": cells, "clear_10": expected[10], "clear_3": expected[3],
+    }
+    assert 0 < expected[10] < expected[3]
+
+
+def test_the_written_files_pass_the_layers_own_check(tmp_path):
+    paths = write_table(
+        made_up_results(), MANIFEST, year=2026, output_dir=tmp_path, built_at="2026-01-01T00:00:00Z"
+    )
+    assert validate_public(paths["results"]) == []
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["results.csv", "results.meta.json"]
+    meta = json.loads(paths["meta"].read_text())
+    assert meta["results_sha256"] == sha256_of(paths["results"])
+    assert meta["schema_version"] == "3" and meta["illustrative"] is True
+    assert meta["disclosure"]["min_sources"] == 10
+    assert "components" not in json.dumps(meta)
+
+
+def test_real_results_need_confirmation(tmp_path):
+    with pytest.raises(ValueError, match="--confirm-public"):
+        write_table(
+            made_up_results(), replace(MANIFEST, illustrative=False), year=2026, output_dir=tmp_path
+        )
+    assert not list(tmp_path.iterdir())
+
+
+def test_the_command_withholds_everything_from_three_survey_households(tmp_path, monkeypatch):
+    (tmp_path / ".gitignore").write_text(".internal/\n")
+    manifest_path, data_dir = write_synthetic_release(tmp_path)
+    # Keep only the names of constituencies that have households.
+    names = data_dir / "synthetic_constituencies.csv"
+    names.write_text("".join(
+        line for line in names.read_text().splitlines(keepends=True) if "Empty" not in line
+    ))
+    manifest = json.loads(manifest_path.read_text())
+    manifest["files"][1]["sha256"] = sha256_of(names)
+    manifest_path.write_text(json.dumps(manifest))
+    monkeypatch.setattr(constituency_pipeline, "default_engine", SyntheticEngine)
+    monkeypatch.setattr(release, "installed_version", PINS.get)
+    code = cli.main([
+        "publish", "--manifest", str(manifest_path), "--data-dir", str(data_dir),
+        "--output-dir", str(tmp_path / "out"), "--internal-dir", str(tmp_path / ".internal"),
+    ])
+    assert code == 0
+    frame = pd.read_csv(tmp_path / "out" / "results.csv")
+    assert set(frame.loc[frame["level"] == "national", "tier"]) == {"withheld"}
+    [support] = (tmp_path / ".internal").iterdir()
+    assert json.loads(support.read_text())["internal"] is True

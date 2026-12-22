@@ -36,8 +36,8 @@ jobs:
       - name: Install package with policyengine-uk
         run: python -m pip install -e '.[dev,simulation]'
 
-      - name: Run the engine adapter on made-up households
-        run: pytest -q tests/test_real_engine.py
+      - name: Run the engine adapter and the published table on made-up households
+        run: pytest -q tests/test_real_engine.py tests/test_publish.py
 
   dashboard:
     runs-on: ubuntu-latest
