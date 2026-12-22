@@ -8,7 +8,7 @@ import SelectedDetails, { AboutData } from "../src/components/constituency/Selec
 import { BOUNDARY_ATTRIBUTION } from "../src/lib/constituency/attribution";
 import { NOT_MODELLED_FILL, WITHHELD_FILL } from "../src/lib/constituency/colorScale";
 import { prepareMapFeatures } from "../src/lib/constituency/geometry";
-import { getMeasure, MAP_MEASURES, WITHHELD_MESSAGE } from "../src/lib/constituency/measures";
+import { getMeasure, MAP_MEASURES, WITHHELD_MESSAGE, ZERO_CHANGE_MESSAGE } from "../src/lib/constituency/measures";
 import { first, geojson, meta, results } from "./fixtures/illustrativeResults";
 import households from "./fixtures/synthetic_constituency_households.json";
 import landTotals from "./fixtures/synthetic_constituency_land_totals.json";
@@ -167,6 +167,34 @@ describe("selected constituency", () => {
     const html = details({ scenario: second, measure: getMeasure("relative_change") });
     expect(html).toContain(">Change as a share of income</h5>");
     expect(details()).not.toContain("Change as a share of income");
+  });
+
+  test("says Great Britain's average is zero when the swap raises the same revenue", () => {
+    // Read the overall figures only. Groups can still be withheld.
+    const overall = (props) => details(props).split("Income groups")[0];
+    expect(count(overall(), ZERO_CHANGE_MESSAGE)).toBe(2);
+    expect(overall()).not.toContain(WITHHELD_MESSAGE);
+    expect(count(overall({ measure: getMeasure("relative_change") }), ZERO_CHANGE_MESSAGE)).toBe(3);
+    const shares = overall({ measure: getMeasure("share_losing") }).split("Share losing")[1];
+    expect(shares).not.toContain(ZERO_CHANGE_MESSAGE);
+    expect(count(shares, "90% interval")).toBe(3);
+
+    // Each row follows its own scenario, whichever one is selected.
+    const scenarios = [scenario, { ...second, revenue_neutral: false }];
+    const html = overall({ data: { ...results, meta: { ...meta, scenarios } } });
+    expect(count(html, ZERO_CHANGE_MESSAGE)).toBe(1);
+    expect(html.split(`>${second.label}</h5>`)[1]).toContain(WITHHELD_MESSAGE);
+  });
+
+  test("keeps the usual message for a region's withheld groups, a withheld seat and a published national figure", () => {
+    const wales = details({ code: "W07000081" }).split("Income groups")[1].split("Wealth groups")[0];
+    expect(count(wales, WITHHELD_MESSAGE)).toBe(2);
+    expect(wales).not.toContain(ZERO_CHANGE_MESSAGE);
+    expect(details({ code: "E14001070" })).toContain(WITHHELD_MESSAGE);
+    const byReform = new Map(results.byReform);
+    const national = new Map([["K03000001", { ...first.national.get("K03000001"), average_change: first.region.get("E12000008").average_change }]]);
+    byReform.set(scenario.reform, { ...first, national });
+    expect(count(details({ data: { ...results, byReform } }), ZERO_CHANGE_MESSAGE)).toBe(1);
   });
 
   test("shows the region's groups beside Great Britain's and says they aren't the constituency's", () => {

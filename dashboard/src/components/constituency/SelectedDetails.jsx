@@ -1,11 +1,12 @@
 import { GROUPS } from "../../lib/constituency/contract";
-import { getMeasure, NOT_MODELLED_MESSAGE } from "../../lib/constituency/measures";
+import { getMeasure, NOT_MODELLED_MESSAGE, ZERO_CHANGE_MESSAGE } from "../../lib/constituency/measures";
 import { GB_CODE, GB_NAME, isNorthernIreland, regionFor, REGION_NAMES } from "../../lib/constituency/regions";
 import Figure from "./Figure";
 
 const AVERAGE = getMeasure("average_change");
+const CHANGES = ["average_change", "relative_change"];
 
-function Comparison({ title, places, figures, measure }) {
+function Comparison({ title, places, figures, measure, zeroNationally }) {
   return (
     <div className="grid gap-2 border-b border-slate-200 py-4 text-sm md:grid-cols-4">
       <h5 className="font-semibold text-slate-800">{title}</h5>
@@ -13,7 +14,11 @@ function Comparison({ title, places, figures, measure }) {
         {places.map(({ level, name }, i) => (
           <div key={level}>
             <dt className="mb-1 text-xs font-medium text-slate-600">{name}</dt>
-            <dd><Figure figure={figures[i]} measure={measure} /></dd>
+            <dd>
+              {level === "national" && zeroNationally
+                ? <span className="block text-sm text-slate-800">{ZERO_CHANGE_MESSAGE}</span>
+                : <Figure figure={figures[i]} measure={measure} />}
+            </dd>
           </div>
         ))}
       </dl>
@@ -67,10 +72,22 @@ export default function SelectedDetails({ data, code, scenario, measure }) {
   const national = { level: "national", code: GB_CODE, name: GB_NAME };
   const places = [seat, region, national];
 
-  function overall({ reform }, title, shown) {
+  // Great Britain's average is withheld in every release, because gains and
+  // losses cancel out. When the metadata says the swap raises the same
+  // revenue, that zero is no secret.
+  function overall({ reform, revenue_neutral }, title, shown) {
     const results = data.byReform.get(reform);
     const figures = places.map((place) => results[place.level].get(place.code)[shown.id]);
-    return <Comparison key={reform} title={title} places={places} figures={figures} measure={shown} />;
+    return (
+      <Comparison
+        key={reform}
+        title={title}
+        places={places}
+        figures={figures}
+        measure={shown}
+        zeroNationally={revenue_neutral && CHANGES.includes(shown.id) && figures.at(-1).tier === "withheld"}
+      />
+    );
   }
 
   return (

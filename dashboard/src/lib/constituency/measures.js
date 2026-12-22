@@ -90,6 +90,8 @@ export function getMeasure(id) {
 }
 
 export const WITHHELD_MESSAGE = "Figure withheld to protect survey respondents";
+export const ZERO_CHANGE_MESSAGE =
+  "Zero, because the land value tax raises the same revenue as the taxes it replaces. Gains and losses cancel out.";
 export const NOT_MODELLED_MESSAGE = "Not modelled";
 export const APPROXIMATE_MESSAGE = "Approximate — few households in the survey";
 export const UNCERTAIN_MESSAGE =
