@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import sys
 from pathlib import Path
 
 from .pipeline import (
@@ -9,6 +10,8 @@ from .pipeline import (
     DEFAULT_YEAR,
     generate_results_file,
 )
+from .simulate import DEFAULT_NORTHERN_IRELAND, NORTHERN_IRELAND_OPTIONS
+from .swap import DEFAULT_LAND_VARIABLE, LVT_RATE_PARAMETERS, SCENARIOS
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -32,12 +35,67 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         help="Optional path to a local policyengine-uk-data checkout.",
     )
+    subparsers = parser.add_subparsers(dest="command")
+    constituencies = subparsers.add_parser(
+        "constituencies",
+        help=(
+            "Build the internal constituency, region and national tables from a "
+            "pinned Microcosm UK release (writes only to .internal/)."
+        ),
+        description=(
+            "Verify the pinned release, run the baseline and revenue-neutral "
+            "reform, and write the internal table to a "
+            ".internal/ folder. Writes no published file."
+        ),
+    )
+    constituencies.add_argument("--manifest", type=Path, required=True)
+    constituencies.add_argument("--data-dir", type=Path, required=True)
+    constituencies.add_argument("--year", type=int, default=argparse.SUPPRESS)
+    constituencies.add_argument(
+        "--northern-ireland", choices=NORTHERN_IRELAND_OPTIONS,
+        default=DEFAULT_NORTHERN_IRELAND,
+    )
+    constituencies.add_argument(
+        "--land-variable", choices=sorted(LVT_RATE_PARAMETERS),
+        default=DEFAULT_LAND_VARIABLE,
+    )
+    constituencies.add_argument(
+        "--scenario", choices=sorted(SCENARIOS), default="A",
+        help="A replaces council tax. B also replaces residential stamp duty land tax.",
+    )
+    constituencies.add_argument(
+        "--output-dir", type=Path, default=Path(".internal/constituency"),
+        help="Write the internal table inside .internal/.",
+    )
     return parser
+
+
+def run_constituencies(args: argparse.Namespace) -> int:
+    from .constituency_pipeline import run
+    from .release import ReleaseVerificationError
+
+    try:
+        paths = run(
+            args.manifest,
+            args.data_dir,
+            scenario=args.scenario,
+            year=args.year,
+            output_dir=args.output_dir,
+            land_variable=args.land_variable,
+            northern_ireland=args.northern_ireland,
+        )
+    except (ValueError, ReleaseVerificationError, NotImplementedError) as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 2
+    print(f"Internal table written to {paths['table']}")
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.command == "constituencies":
+        return run_constituencies(args)
     results = generate_results_file(
         year=args.year,
         output_path=args.output,

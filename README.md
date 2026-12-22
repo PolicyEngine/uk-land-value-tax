@@ -34,6 +34,12 @@ The comparison figures in this repo should come from two sources only: upstream 
 ├── src/uk_land_value_tax/
 │   ├── analysis.py     # Pure, testable data-processing logic
 │   ├── pipeline.py     # PolicyEngine orchestration and JSON generation
+│   ├── release.py      # Pinned release manifest and its verification
+│   ├── swap.py         # Revenue-neutral rate and closed-form household change
+│   ├── simulate.py     # Baseline and reform runs
+│   ├── sdlt.py         # Residential household and corporate stamp duty
+│   ├── constituency.py # Internal constituency, region and national checks
+│   ├── constituency_pipeline.py  # verify -> simulate -> tables -> .internal/
 │   └── cli.py          # CLI entrypoint
 ├── tests/
 │   └── test_analysis.py
@@ -73,6 +79,43 @@ POLICYENGINE_UK_DATA_ROOT=/path/to/policyengine-uk-data \
 ```
 
 The Python pipeline writes `data/lvt_results.json`, and `--sync-dashboard` also updates `dashboard/public/data/lvt_results.json`.
+
+### Constituency results (in development)
+
+The `constituencies` command runs one swap on a pinned Microcosm UK local-area release and writes an internal table. It publishes nothing. The tests use a synthetic engine and made-up households, and this repository holds no results from real data.
+
+```bash
+uv sync --extra simulation
+uv run uk-land-value-tax-build constituencies \
+  --manifest path/to/release_manifest.json \
+  --data-dir path/to/release_files \
+  --scenario A
+```
+
+The command checks each file's hash and both installed engine versions against the manifest before it runs anything. Install the `policyengine` and `policyengine-uk` versions the manifest pins. The manifest needs `policyengine-uk` 2.175.0 or later, the first release whose programme registry lists every tax and benefit in household net income and what each reform switch removes.
+
+The table goes to `.internal/constituency/` and has constituency, region and national summaries. The directory must sit under a `.internal/` folder beside a `.gitignore` listing it. Keep these tables private.
+
+#### What the swaps cover
+
+- The default `--land-variable land_value` includes land owned directly by households and company land allocated through shareholdings. `--land-variable household_land_value` covers only direct holdings, including land in residential and non-residential property and separately owned land. Both bases exclude government and NPISH land (non-profit institutions serving households). `direct_land_value` always holds direct land for calculations such as deferral. The weighted company share divides the weighted difference between the selected and direct bases by the weighted selected base.
+- Scenario A (`council_tax_swap`) replaces council tax and council tax reduction. The revenue replaced is what the model removes: every bill, including the high value council tax surcharge from 2028, less every reduction. A household whose reduction exceeds its bill counts as a negative amount. Scenario B (`council_tax_sdlt_swap`) also replaces residential stamp duty land tax (SDLT). It zeroes every residential purchase, additional-home and lease bracket and residential corporate revenue for the analysis year. The pipeline checks that residential charges disappear for every household and that non-residential charges remain unchanged. Welsh land transaction tax and Scottish land and buildings transaction tax stay in place.
+- The annual buyer draw in `expected_sdlt` stands in for each owner's yearly chance of buying multiplied by the tax on their home. Microcosm will supply that measure. The `sdlt_annualised` function checks the draw against the household liability and takes its liable residential part. Scenario B adds the household's share of residential corporate SDLT once.
+- Northern Ireland's treatment remains open. The default `--northern-ireland exclude` removes its households from both the land base and replaced revenue and omits its areas from the tables, so the national row is Great Britain (`K03000001`). `replace_domestic_rates` raises a “not built yet” error.
+
+The pipeline checks model regions against the assigned area's region and translates Microcosm's pseudo codes to ONS region codes. It also checks that modelled LVT raises the replaced revenue to a relative tolerance of `1e-6` for engine rounding. A zero target requires zero receipts. The internal table records the measured gap.
+
+#### How each household's change is added up
+
+A household's change is the sum of the taxes and benefits the swap moves, added in 64-bit floats. Everything else in household net income (every other tax and benefit, market income and pension contributions) must be identical in both runs for every household. The run stops and writes nothing if one of these checks fails for any household:
+
+- Something outside the swap changed. The error names it.
+- The added-up change differs from the change in the model's own net income by more than £1, or by more than the model's 32-bit rounding can explain if that is larger.
+- The change differs from the replaced taxes less the rate times the household's land by more than £1, or by more than the 32-bit rounding of its land value tax and replaced stamp duty can explain if that is larger. The table records the largest difference.
+
+#### Income and wealth tenths
+
+The baseline ranks all UK households once by `equiv_household_net_income` and by gross `total_wealth`, before exclusions. Each tied value goes to the tenth containing the midpoint of its combined household weight. A boundary goes to the higher tenth. The scale of the weights makes no difference. The internal table doesn't use the tenths.
 
 ## Deployment
 
