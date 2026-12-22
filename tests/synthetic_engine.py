@@ -14,6 +14,20 @@ import pandas as pd
 ILLUSTRATIVE = True
 SYNTHETIC_CLONE_ID_MULTIPLIER = 100
 
+ABOLISH_COUNCIL_TAX = "gov.contrib.abolish_council_tax"
+# The model's registry of household net income's taxes (-1) and benefits (+1),
+# with the switch, if any, that takes each one out.
+BUDGET_TERMS = {
+    "expected_sdlt": (-1, None),
+    "corporate_sdlt": (-1, None),
+    "council_tax": (-1, ABOLISH_COUNCIL_TAX),
+    "high_value_council_tax_surcharge": (-1, ABOLISH_COUNCIL_TAX),
+    "income_tax": (-1, None),
+    "LVT": (-1, None),
+    "council_tax_benefit": (1, ABOLISH_COUNCIL_TAX),
+    "universal_credit": (1, None),
+}
+
 # Columns the synthetic dataset can carry outside the model's variables; a
 # column absent from the frame reads as None, as in a real dataset.
 DATASET_COLUMNS = (
@@ -30,11 +44,11 @@ DATASET_COLUMNS = (
 def synthetic_microcosm_households() -> tuple[pd.DataFrame, pd.DataFrame]:
     """Three synthetic survey households, each cloned into two constituencies."""
     sources = [
-        # id, region, tenure, net income, council tax net, surcharge, sdlt,
-        # land, gross
-        (1, "LONDON", "OWNED_OUTRIGHT", 40_000.0, 2_000.0, 250.0, 500.0, 300_000.0, 50_000.0),
-        (2, "WALES", "RENT_PRIVATELY", 20_000.0, 1_200.0, 0.0, 0.0, 0.0, 22_000.0),
-        (3, "LONDON", "RENT_FROM_HA", 15_000.0, 600.0, 0.0, 0.0, 50_000.0, 16_000.0),
+        # id, region, tenure, market income, council tax, reduction, surcharge,
+        # sdlt, land, gross. The third household's reduction exceeds its bill.
+        (1, "LONDON", "OWNED_OUTRIGHT", 50_000.0, 2_000.0, 0.0, 250.0, 500.0, 300_000.0, 50_000.0),
+        (2, "WALES", "RENT_PRIVATELY", 20_000.0, 1_500.0, 300.0, 0.0, 0.0, 0.0, 22_000.0),
+        (3, "LONDON", "RENT_FROM_HA", 9_000.0, 600.0, 800.0, 0.0, 0.0, 50_000.0, 16_000.0),
     ]
     clone_constituencies = {
         1: ["E14000001", "E14000002"],
@@ -42,7 +56,9 @@ def synthetic_microcosm_households() -> tuple[pd.DataFrame, pd.DataFrame]:
         3: ["E14000002", "E14000001"],
     }
     rows = []
-    for source_id, region, tenure, net, council_tax, surcharge, sdlt, land, gross in sources:
+    for (
+        source_id, region, tenure, market, council_tax, reduction, surcharge, sdlt, land, gross
+    ) in sources:
         for clone_index, constituency in enumerate(clone_constituencies[source_id]):
             rows.append(
                 {
@@ -52,10 +68,14 @@ def synthetic_microcosm_households() -> tuple[pd.DataFrame, pd.DataFrame]:
                     "household_weight": 10.0 * source_id,
                     "region": region,
                     "tenure_type": tenure,
-                    "household_net_income": net,
-                    "equiv_household_net_income": net / 1.2,
+                    "household_market_income": market,
+                    "pension_contributions": 0.04 * market,
+                    "income_tax": 0.1 * market,
+                    "universal_credit": 4_000.0 if source_id == 3 else 0.0,
+                    "equiv_household_net_income": market / 1.2,
                     "total_wealth": land + gross,
-                    "council_tax_less_benefit": council_tax,
+                    "council_tax": council_tax,
+                    "council_tax_benefit": reduction,
                     "high_value_council_tax_surcharge": surcharge,
                     "stamp_duty_land_tax": sdlt,
                     "corporate_sdlt": 0.0,
@@ -120,28 +140,28 @@ class SyntheticRun:
             return self.households["corporate_sdlt"].to_numpy() / 100
         if variable == "corporate_sdlt":
             return self.calculate("shareholding") * sum(self.corporate_sdlt_revenues())
-        if variable in (
-            "council_tax_less_benefit", "high_value_council_tax_surcharge"
-        ) and self.reform.get("gov.contrib.abolish_council_tax"):
-            return np.zeros(len(self.households))
+        if variable in ("household_tax", "household_benefits"):
+            wanted = -1 if variable == "household_tax" else 1
+            return sum(
+                self.calculate(term)
+                for term, (sign, switch) in BUDGET_TERMS.items()
+                if sign == wanted and not self.reform.get(switch)
+            )
         if variable == "household_net_income":
-            net = self.households["household_net_income"].to_numpy().copy()
-            if self.reform.get("gov.contrib.abolish_council_tax"):
-                net += self.households["council_tax_less_benefit"].to_numpy()
-                net += self.households["high_value_council_tax_surcharge"].to_numpy()
-            for tax in ("stamp_duty_land_tax", "corporate_sdlt"):
-                net += self.households[tax].to_numpy() - self.calculate(tax)
-            return net - self._lvt()
+            gross = self.calculate("household_market_income") + self.calculate("household_benefits")
+            after_tax = gross - self.calculate("household_tax")
+            return after_tax - self.calculate("pension_contributions")
         if variable == "is_SP_age":
             counts = self.persons.groupby("household_id")["is_SP_age"].sum()
             return counts.reindex(self.households["household_id"]).to_numpy()
         return self.households[variable].to_numpy()
 
+    def terms_dropped_by(self, switch):
+        return {term: sign for term, (sign, drop) in BUDGET_TERMS.items() if drop == switch}
+
     def council_tax_abolished(self):
-        return all(
-            np.all(self.calculate(variable) == 0)
-            for variable in ("council_tax_less_benefit", "high_value_council_tax_surcharge")
-        )
+        # As in the real model, the raw bills stay positive.
+        return bool(self.reform.get(ABOLISH_COUNCIL_TAX))
 
     def household_column(self, column):
         if column not in DATASET_COLUMNS or column not in self.households.columns:
@@ -174,12 +194,17 @@ class SyntheticEngine:
         return SyntheticRun(households, self.persons, reform)
 
 
+def council_tax_removed(households: pd.DataFrame) -> pd.Series:
+    return (
+        households["council_tax"]
+        + households["high_value_council_tax_surcharge"]
+        - households["council_tax_benefit"]
+    )
+
+
 def expected_rate(households: pd.DataFrame, replaces_sdlt: bool) -> float:
     weights = households["household_weight"].to_numpy()
-    replaced = (
-        households["council_tax_less_benefit"].to_numpy()
-        + households["high_value_council_tax_surcharge"].to_numpy()
-    )
+    replaced = council_tax_removed(households).to_numpy()
     if replaces_sdlt:
         replaced = (
             replaced

@@ -9,7 +9,7 @@ UK clones included):
 ``source_household_id``    the survey household a clone came from
 ``baseline_net_income``    £ a year
 ``reform_net_income``      £ a year
-``council_tax``            baseline council tax net of reduction, £ a year
+``council_tax``            baseline council tax less reduction, £ a year (can be negative)
 ``land_value_tax``         land value tax under the reform, £ a year
 ``land_value``             £
 

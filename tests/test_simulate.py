@@ -8,8 +8,11 @@ import numpy as np
 import pytest
 from synthetic_engine import (
     SYNTHETIC_CLONE_ID_MULTIPLIER,
+    ABOLISH_COUNCIL_TAX,
+    BUDGET_TERMS,
     SyntheticEngine,
     SyntheticRun,
+    council_tax_removed,
     expected_rate,
     synthetic_microcosm_households,
 )
@@ -88,11 +91,7 @@ def test_simulate_returns_the_shared_household_arrays_and_reform_fields(tmp_path
         arrays["direct_land_value"], engine.households["household_land_value"].to_numpy()
     )
     # Council tax is everything abolish_council_tax removes, surcharge included.
-    np.testing.assert_array_equal(
-        arrays["council_tax"],
-        engine.households["council_tax_less_benefit"].to_numpy()
-        + engine.households["high_value_council_tax_surcharge"].to_numpy(),
-    )
+    np.testing.assert_array_equal(arrays["council_tax"], council_tax_removed(engine.households))
 
 
 def test_simulate_solves_the_rate_and_runs_the_matching_reform(tmp_path):
@@ -123,10 +122,39 @@ def test_simulate_solves_the_rate_and_runs_the_matching_reform(tmp_path):
     assert abs(float(np.dot(weights, change))) < 1e-6  # revenue neutral
 
 
+def test_the_target_counts_the_whole_reduction_even_above_the_bill(tmp_path):
+    households, persons = synthetic_microcosm_households()
+    households["household_weight"] = 1.0
+    households[["high_value_council_tax_surcharge", "council_tax", "council_tax_benefit"]] = 0.0
+    households.loc[0, ["council_tax", "council_tax_benefit"]] = [1_800.0, 2_500.0]
+    households.loc[1, "council_tax"] = 1_000.0
+    engine = SyntheticEngine(households, persons)
+    result = simulate(synthetic_release(tmp_path), SCENARIOS["A"], year=2026, engine=engine)
+    # Abolition costs 1,800 - 2,500 + 1,000. Stopping the first bill at zero gives 1,000.
+    assert result.swap.revenue_replaced == 300
+    np.testing.assert_array_equal(result.arrays["council_tax"], [-700, 1_000, 0, 0, 0, 0])
+    assert result.arrays["land_value_tax"].sum() == pytest.approx(300)
+
+
+@pytest.mark.parametrize("sign", [-1, 1])
+def test_the_target_follows_the_terms_the_abolition_switch_removes(tmp_path, monkeypatch, sign):
+    release = synthetic_release(tmp_path)
+    before = simulate(release, SCENARIOS["A"], year=2026, engine=SyntheticEngine())
+    # A later engine release adds a tax or benefit that goes with council tax.
+    monkeypatch.setitem(BUDGET_TERMS, "added_later", (sign, ABOLISH_COUNCIL_TAX))
+    engine = SyntheticEngine()
+    engine.households["added_later"] = 50.0
+    after = simulate(release, SCENARIOS["A"], year=2026, engine=engine)
+    np.testing.assert_array_equal(
+        after.arrays["council_tax"], before.arrays["council_tax"] - sign * 50
+    )
+    assert after.closed_form_check["max_abs_gap_gbp"] < 1e-6
+
+
 def test_simulate_reports_a_closed_form_gap(tmp_path):
     households, persons = synthetic_microcosm_households()
     reform_households = households.copy()
-    reform_households.loc[0, "household_net_income"] += 25.0  # a benefit interaction
+    reform_households.loc[0, "universal_credit"] += 25.0  # a benefit interaction
     engine = SyntheticEngine(households, persons, reform_households=reform_households)
     result = simulate(synthetic_release(tmp_path), SCENARIOS["A"], year=2026, engine=engine)
     assert result.closed_form_check["max_abs_gap_gbp"] == pytest.approx(25.0)
@@ -509,25 +537,27 @@ def test_ignored_reform_parameters_prevent_output(tmp_path, ignored, message):
 
 
 def test_uk_adapter_checks_terms_actually_included_in_household_totals(monkeypatch):
-    # Synthetic parameter state and programme list, without importing a real engine.
-    contrib = SimpleNamespace(abolish_council_tax=False)
-    parameters = SimpleNamespace(gov=SimpleNamespace(contrib=contrib))
-    system = SimpleNamespace(parameters=lambda year: parameters)
+    # A synthetic programme registry, without importing a real engine.
+    system = SimpleNamespace(parameters=lambda year: year)
     run = _PolicyEngineUKRun(SimpleNamespace(tax_benefit_system=system), 2028, None)
-    package = ModuleType("policyengine_uk")
-    package.__path__ = []
-    monkeypatch.setitem(sys.modules, "policyengine_uk", package)
-    assert not run.council_tax_abolished()
-    contrib.abolish_council_tax = True
-    assert run.council_tax_abolished()  # Before the programme registry.
-    terms = {"tax": ["high_value_council_tax_surcharge"], "benefit": ["council_tax_benefit"]}
     programs = ModuleType("policyengine_uk.programs")
-    programs.budget_variables_in_effect = lambda kind, params: terms[kind]
+    programs.budget_programs = lambda: [
+        SimpleNamespace(variable=variable, budget=budget, dropped_when=switch)
+        for variable, budget, switch in [
+            ("income_tax", "tax", None),
+            ("council_tax", "tax", ABOLISH_COUNCIL_TAX),
+            ("window_tax", "tax", "gov.contrib.abolish_window_tax"),
+            ("council_tax_benefit", "benefit", ABOLISH_COUNCIL_TAX),
+        ]
+    ]
+    in_effect = {"tax": ["income_tax", "council_tax"], "benefit": ["council_tax_benefit"]}
+    programs.budget_variables_in_effect = lambda kind, parameters: in_effect[kind]
     monkeypatch.setitem(sys.modules, "policyengine_uk.programs", programs)
+    assert run.terms_dropped_by(ABOLISH_COUNCIL_TAX) == {"council_tax": -1, "council_tax_benefit": 1}
     assert not run.council_tax_abolished()
-    terms["tax"].clear()
+    in_effect["tax"].remove("council_tax")
     assert not run.council_tax_abolished()
-    terms["benefit"].clear()
+    in_effect["benefit"].clear()
     assert run.council_tax_abolished()
 
 

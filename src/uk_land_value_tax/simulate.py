@@ -21,9 +21,12 @@ What it does:
 
 Definitions of the fields that need one:
 
-* ``council_tax`` is what policyengine-uk's ``abolish_council_tax`` removes:
-  council tax net of council tax reduction (``council_tax_less_benefit``)
-  plus the high value council tax surcharge on eligible English homes from 2028.
+* ``council_tax`` is what policyengine-uk's ``abolish_council_tax`` removes
+  from household net income: every tax its programme registry drops under
+  that switch, less every benefit it drops. That is the bill and its high value
+  additions less the whole council tax reduction, so it is negative where the
+  reduction exceeds the bill. ``council_tax_less_benefit`` stops at zero, so
+  it would overstate the revenue replaced.
 * ``land_value`` includes direct and company holdings by default.
   ``direct_land_value`` always holds the directly owned part.
 * ``sdlt_annualised`` is residential household SDLT on the dataset's annual
@@ -66,6 +69,7 @@ from .constituency import MODEL_REGION_CODES, REGION_NAMES, normalise_ids
 from .release import VerifiedRelease
 from .sdlt import check_sdlt_reform, residential_corporate_sdlt, sdlt_annualised
 from .swap import (
+    ABOLISH_COUNCIL_TAX,
     COUNCIL_TAX,
     DEFAULT_LAND_VARIABLE,
     STAMP_DUTY_LAND_TAX,
@@ -94,17 +98,18 @@ AREA_REGION_CODES = {
     "N99999999": "N92000002",
 }
 
-# Shared household array -> the policyengine-uk household variables it sums.
+# Shared household array -> the policyengine-uk household variable it holds.
 BASELINE_VARIABLES = {
-    "weight": ("household_weight",),
-    "baseline_net_income": ("household_net_income",),
-    # Everything abolish_council_tax removes from household_tax.
-    "council_tax": ("council_tax_less_benefit", "high_value_council_tax_surcharge"),
-    "direct_land_value": ("household_land_value",),
-    "equivalised_net_income": ("equiv_household_net_income",),
-    "household_wealth": ("total_wealth",),
-    "household_income": ("household_gross_income",),
+    "weight": "household_weight",
+    "baseline_net_income": "household_net_income",
+    "direct_land_value": "household_land_value",
+    "equivalised_net_income": "equiv_household_net_income",
+    "household_wealth": "total_wealth",
+    "household_income": "household_gross_income",
 }
+
+# How each kind of budget term enters household net income.
+BUDGET_SIGNS = {"tax": -1, "benefit": 1}
 
 TENURE_CATEGORIES = {
     "OWNED_OUTRIGHT": "owner_outright",
@@ -126,8 +131,12 @@ class EngineRun(Protocol):
 
     def corporate_sdlt_revenues(self) -> tuple[float, float]: ...
 
+    def terms_dropped_by(self, switch: str) -> dict[str, int]:
+        """Each tax (-1) and benefit (+1) that leaves net income under ``switch``."""
+        ...
+
     def council_tax_abolished(self) -> bool:
-        """Whether the run removed council tax, the surcharge and reduction."""
+        """Whether the run removed council tax, its additions and reduction."""
         ...
 
     def household_column(self, column: str) -> np.ndarray | None:
@@ -161,25 +170,23 @@ class _PolicyEngineUKRun:
         stats = parameters.gov.hmrc.stamp_duty.statistics
         return stats.residential.corporate.revenue, stats.non_residential.corporate.revenue
 
+    def terms_dropped_by(self, switch: str) -> dict[str, int]:
+        programs = import_module("policyengine_uk.programs")
+        return {
+            term.variable: BUDGET_SIGNS[term.budget]
+            for term in programs.budget_programs()
+            if term.dropped_when == switch
+        }
+
     def council_tax_abolished(self) -> bool:
         # Raw council tax liabilities can remain positive. The UK model drops
         # them and the corresponding benefit from the household totals.
+        programs = import_module("policyengine_uk.programs")
         parameters = self._simulation.tax_benefit_system.parameters(str(self._year))
-        if not parameters.gov.contrib.abolish_council_tax:
-            return False
-        try:
-            programs = import_module("policyengine_uk.programs")
-        except ModuleNotFoundError as exc:
-            if exc.name != "policyengine_uk.programs":
-                raise
-            # Before 2.175.0 both formulas branch on the parameter directly.
-            return True
-        taxes = programs.budget_variables_in_effect("tax", parameters)
-        benefits = programs.budget_variables_in_effect("benefit", parameters)
-        return (
-            "council_tax" not in taxes
-            and "high_value_council_tax_surcharge" not in taxes
-            and "council_tax_benefit" not in benefits
+        return not any(
+            variable in self.terms_dropped_by(ABOLISH_COUNCIL_TAX)
+            for kind in BUDGET_SIGNS
+            for variable in programs.budget_variables_in_effect(kind, parameters)
         )
 
     def household_column(self, column: str) -> np.ndarray | None:
@@ -343,6 +350,14 @@ def regions(run: EngineRun) -> np.ndarray:
     return model
 
 
+def revenue_from(run: EngineRun, terms: Mapping[str, int]) -> np.ndarray:
+    """What budget ``terms`` take from each household: its taxes less its benefits."""
+    revenue = np.zeros(len(run.calculate("household_id")))
+    for variable, sign in terms.items():
+        revenue -= sign * np.asarray(run.calculate(variable), dtype=np.float64)
+    return revenue
+
+
 def baseline_arrays(run: EngineRun, clone_id_multiplier: int | None, land_variable: str) -> dict:
     """The shared household arrays from a finished baseline run."""
     constituency = run.household_column(CONSTITUENCY_COLUMN)
@@ -365,14 +380,12 @@ def baseline_arrays(run: EngineRun, clone_id_multiplier: int | None, land_variab
         TENURE_CATEGORIES.get(str(value), "other") for value in run.calculate("tenure_type")
     ]
     arrays = {
-        name: np.sum(
-            [np.asarray(run.calculate(variable), dtype=np.float64) for variable in variables],
-            axis=0,
-        )
-        for name, variables in BASELINE_VARIABLES.items()
+        name: np.asarray(run.calculate(variable), dtype=np.float64)
+        for name, variable in BASELINE_VARIABLES.items()
     }
     arrays.update(
         {
+            "council_tax": revenue_from(run, run.terms_dropped_by(ABOLISH_COUNCIL_TAX)),
             "sdlt_annualised": sdlt_annualised(run),
             "constituency": normalise_ids(constituency, CONSTITUENCY_COLUMN),
             "region": region,
@@ -483,7 +496,7 @@ def simulate_scenarios(
             raise ValueError("baseline and reform runs list households in different orders")
         _check_regions(uk["region"], regions(reformed), "baseline and reform 'region'")
         if COUNCIL_TAX in scenario.replaces and not reformed.council_tax_abolished():
-            raise ValueError("the reform has not removed council tax and its surcharge")
+            raise ValueError("the reform has not removed council tax and its reduction")
         if STAMP_DUTY_LAND_TAX in scenario.replaces:
             check_sdlt_reform(baseline, reformed)
         arrays["reform_net_income"] = np.asarray(

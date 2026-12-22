@@ -14,6 +14,7 @@ from synthetic_engine import (
     SYNTHETIC_CLONE_ID_MULTIPLIER,
     SyntheticEngine,
     SyntheticRun,
+    council_tax_removed,
 )
 
 from uk_land_value_tax import cli, constituency_pipeline, release
@@ -162,9 +163,7 @@ def test_cli_records_the_measured_float32_gap(
     assert cli.main(cli_args(manifest, data, output)) == 0
     households = mocked_engine.households
     weights = households["household_weight"]
-    target = weights @ (
-        households["council_tax_less_benefit"] + households["high_value_council_tax_surcharge"]
-    )
+    target = weights @ council_tax_removed(households)
     (path,) = output.glob("*.table.json")
     scenario = json.loads(path.read_text())["scenario"]
     lvt = (households["land_value"] * scenario["lvt_rate"]).astype(np.float32)
