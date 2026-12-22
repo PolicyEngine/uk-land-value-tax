@@ -136,7 +136,7 @@ It has the average and relative change, and the shares gaining, losing and seein
 | Region | yes | yes | no |
 | Great Britain | yes | yes | yes |
 
-One rule protects it: `policyengine.disclosure` withholds a figure that rests on fewer than ten survey households, or mostly on one. Both sides of a share must clear the floor. The layer then checks whether a withheld figure can be worked out from the published ones, and the command withholds more until none can. Income and wealth groups within regions add up two ways, so each of those tables is published whole or not at all, for each measure. The floor can't be lowered here.
+One rule protects it: `policyengine.disclosure` withholds a figure that rests on fewer than ten survey households, or mostly on one. Both sides of a share must clear the floor. The layer then checks whether a withheld figure can be worked out from the published ones, and the command withholds more until none can. Income and wealth groups within regions add up two ways, so for those the command treats every published figure as an equation and checks that none of the withheld ones can be solved for. The floor can't be lowered here.
 
 The layer also withholds an average when large gains and losses nearly cancel out, however many households it covers. That always applies to Great Britain's average change, which is zero because each swap is revenue neutral. The checks treat that zero as known to every reader, and the metadata records `revenue_neutral` for each scenario.
 

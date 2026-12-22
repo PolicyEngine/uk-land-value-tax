@@ -193,14 +193,14 @@ def test_the_order_of_households_makes_no_difference(published):
     pd.testing.assert_frame_equal(build_table(reordered(results, order), year=2026)[0], frame)
 
 
-def test_region_groups_are_published_whole_or_not_at_all():
-    frame, _ = build_table(made_up_results((60, 60, 60, 60, 60, 24)), year=2026)
-    cells = frame.loc[frame["level"].str.startswith("region_by_")]
-    hidden = cells.assign(hidden=cells["tier"] == "withheld").groupby(
-        ["level", "reform", "outcome"]
-    )["hidden"].agg(["any", "all"])
-    assert (hidden["any"] == hidden["all"]).all()
-    assert hidden["any"].any()
+def test_one_thin_region_group_does_not_take_the_whole_table():
+    results = made_up_results((60, 60, 60, 60, 60, 24))
+    frame, estimates = build_table(results, year=2026)
+    gaining = frame.loc[
+        (frame["level"] == "region_by_income") & (frame["outcome"] == "share_gaining")
+    ]
+    hidden = gaining["tier"] == "withheld"
+    assert hidden.any() and not hidden.all()
 
 
 def test_averages_near_zero_elsewhere_leave_the_map_complete():

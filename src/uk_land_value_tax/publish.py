@@ -10,8 +10,9 @@ reader could work out by adding or subtracting published ones.
 * Great Britain also gets income and wealth tenths, tenure and age.
 
 Groups within regions add up both by region and by group, so a reader could
-combine totals that the layer checks one at a time. Each of those tables is
-published whole or not at all, for each measure.
+combine totals that the layer checks one at a time. For those tables the code
+treats every published figure as an equation, and withholds more until none of
+the withheld ones can be solved for.
 
 Each swap is revenue neutral, so everyone knows that Great Britain's average
 change is zero. The checks count that figure as known. Otherwise the layer
@@ -168,6 +169,9 @@ class _Checks:
         self.by_run = {(e.level, e.reform, e.year): e for e in estimates}
         self.children = {}
         self.hidden = set()
+        # Figures that break the layer's rules themselves. Others are withheld
+        # only to protect these.
+        self.own = set()
         for levels, release in self.releases:
             for estimate in estimates:
                 if estimate.level in levels:
@@ -184,18 +188,15 @@ class _Checks:
             for family in FAMILIES:
                 tiers = estimate.family_tiers(family)
                 off = family not in families
-                self.withhold({
-                    (level, code, *run, family)
-                    for code, tier in tiers.items() if off or tier == WITHHELD
-                })
+                broken = {
+                    (level, code, *run, family) for code, tier in tiers.items() if tier == WITHHELD
+                }
+                self.own |= broken
+                self.withhold({(level, code, *run, family) for code in tiers} if off else broken)
 
     def withhold(self, cells) -> bool:
-        """Withhold these and whatever must go with them. False if nothing is new."""
-        cells = {
-            (level, each, *run)
-            for level, code, *run in cells
-            for each in (set(self.labels[level]) if level.startswith("region_by_") else [code])
-        } - self.hidden
+        """Withhold these figures. False if they all were already."""
+        cells = set(cells) - self.hidden
         for level, code, reform, year, family in sorted(cells):
             for levels, release in self.releases:
                 if level in levels:
@@ -246,6 +247,54 @@ class _Checks:
                         if shown and len(shown) == len(codes) - 1:
                             yield self.smallest(level, shown, *run, family)
 
+    def for_region_groups(self):
+        """Another figure wherever a region's group can be solved for.
+
+        One unknown for each group in each region, and one equation for each
+        published figure that adds some of them up.
+        """
+        for (level, *run), _ in self.by_run.items():
+            if not level.startswith("region_by_"):
+                continue
+            axis = level.removeprefix("region_by_")
+            codes = sorted(set(self.labels[level]))
+            regions, groups = (np.array(part) for part in zip(*(c.split("|") for c in codes)))
+            national_group = f"national_by_{axis}_group"
+            tenths = self.children[f"national_by_{axis}", national_group]
+            for family in self.families:
+                def shown(where, code):
+                    return (where, code, *run, family) not in self.hidden
+
+                rows = {code: np.array(codes) == code for code in codes}
+                margins = {("region", region): regions == region for region in set(regions)}
+                margins |= {
+                    (national_group, f"{GREAT_BRITAIN_CODE}|{group}"): groups == group
+                    for group in set(groups)
+                }
+                known = [row for code, row in rows.items() if shown(level, code)]
+                for (where, code), row in margins.items():
+                    if shown(where, code) or (
+                        where == national_group
+                        and all(shown(f"national_by_{axis}", tenth) for tenth in tenths[code])
+                    ):
+                        known.append(row)
+                if family == FAMILY_CHANGE or shown("national", GREAT_BRITAIN_CODE):
+                    known.append(np.ones(len(codes), dtype=bool))
+                known = np.array(known, dtype=float).reshape(-1, len(codes))
+                rank = np.linalg.matrix_rank(known) if len(known) else 0
+                cells = {(level, code): row for code, row in rows.items()} | margins
+                for (where, code), row in cells.items():
+                    if (where, code, *run, family) not in self.own:
+                        continue
+                    if np.linalg.matrix_rank(np.vstack([known, row])) > rank:
+                        continue
+                    # Prefer another region in the same group, then any cell.
+                    left = [c for c in codes if shown(level, c)]
+                    same = [c for c in left if c.endswith(code.partition("|")[2])]
+                    if left:
+                        yield self.smallest(level, same or left, *run, family)
+                        break
+
     def for_known_zero(self, weights, sources, changes):
         """Another average wherever Great Britain's zero gives the withheld ones away.
 
@@ -283,7 +332,9 @@ class _Checks:
             if findings:
                 if not self.withhold(self.for_findings(findings)):
                     raise DisclosureError(f"can't resolve: {findings[0].message}")
-            elif not self.withhold([*self.for_lone_figures(), *extra()]):
+            elif not self.withhold(
+                [*self.for_lone_figures(), *self.for_region_groups(), *extra()]
+            ):
                 return
 
     def rows(self) -> pd.DataFrame:
