@@ -105,6 +105,8 @@ def synthetic_microcosm_households() -> tuple[pd.DataFrame, pd.DataFrame]:
 
 
 class SyntheticRun:
+    data_year = 2023
+
     def __init__(self, households, persons, reform):
         self.households = households
         self.persons = persons

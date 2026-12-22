@@ -120,6 +120,7 @@ def test_cli_writes_the_internal_table(
     assert table["internal"] is True and table["illustrative"] is True
     assert table["scenario"]["replaces"] == ["council_tax", "stamp_duty_land_tax"]
     assert table["provenance"]["microcosm_release"] == "synthetic-release-1"
+    assert table["data_year"] == 2023
     assert [call["reform"] is None for call in mocked_engine.calls] == [True, False]
 
     rows = {(row["table"], row["code"]): row for row in table["rows"]}

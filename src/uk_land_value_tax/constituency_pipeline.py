@@ -133,6 +133,7 @@ def run(
         "company_land_share": result.company_land_share,
         "supplied_home_land_share": result.supplied_home_land_share,
         "home_land_factor": home_land_factor,
+        "data_year": result.data_year,
         "northern_ireland": northern_ireland,
         "land_base_description": LAND_BASE_DESCRIPTIONS[land_variable],
         "closed_form_gap_gbp": result.closed_form_gap,

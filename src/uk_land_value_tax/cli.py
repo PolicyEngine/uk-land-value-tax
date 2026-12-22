@@ -63,7 +63,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--home-land-factor", type=float, default=1.0,
         help=(
             "Scale land under property, not separately owned or company land. "
-            "0.933 gives route (b) of the national land level."
+            "0.933 approximates route (b) of the national land level."
         ),
     )
     constituencies.add_argument(

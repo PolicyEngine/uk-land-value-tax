@@ -846,7 +846,7 @@ def test_ignored_reform_parameters_prevent_output(tmp_path, ignored, message):
 def test_uk_adapter_reads_the_programme_registry(monkeypatch):
     # A synthetic programme registry, without importing a real engine.
     system = SimpleNamespace(parameters=lambda year: year)
-    run = _PolicyEngineUKRun(SimpleNamespace(tax_benefit_system=system), 2028, None)
+    run = _PolicyEngineUKRun(SimpleNamespace(tax_benefit_system=system), 2028, None, 2023)
     programs = ModuleType("policyengine_uk.programs")
     programs.budget_programs = lambda: [
         SimpleNamespace(variable=variable, budget=budget, dropped_when=switch)
@@ -894,6 +894,7 @@ def test_uk_adapter_reads_variables_and_corporate_revenues_for_its_year():
         ),
         2028,
         None,
+        2023,
     )
     assert run.corporate_sdlt_revenues() == (3.0, 8.0)
     assert list(run.calculate("pension_contributions")) == [1.0]
@@ -912,8 +913,12 @@ def fake_engine_package(monkeypatch, household):
 
     package.Microsimulation = lambda **kwargs: simulations.append(kwargs)
     data.UKSingleYearDataset = load
+    isa_income = ModuleType("policyengine_uk.data.isa_income")
+    isa_income.MISSING_CONTRACT = object()
+    isa_income.read_h5_contract = lambda path: {}
     monkeypatch.setitem(sys.modules, "policyengine_uk", package)
     monkeypatch.setitem(sys.modules, "policyengine_uk.data", data)
+    monkeypatch.setitem(sys.modules, "policyengine_uk.data.isa_income", isa_income)
     return simulations, paths
 
 
