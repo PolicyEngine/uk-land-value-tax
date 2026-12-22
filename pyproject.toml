@@ -19,7 +19,6 @@ simulation = [
 ]
 dev = [
   "hypothesis>=6.100",
-  "jsonschema>=4.20",
   "pytest>=8.0",
 ]
 
