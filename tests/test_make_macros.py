@@ -636,7 +636,7 @@ def test_switching_households_cannot_pass_the_total():
 
 
 @pytest.mark.parametrize(("gaining", "losing", "allowed"), [
-    (0.6, 0.4, True), (0.55, 0.46, True), (0.6, 0.5, True),
+    (0.6, 0.4, True), (0.55, 0.46, True), (0.6, 0.5, False),
     (0.55, 0.47, False), (0.6, 0.6, False), (1, 0.2, False), (0.623, 0.379, False),
 ])
 def test_table_shares_cannot_pass_the_total_beyond_rounding(gaining, losing, allowed):

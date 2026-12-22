@@ -224,12 +224,12 @@
     },
     "resLandHouseholdPctSector": {
       "format": "percent",
-      "description": "All household land in 2024 as a percentage of end-2024 E44N at one price date, land at route (a)",
+      "description": "Owner-occupied land plus household landlords' part of privately rented land, as a percentage of England and Wales's share of E44N at one date and price basis (level comparison, microcosm#2101), land at route (a)",
       "value": null
     },
     "resLandHouseholdPctSectorRouteB": {
       "format": "percent",
-      "description": "All household land in 2024 as a percentage of end-2024 E44N at one price date, land at route (b)",
+      "description": "Owner-occupied land plus household landlords' part of privately rented land, as a percentage of England and Wales's share of E44N at one date and price basis (level comparison, microcosm#2101), land at route (b)",
       "value": null
     },
     "resSdltHouseholdRevenue": {

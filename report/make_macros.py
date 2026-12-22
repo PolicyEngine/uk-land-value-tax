@@ -365,7 +365,7 @@ def _check_shares(cells: dict, where: str) -> None:
             number = Decimal(str(value))
             total += number
             # Each share is already rounded, so allow half a unit of its last digit.
-            allowance += min(Decimal(1).scaleb(number.as_tuple().exponent), Decimal("0.1")) / 2
+            allowance += min(Decimal(1).scaleb(number.as_tuple().exponent), Decimal("0.01")) / 2
     if total > 1 + allowance:
         raise ResultsError(f"{where}: the shares gaining and losing add up to more than one")
 
