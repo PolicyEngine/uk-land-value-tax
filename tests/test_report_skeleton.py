@@ -128,6 +128,15 @@ def test_acknowledgements_are_marked_as_unwritten():
     assert "acknowledgements to write" in MAIN.read_text(encoding="utf-8").lower()
 
 
+def test_both_land_levels_have_a_full_set_of_headline_results():
+    values = json.loads(STUB.read_text(encoding="utf-8"))["values"]
+    for name in ("resLandHomesEW", "resCtRate", "resCtSdltRate", "resSeatsMostBetter",
+                 "resSeatsMostBetterSdlt", "resLandHouseholdPctSector", "resTabUK"):
+        central, lower = values[name], values[f"{name}RouteB"]
+        assert {k: v for k, v in central.items() if k != "description"} == {
+            k: v for k, v in lower.items() if k != "description"}
+
+
 @draft_only
 def test_open_choices_are_marked():
     text = source_text()

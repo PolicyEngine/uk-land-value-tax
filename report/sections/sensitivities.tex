@@ -1,7 +1,35 @@
 \section{Sensitivities}
 \label{sec:sensitivities}
 
-The main analysis taxes capital values and holds prices fixed. We plan two tests of those assumptions \citep{sensitivities}. We will also check how the rebuilding cost affects the result.
+The main analysis taxes capital values and holds prices fixed. We plan two tests of those assumptions \citep{sensitivities}. We will also check how the national level of land and the rebuilding cost affect the result.
+
+\subsection{The national level of land}
+\label{sec:level}
+
+Table~\ref{tab:level} shows the headline results at the two national levels described in Section~\ref{sec:land}. Route (a) is the central level for now and route (b) is lower. We may revise this choice, so neither column is final.
+
+Each swap raises the same revenue at both levels, so less land means a higher rate. If all land changed by the same proportion, only the rate would change. The choice of route changes land under homes and leaves land owned by companies the same. It therefore also moves part of the tax between home owners and shareholders, and household results can differ between the columns.
+
+\begin{table}[htbp]
+\centering
+\caption{Headline results at two national levels of land}
+\label{tab:level}
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.56\linewidth}rr@{}}
+\toprule
+ & Route (a) & Route (b) \\
+\midrule
+Land under all homes in England and Wales & \resLandHomesEW & \resLandHomesEWRouteB \\
+Annual rate, council tax replaced & \resCtRate & \resCtRateRouteB \\
+Annual rate, council tax and residential SDLT replaced & \resCtSdltRate & \resCtSdltRateRouteB \\
+Constituencies where most households gain, council tax replaced & \resSeatsMostBetter & \resSeatsMostBetterRouteB \\
+Constituencies where most households gain, council tax and residential SDLT replaced & \resSeatsMostBetterSdlt & \resSeatsMostBetterSdltRouteB \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+{\small\resTabUKRouteB{Change in household net income in \nationalArea{} at the lower land level, route (b), 2026--27}}
+
+The matching table for route (a) is in Section~\ref{sec:results}.
 
 \subsection{Annual rental value or capital value}
 
@@ -19,4 +47,4 @@ We report the new rate (\resSensCapRate), the mean one-off change in land wealth
 
 \subsection{The national rebuilding cost}
 
-Higher rebuilding costs leave less of the property value as land. The rates at the lower and higher cost levels are \resSensCostLowRate and \resSensCostHighRate. The alternative national benchmark in Section~\ref{sec:land} gives a rate of \resSensLevelRate.
+Higher rebuilding costs leave less of the property value as land. The rates at the lower and higher cost levels are \resSensCostLowRate and \resSensCostHighRate.

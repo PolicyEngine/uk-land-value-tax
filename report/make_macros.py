@@ -168,8 +168,50 @@ def _check_stamp(stamp, illustrative: bool) -> list[str]:
     return problems
 
 
+TOP_KEYS = {
+    "format", "format_version", "illustrative", "northern_ireland",
+    "disclosure", "description", "stamp", "values",
+}
+SCALAR_KEYS = {"kind", "format", "decimals", "signed", "description", "value", "tier", "reason"}
+TABLE_KEYS = {"kind", "description", "columns", "rows"}
+ROW_KEYS = {"label", "area_code", "values"}
+# The disclosure layer's empty fields may stay on a withheld cell as nulls.
+CELL_KEYS = {"tier", "reason", "value", "lo", "hi", "direction", "support_band"}
+
+
+def _refuse_unknown(item: dict, known: set[str], where: str) -> None:
+    if unknown := sorted(map(str, item.keys() - known)):
+        raise ResultsError(f"{where}: unknown field {', '.join(unknown)}")
+
+
+def _empty_state(item: dict, where: str) -> str | None:
+    """The text for a withheld or not modelled figure, which must carry no number."""
+    tier = item.get("tier")
+    if tier not in ("withheld", "not_modelled"):
+        return None
+    reasons = (None, "disclosure_control") if tier == "withheld" else (None,)
+    if (
+        any(item.get(key) is not None for key in ("value", "lo", "hi", "direction", "support_band"))
+        or item.get("reason") not in reasons
+    ):
+        raise ResultsError(f"{where}: invalid {tier} figure: it must hold no value or other reason")
+    return "withheld" if tier == "withheld" else "not modelled"
+
+
 def _scalar_line(name: str, spec: dict) -> str:
+    _refuse_unknown(spec, SCALAR_KEYS, name)
     body = render_value(spec.get("value"), spec, name)
+    if state := _empty_state(spec, name):
+        body = rf"\emph{{{state}}}"
+    elif "tier" in spec:
+        if spec["tier"] not in ("reported", "approximate"):
+            raise ResultsError(f"{name}: unknown tier")
+        if spec.get("value") is None:
+            raise ResultsError(f"{name}: a {spec['tier']} figure needs a value")
+    if spec.get("reason") is not None and spec.get("tier") != "withheld":
+        raise ResultsError(f"{name}: only a withheld figure takes a reason")
+    if spec.get("tier") == "approximate":
+        body += r"\textsuperscript{*}"
     return f"\\newcommand{{\\{name}}}{{{body}\\xspace}}"
 
 
@@ -182,6 +224,7 @@ COLUMNS = {
 OUTCOMES = tuple(COLUMNS)
 TABLES = {
     "resTabUK": ("Taxes replaced", OUTCOMES),
+    "resTabUKRouteB": ("Taxes replaced", OUTCOMES),
     "resTabIncomeDecile": ("Income tenth", OUTCOMES),
     "resTabWealthDecile": ("Wealth tenth", OUTCOMES),
     "resTabRegion": ("Region", OUTCOMES),
@@ -197,6 +240,42 @@ NATIONAL = {
     "exclude": ("Great Britain", "K03000001"),
     "replace_domestic_rates": ("the United Kingdom", "K02000001"),
 }
+SEATS, NI_SEATS = 650, 18
+
+# Limits for the figures in the text, in the units printed. They catch a
+# fraction typed as a percentage and similar slips. They are not forecasts.
+# An annual tax rate below 0.1 per cent is far more likely to be a fraction.
+ANNUAL_RATE = (0.1, 10)
+LIMITS = {
+    **dict.fromkeys((
+        "resCtRate", "resCtSdltRate", "resCtRateRouteB", "resCtSdltRateRouteB",
+        "resSensCapRate", "resSensCostLowRate", "resSensCostHighRate", "resAlternativeRate",
+    ), ANNUAL_RATE),
+    "resSensRentalRate": (1, 100),
+    # Land comparisons can pass 100 per cent of the national series.
+    **dict.fromkeys((
+        "resLandOwnerPctHouseholdSector", "resLandHouseholdPctSector", "resLandHouseholdPctSectorRouteB",
+    ), (1, 300)),
+    "resLandHomesPctAllLand": (1, 100),
+    "resLandHomesGapOnsDwellings": (-100, 300),
+    "resSensCapShareBetter": (1, 100),
+    "resSensRentalGainToLoss": (0, 100),
+    "resSensRentalLossToGain": (0, 100),
+    "resLandValueRatio": (0, 1),
+    "resLandMhclgRankCorr": (-1, 1),
+    "resLandNewBuildRankCorr": (-1, 1),
+    "resSensRentalRankCorr": (-1, 1),
+}
+SEAT_COUNTS = {
+    "resSeatsPublished", "resSeatsWithheld", "resSeatsMostBetter", "resSeatsMostBetterSdlt",
+    "resSeatsMostBetterRouteB", "resSeatsMostBetterSdltRouteB",
+}
+# Figures that count separate parts of one total, with that total.
+PARTS = (
+    (("resSeatsPublished", "resSeatsWithheld"), "seats"),
+    (("resSensRentalGainToLoss", "resSensRentalLossToGain"), 100),
+)
+
 # The placeholder build masks generated numbers, including the provenance stamp.
 METADATA_NUMBERS = {
     "resultsStamp", "niSeatCount", "sourceFloor", "effectiveFloor",
@@ -248,19 +327,14 @@ def _table_cell(cell, unit: str, where: str) -> str:
         return r"\TBD"  # _missing_values rejects unmarked nulls in final results.
     if not isinstance(cell, dict):
         raise ResultsError(f"{where}: expected an estimate with a tier")
+    _refuse_unknown(cell, CELL_KEYS, where)
+    if state := _empty_state(cell, where):
+        return state
     tier = cell.get("tier")
-    if tier in ("withheld", "not_modelled"):
-        empty = {"value", "lo", "hi", "direction", "support_band"}
-        reasons = (None, "disclosure_control") if tier == "withheld" else (None,)
-        if (
-            cell.keys() - empty - {"tier", "reason"}
-            or any(cell.get(key) is not None for key in empty)
-            or cell.get("reason") not in reasons
-        ):
-            raise ResultsError(f"{where}: invalid {tier} cell")
-        return "withheld" if tier == "withheld" else "not modelled"
     if tier not in ("reported", "approximate"):
         raise ResultsError(f"{where}: unknown tier")
+    if cell.get("reason") is not None:
+        raise ResultsError(f"{where}: only a withheld figure takes a reason")
     numbers = [cell.get(key) for key in ("value", "lo", "hi")]
     for number in numbers:
         if type(number) not in (int, float) or not Decimal(str(number)).is_finite():
@@ -282,9 +356,24 @@ def _table_cell(cell, unit: str, where: str) -> str:
     return rf"\shortstack[r]{{{value}{marker}\\{{\scriptsize [{lo}, {hi}]}}}}"
 
 
+def _check_shares(cells: dict, where: str) -> None:
+    """Gaining and losing are separate groups, so their shares cannot pass one together."""
+    total = allowance = Decimal(0)
+    for key in ("share_gaining", "share_losing"):
+        value = (cells.get(key) or {}).get("value")
+        if value is not None:
+            number = Decimal(str(value))
+            total += number
+            # Each share is already rounded, so allow half a unit of its last digit.
+            allowance += min(Decimal(1).scaleb(number.as_tuple().exponent), Decimal("0.1")) / 2
+    if total > 1 + allowance:
+        raise ResultsError(f"{where}: the shares gaining and losing add up to more than one")
+
+
 def _table_lines(name: str, spec: dict, exclude_ni: bool) -> list[str]:
     if name not in TABLES:
         raise ResultsError(f"{name}: unknown table")
+    _refuse_unknown(spec, TABLE_KEYS, name)
     label_heading, ids = TABLES[name]
     expected = [{"id": key, "unit": COLUMNS[key][0]} for key in ids]
     if spec.get("columns") != expected:
@@ -307,6 +396,7 @@ def _table_lines(name: str, spec: dict, exclude_ni: bool) -> list[str]:
             lines.append(r"\addlinespace")
         if not isinstance(row, dict):
             raise ResultsError(f"{name}: row {i} must be an object")
+        _refuse_unknown(row, ROW_KEYS, f"{name} row {i}")
         label, values = row.get("label"), row.get("values")
         if label is not None and (not isinstance(label, str) or not label.strip()):
             raise ResultsError(f"{name}: row {i} needs a non-empty label")
@@ -319,11 +409,38 @@ def _table_lines(name: str, spec: dict, exclude_ni: bool) -> list[str]:
         cells = [r"\TBD" if label is None else latex_escape(label)]
         for key, cell in zip(ids, values):
             cells.append(_table_cell(cell, COLUMNS[key][0], f"{name} row {i} {key}"))
+        _check_shares(dict(zip(ids, values)), f"{name} row {i}")
         lines.append(" & ".join(cells) + r" \\")
     if exclude_ni and name.startswith("resTabSeats"):
         # These seats have no rows in the release and no place in either ranking.
         lines += [r"\midrule", r"Northern Ireland (\niSeatCount{} seats) & not modelled & not modelled \\"]
     return lines + [r"\end{longtable}", "}"]
+
+
+def _check_ranges(values: dict, exclude_ni: bool) -> None:
+    """Refuse figures outside the range their unit or total allows."""
+    seats = SEATS - NI_SEATS if exclude_ni else SEATS
+    numbers = {
+        name: spec["value"] for name, spec in values.items()
+        if spec.get("kind", "scalar") == "scalar" and spec.get("value") is not None
+    }
+    problems = []
+    for name, value in numbers.items():
+        if name in LIMITS and not LIMITS[name][0] <= value <= LIMITS[name][1]:
+            low, high = LIMITS[name]
+            problems.append(f"{name}: {value} is outside {low} to {high}")
+        if name in SEAT_COUNTS and (type(value) is not int or not 0 <= value <= seats):
+            problems.append(f"{name}: {value} is not a whole number from 0 to {seats}")
+        if values[name]["format"] == "percent" and value:
+            decimals = values[name].get("decimals", FORMATS["percent"][0])
+            if not Decimal(str(value)).quantize(Decimal(1).scaleb(-decimals), rounding=ROUND_HALF_UP):
+                problems.append(f"{name}: {value} would print as zero. Percentages use percentage units")
+    for names, total in PARTS:
+        total = seats if total == "seats" else total
+        if sum(numbers.get(name, 0) for name in names) > total:
+            problems.append(f"{' and '.join(names)} add up to more than {total}")
+    if problems:
+        raise ResultsError("; ".join(problems))
 
 
 def _missing_values(values: dict, exclude_ni: bool) -> list[str]:
@@ -339,7 +456,7 @@ def _missing_values(values: dict, exclude_ni: bool) -> list[str]:
                 for j, value in enumerate(row["values"]):
                     if value is None:
                         missing.append(f"{name} row {i} column {j}")
-        elif spec.get("value") is None:
+        elif spec.get("value") is None and spec.get("tier") not in ("withheld", "not_modelled"):
             missing.append(name)
     return missing
 
@@ -383,6 +500,7 @@ def build_macros(data: dict, raw: bytes, source_label: str, required_names: set[
     """
     if not isinstance(data, dict):
         raise ResultsError("results JSON must be an object")
+    _refuse_unknown(data, TOP_KEYS, "results JSON")
     problems = []
     if data.get("format") != FORMAT_ID:
         problems.append(f"format must be {FORMAT_ID!r}")
@@ -437,7 +555,7 @@ def build_macros(data: dict, raw: bytes, source_label: str, required_names: set[
         "\\newif\\ifresultsillustrative",
         "\\resultsillustrativetrue" if illustrative else "\\resultsillustrativefalse",
         rf"\newcommand{{\nationalArea}}{{{national}}}",
-        r"\newcommand{\niSeatCount}{18}",
+        rf"\newcommand{{\niSeatCount}}{{{NI_SEATS}}}",
         rf"\newcommand{{\coverageStatement}}{{{coverage}}}",
         rf"\newcommand{{\resultsStamp}}{{National area: \nationalArea{{}} ({code}). {_stamp_text(data, digest)}}}",
         *_disclosure_lines(data.get("disclosure")),
@@ -448,6 +566,7 @@ def build_macros(data: dict, raw: bytes, source_label: str, required_names: set[
             lines += _table_lines(name, spec, exclude_ni)
         else:
             lines.append(_scalar_line(name, spec))
+    _check_ranges(values, exclude_ni)
     if not illustrative:
         missing = _missing_values(values, exclude_ni)
         if missing:

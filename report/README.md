@@ -38,7 +38,7 @@ The following numbers have a defined use in the report.
   day followed by a month name and year. A three-part software version
   may include a release suffix.
 - The references list allows volume, issue, page ranges and report numbers,
-  the cited FOI identifier, project issue, draft and workstream numbers,
+  the cited FOI identifier, project issue, pull request, draft and workstream numbers,
   and “21st century” in a cited title. The data sources use the specific
   series identifiers CTSOP1.1, CTSOP3.1, CTSOP4.1, TS054, MJF7, MJF8,
   E44N, E44R and E46Y.
@@ -46,7 +46,9 @@ The following numbers have a defined use in the report.
   cover tenths 1 to 3, 4 to 7 and 8 to 10. The guard matches the wording
   around those numbers. It never exempts single digits in general.
 - [design_values.json](design_values.json) records the exact phrase and
-  reason for the annual gain or loss threshold. Each entry covers one
+  reason for the annual gain or loss threshold, the land cap and two figures
+  quoted from Microcosm's published build readings. A sourced figure needs its
+  source in the reason and a citation in the text. Each entry covers one
   occurrence and an unused entry fails the check.
 
 This build leaves out the constituency map, so amounts in its legend do not
@@ -137,6 +139,27 @@ The generator checks the format and rejects placeholder stamps. The pipeline
 must verify the underlying release and versions. Scalar formats are
 `number`, `count`, `gbp`, `gbp_bn`, `gbp_tn`, `percent` and `points`.
 Scalar percentages use percentage units.
+
+A scalar takes only these fields: `format`, `value`, `description`, `decimals`,
+`signed`, `kind`, `tier` and `reason`. The generator refuses any other field
+here, in tables and at the top level. A figure based on the survey can take the
+same `tier` as a table cell. Use `{"format": "count", "tier": "withheld"}` to
+withhold one. It prints “withheld”, and giving it a value as well is an error.
+`not_modelled` works the same way. `approximate` adds an asterisk. Leave
+`tier` out for figures that do not come from the survey. The generator cannot
+tell which figures do, so the pipeline must set it.
+
+`LIMITS` in [make_macros.py](make_macros.py) gives the allowed range of each
+percentage, ratio and correlation in the text. It refuses an annual rate below
+0.1, which is most likely a fraction, and any percentage that would print as
+zero. A small share typed as a fraction can still pass where small shares are
+possible, as for households that switch between gain and loss. Seat counts
+cannot pass the number of seats modelled, and the shares gaining and losing
+cannot add up to more than the total beyond rounding.
+
+Names ending in `RouteB` hold the headline results at the lower national level
+of land. The matching names without the ending use route (a), the central level
+for now.
 
 ## Tables and disclosure
 

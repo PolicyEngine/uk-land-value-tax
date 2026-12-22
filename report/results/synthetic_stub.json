@@ -195,11 +195,42 @@
       "value": null,
       "decimals": 2
     },
-    "resSensLevelRate": {
+    "resCtRateRouteB": {
       "format": "percent",
-      "description": "Revenue-neutral rate under the other national level target",
+      "description": "Revenue-neutral rate replacing council tax, land at route (b)",
       "value": null,
       "decimals": 2
+    },
+    "resCtSdltRateRouteB": {
+      "format": "percent",
+      "description": "Revenue-neutral rate replacing council tax and stamp duty land tax, land at route (b)",
+      "value": null,
+      "decimals": 2
+    },
+    "resLandHomesEWRouteB": {
+      "format": "gbp_tn",
+      "description": "Land under every home in England and Wales, calendar-2024 prices, land at route (b)",
+      "value": null
+    },
+    "resSeatsMostBetterRouteB": {
+      "format": "count",
+      "description": "Constituencies where more than half of households are better off, council tax replaced, land at route (b)",
+      "value": null
+    },
+    "resSeatsMostBetterSdltRouteB": {
+      "format": "count",
+      "description": "Constituencies where more than half of households are better off, council tax and stamp duty replaced, land at route (b)",
+      "value": null
+    },
+    "resLandHouseholdPctSector": {
+      "format": "percent",
+      "description": "All household land in 2024 as a percentage of end-2024 E44N at one price date, land at route (a)",
+      "value": null
+    },
+    "resLandHouseholdPctSectorRouteB": {
+      "format": "percent",
+      "description": "All household land in 2024 as a percentage of end-2024 E44N at one price date, land at route (b)",
+      "value": null
     },
     "resSdltHouseholdRevenue": {
       "format": "gbp_bn",
@@ -1466,6 +1497,42 @@
     "resTabUK": {
       "kind": "table",
       "description": "National results for the two swaps",
+      "columns": [
+        {
+          "id": "average_change",
+          "unit": "gbp_per_year"
+        },
+        {
+          "id": "share_gaining",
+          "unit": "fraction"
+        },
+        {
+          "id": "share_losing",
+          "unit": "fraction"
+        }
+      ],
+      "rows": [
+        {
+          "label": "Council tax",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "Council tax and residential SDLT",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        }
+      ]
+    },
+    "resTabUKRouteB": {
+      "kind": "table",
+      "description": "National results for the two swaps, land at route (b)",
       "columns": [
         {
           "id": "average_change",

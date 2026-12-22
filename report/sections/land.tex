@@ -23,15 +23,19 @@ We take floor area and age from the energy performance certificates that UCL lin
 
 We assume that depreciation rises in a straight line with age up to a limit. We scale it so that the share of rebuilding cost left after depreciation matches the ratio of UK net to gross dwelling stocks (\seriesid{MJF8} and \seriesid{MJF7}) in 2024 \citep{capitalstocks}.
 
-We apply one multiplier, $\kappa$, to all these costs. Microcosm sets the building total to the net value of UK dwellings at the end of 2024 (\href{https://www.ons.gov.uk/economy/grossdomesticproductgdp/timeseries/e46y/nbs}{\seriesid{E46Y}}) times England and Wales's share of UK dwellings \citep{ons2025,stockcells}. We estimate that share using Valuation Office counts, Scottish council tax dwelling counts and Northern Ireland's housing stock from Land \& Property Services.
+We calculate the national level of land in two ways. For route (a) we apply one multiplier, $\kappa$, to all rebuilding costs. Microcosm sets the building total to the net value of UK dwellings at the end of 2024 (\href{https://www.ons.gov.uk/economy/grossdomesticproductgdp/timeseries/e46y/nbs}{\seriesid{E46Y}}) times England and Wales's share of UK dwellings \citep{ons2025,stockcells}. We estimate that share using Valuation Office counts, Scottish council tax dwelling counts and Northern Ireland's housing stock from Land \& Property Services.
 
-A second calculation sets the land share of property value to the historical UK ratio. We divide the value of land under UK dwellings at the end of 2021 by the sum of that land and \seriesid{E46Y} for the same date \citep{onsland,ons2025}.
+For route (b) we set the land share of property value to the historical UK ratio. We divide the value of land under UK dwellings at the end of 2021 by the sum of that land and \seriesid{E46Y} for the same date \citep{onsland,ons2025}.
 
-\todo{OPEN: The national level. Compare the land values implied by building costs and by the land share with the national accounts estimate of land under dwellings on the same date and basis before choosing a benchmark.}
+Route (a) is our central level for now. Route (b) gives a lower value of land, and we show the headline results for both (Section~\ref{sec:level}). This choice is provisional and may change.
+
+Both routes give more land under homes than the national accounts, on the same date and basis \citep{readings}. Part of the difference may come from the national accounts method. In 2022 the ONS proposed to drop two deductions from its estimate, one for homes in the worst condition and one for tenanted homes \citep{onsdwellings}. We do not know whether its current figures still include them. We will review the choice of route when the ONS answers that question.
+
+\todo{OPEN: The national level. Confirm route (a) or change it once the ONS says whether its balance sheet still makes the two deductions.}
 
 \subsection{Land by authority and constituency}
 
-For each cell we subtract the mean depreciated rebuilding cost, scaled by $\kappa$, from the mean property value. We set negative differences to zero. With $\kappa$ at \resCostLevel, we estimate land at \resLandHomesEW out of \resValueHomesEW for all homes in England and Wales. The ratio is \resLandValueRatio.
+For each cell we subtract the mean depreciated rebuilding cost, scaled by $\kappa$, from the mean property value. We set negative differences to zero. With $\kappa$ at \resCostLevel, we estimate land at \resLandHomesEW out of \resValueHomesEW for all homes in England and Wales under route (a). The ratio is \resLandValueRatio.
 
 We sum the private and social cells for each authority. We divide private cells among July 2024 constituencies by the locations of sold homes. Where no home sold, we use each constituency's share of the MSOA's households. We divide social homes by shares of the authority's households \citep{stockcells}.
 
@@ -41,13 +45,18 @@ The Office for National Statistics (ONS) says it holds no separate estimates of 
 
 For the last comparison we update the end-2021 estimate of land under UK dwellings \citep[figure~1]{onsland}. We multiply it by the UK House Price Index for all dwellings averaged over 2024 and divide by the December 2021 index \citep{stockcells}. This gives our own estimate at 2024 prices. The historical ratio above uses the original values.
 
+The first two rows show all the land that households own in our data, as a percentage of \seriesid{E44N}. That series also includes farmland and business land, so it should be an upper limit. In the December 2026 local-area build, household land exceeded it under both routes \citep{readings}. This is a further reason to treat the national level as provisional.
+
 \begin{table}[htbp]
 \centering
-\caption{Land under homes in England and Wales compared with UK estimates}
+\caption{Our land estimates compared with UK totals}
 \label{tab:landons}
 \begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.78\linewidth}r@{}}
 \toprule
 Comparison & Estimate \\
+\midrule
+All household land as a percentage of UK household land (\seriesid{E44N}), route (a) & \resLandHouseholdPctSector \\
+All household land as a percentage of UK household land (\seriesid{E44N}), route (b) & \resLandHouseholdPctSectorRouteB \\
 \midrule
 Owner-occupied land as a share of all UK household land (\seriesid{E44N}) & \resLandOwnerPctHouseholdSector \\
 Land under all homes as a share of all UK land (\seriesid{E44R}) & \resLandHomesPctAllLand \\
@@ -64,7 +73,7 @@ We allocate the same English land total in proportion to that value per new home
 
 The two rankings of authorities by land share have a correlation of \resLandMhclgRankCorr. For land per new home, the rank correlation is \resLandNewBuildRankCorr and the median ratio of the sales estimate to the appraisal estimate is \resLandNewBuildRatio.
 
-We use MHCLG's estimates for comparison and as a sensitivity test. We will repeat the analysis with the appraisal pattern in England to see how the results change. If the national benchmark changes the total value of land, we may reconsider the pooled residual as the central method.
+We use MHCLG's estimates for comparison and as a sensitivity test. We will repeat the analysis with the appraisal pattern in England to see how the results change. If the national level changes, we may reconsider the pooled residual as the central method.
 
 \subsection{Scotland and Northern Ireland}
 

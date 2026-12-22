@@ -12,7 +12,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
 import pytest
-from hypothesis import given, settings
+from hypothesis import assume, given, settings
 from hypothesis import strategies as st
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -540,6 +540,117 @@ def test_invalid_json_is_refused(tmp_path):
         mm.load_results(bad)
 
 
+# --- Withheld figures, unknown fields and ranges ----------------------------------
+
+
+@pytest.mark.parametrize(("extra", "printed"), [
+    ({"tier": "withheld"}, r"\emph{withheld}"),
+    ({"tier": "withheld", "reason": "disclosure_control", "value": None}, r"\emph{withheld}"),
+    ({"tier": "not_modelled"}, r"\emph{not modelled}"),
+    ({"tier": "reported", "value": 1234}, r"1{,}234"),
+    ({"tier": "approximate", "value": 1234}, r"1{,}234\textsuperscript{*}"),
+])
+def test_figures_in_the_text_use_the_table_states(extra, printed):
+    text = build(synthetic_final_results(resDeferralCount={"format": "count", **extra}))
+    assert defined(text)["resDeferralCount"] == printed + r"\xspace}"
+
+
+@pytest.mark.parametrize("extra", [
+    {"tier": "withheld", "value": 4321}, {"tier": "not_modelled", "value": 4321},
+    {"tier": "withheld", "value": 0}, {"tier": "withheld", "reason": "floor"},
+    {"withheld": True, "value": 4321}, {"tier": "hidden", "value": 4321},
+    {"tier": "reported"}, {"tier": None, "value": 4321}, {"reason": "disclosure_control", "value": 4321},
+    {"lo": 1, "value": 4321},
+])
+@pytest.mark.parametrize("illustrative", [True, False])
+def test_a_withheld_figure_with_a_value_or_unknown_field_is_an_error(extra, illustrative):
+    make = synthetic_illustrative_results if illustrative else synthetic_final_results
+    with pytest.raises(mm.ResultsError, match="resDeferralCount") as excinfo:
+        build(make(resDeferralCount={"format": "count", **extra}))
+    assert "4321" not in str(excinfo.value)
+
+
+def test_unknown_fields_are_refused_at_every_level():
+    def add(path):
+        data = synthetic_final_results(resTabIncomeDecile=synthetic_table())
+        item = data
+        for key in path:
+            item = item[key]
+        item["withheld"] = True
+        return data
+
+    table = ["values", "resTabIncomeDecile"]
+    for path in ([], table, [*table, "rows", 0], [*table, "rows", 0, "values", 0]):
+        with pytest.raises(mm.ResultsError, match="unknown field withheld"):
+            build(add(path))
+
+
+def test_every_percentage_in_the_text_has_limits():
+    values = json.loads(STUB.read_text(encoding="utf-8"))["values"]
+    percentages = {name for name, spec in values.items() if spec.get("format") == "percent"}
+    assert percentages <= mm.LIMITS.keys() <= values.keys()
+    assert mm.SEAT_COUNTS == {name for name in values if name.startswith("resSeats")}
+
+
+@pytest.mark.parametrize(("name", "fmt", "good", "bad"), [
+    # 0.0045 would print as 0.00 per cent, and 0.0072 as 0.01.
+    ("resCtRate", "percent", [0.45, 0.72], [0.0045, 0.0072, 0, -1, 72]),
+    ("resCtSdltRateRouteB", "percent", [0.45], [0.0045]),
+    ("resSensRentalRate", "percent", [15], [0.15]),
+    ("resSensCapShareBetter", "percent", [55, 100], [0.55, 101]),
+    ("resLandHouseholdPctSector", "percent", [95, 130], [0.95, 1300]),
+    ("resSensRentalGainToLoss", "percent", [0, 0.3], [0.004, -1, 101]),
+    ("resLandValueRatio", "number", [0.5], [50, -0.1]),
+    ("resSensRentalRankCorr", "number", [-1, 0.9], [1.1]),
+    ("resSeatsMostBetter", "count", [0, 632], [633, -1, 0.6]),
+])
+def test_figures_outside_their_range_are_refused(name, fmt, good, bad):
+    for value in good:
+        assert build(synthetic_final_results(**{name: {"format": fmt, "decimals": 2, "value": value}}))
+    for value in bad:
+        with pytest.raises(mm.ResultsError, match=name):
+            build(synthetic_final_results(**{name: {"format": fmt, "decimals": 2, "value": value}}))
+
+
+def test_seat_counts_follow_coverage_and_add_up():
+    def seats(published, withheld, ni="exclude"):
+        data = synthetic_final_results(
+            resSeatsPublished={"format": "count", "value": published},
+            resSeatsWithheld={"format": "count", "value": withheld},
+        )
+        data["northern_ireland"] = ni
+        return build(data)
+
+    assert seats(600, 32) and seats(600, 50, "replace_domestic_rates")
+    for args in ((600, 33), (600, 51, "replace_domestic_rates")):
+        with pytest.raises(mm.ResultsError, match="add up to more than"):
+            seats(*args)
+
+
+def test_switching_households_cannot_pass_the_total():
+    with pytest.raises(mm.ResultsError, match="add up to more than 100"):
+        build(synthetic_final_results(
+            resSensRentalGainToLoss={"format": "percent", "value": 60},
+            resSensRentalLossToGain={"format": "percent", "value": 41},
+        ))
+
+
+@pytest.mark.parametrize(("gaining", "losing", "allowed"), [
+    (0.6, 0.4, True), (0.55, 0.46, True), (0.6, 0.5, True),
+    (0.55, 0.47, False), (0.6, 0.6, False), (1, 0.2, False), (0.623, 0.379, False),
+])
+def test_table_shares_cannot_pass_the_total_beyond_rounding(gaining, losing, allowed):
+    table = synthetic_table()
+    for cell, value in ((1, gaining), (2, losing)):
+        table["rows"][0]["values"][cell] = {"tier": "reported", "value": value, "lo": value, "hi": value}
+    data = synthetic_final_results(resTabIncomeDecile=table)
+    if allowed:
+        assert build(data)
+    else:
+        with pytest.raises(mm.ResultsError, match="more than one"):
+            build(data)
+
+
 names = st.from_regex(r"res[A-Z][A-Za-z]{0,12}", fullmatch=True)
 scalar_values = st.one_of(
     st.none(),
@@ -551,6 +662,8 @@ scalar_values = st.one_of(
 @settings(max_examples=200, deadline=None)
 @given(values=st.dictionaries(names, scalar_values, min_size=1, max_size=20), fmt=st.sampled_from(sorted(mm.FORMATS)))
 def test_every_value_becomes_exactly_one_macro(values, fmt):
+    # A percentage that prints as zero is refused; see the range checks below.
+    assume(fmt != "percent" or all(not value or abs(value) >= 0.1 for value in values.values()))
     data = synthetic_illustrative_results(**{n: {"format": fmt, "value": v} for n, v in values.items()})
     bodies = defined(build(data))
     assert set(bodies) == set(values)
@@ -598,7 +711,7 @@ def test_main_refuses_a_final_file_missing_a_macro_the_report_uses(tmp_path):
         if spec.get("kind") == "table":
             for row in spec["rows"]:
                 row["label"] = row["label"] or "row"
-                row["values"] = [{"tier": "reported", "value": 1, "lo": 0, "hi": 1}] * len(row["values"])
+                row["values"] = [{"tier": "reported", "value": 0.5, "lo": 0, "hi": 1}] * len(row["values"])
         else:
             spec["value"] = 1
         values[name] = spec
