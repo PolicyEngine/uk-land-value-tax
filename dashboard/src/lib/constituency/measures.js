@@ -95,7 +95,7 @@ export const ZERO_CHANGE_MESSAGE =
 export const NOT_MODELLED_MESSAGE = "Not modelled";
 export const APPROXIMATE_MESSAGE = "Approximate — few households in the survey";
 export const UNCERTAIN_MESSAGE =
-  "The interval crosses zero, so the survey can’t tell whether households gain or lose on average.";
+  "The interval includes zero, so the survey can’t tell whether households gain or lose on average.";
 
 // Use the same words for the tooltip, the accessible map label and every
 // table cell. Local land values have no survey interval or reporting tier.

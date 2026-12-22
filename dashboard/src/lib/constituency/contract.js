@@ -104,8 +104,11 @@ function areaName({ level, area_code, area_name, outcome }, places) {
   check(groups ? suffix.length === 1 && [...groups, ...optional].includes(suffix[0]) : !suffix.length,
     "Invalid household group");
   check(OUTCOMES.includes(outcome), "Unknown outcome");
-  if (base === "region") return area_name;
   const name = places[base].get(code);
+  if (base === "region") {
+    check(normaliseLabel(name).toLowerCase() === normaliseLabel(area_name).toLowerCase(), "Inconsistent region name");
+    return area_name;
+  }
   check(name === area_name || normaliseLabel(name) === normaliseLabel(area_name), `Inconsistent ${base} name`);
   return name;
 }
@@ -186,6 +189,10 @@ export async function readResults(meta, geojson, chunks) {
       check(areas && codes.every((code) => areas.has(code)), "Incomplete results");
       for (const area of areas.values()) {
         check(OUTCOMES.every((outcome) => area[outcome]), "Incomplete results");
+        // The relative change has the same numerator, so it would give away
+        // the average. Without a positive income only the average is shown.
+        check(area.average_change.tier !== "withheld" || area.relative_change.tier === "withheld",
+          "Recoverable withheld average");
         // Any two visible shares would reveal the third by subtraction.
         const shares = SHARES.map((key) => area[key].value).filter(Number.isFinite);
         check(shares.length !== 2, "Recoverable withheld share");

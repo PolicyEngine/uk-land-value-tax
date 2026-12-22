@@ -137,7 +137,7 @@ export function AboutData({ meta, scenario, preview, figure }) {
       {meta ? (
         <div className="mt-2 space-y-1">
           <p>
-            Each estimate uses survey households from the area itself. The 90% interval shows sampling uncertainty.
+            Each estimate uses the survey households assigned to that area. The 90% interval shows sampling uncertainty.
             A gain or loss means a change in net income of more than £1 a year.
           </p>
           <p>{meta.disclosure.noise

@@ -224,6 +224,21 @@ describe("published reader", () => {
     await expect(readResults(meta, small, renamed)).rejects.toThrow(/constituency name/);
   });
 
+  test("rejects another region's name, but accepts a different case", async () => {
+    const rename = (name) => lines.map((line) => line.startsWith("region,E12000007,") ? line.replace("London", name) : line);
+    expect(rename("Wales")).not.toEqual(lines);
+    await expect(readResults(meta, small, rename("Wales"))).rejects.toThrow(/region name/);
+    await expect(readResults(meta, small, rename("LONDON"))).resolves.toBeDefined();
+  });
+
+  test("rejects a relative change beside a withheld average, but not the reverse", async () => {
+    const hidden = { tier: "withheld", reason: "disclosure_control", support_band: "", value: "", lo: "", hi: "", direction: "" };
+    const hide = (outcome) => lines.map((line, i) =>
+      line.startsWith("region,E12000007,") && line.includes(`,${outcome},`) ? changedLine(i, hidden) : line);
+    await expect(readResults(meta, small, hide("average_change"))).rejects.toThrow(/withheld average/);
+    await expect(readResults(meta, small, hide("relative_change"))).resolves.toBeDefined();
+  });
+
   test("uses the boundary name across scenarios after NFC and whitespace normalisation", async () => {
     const properties = { code: "E14001063", name: "Synthetic Môn" };
     const equivalent = lines.map((line, i) => line.replace("Aldershot", i % 2 ? "  Synthetic\t  Mo\u0302n " : properties.name));

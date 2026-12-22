@@ -105,7 +105,7 @@ describe("published map and table", () => {
     for (const html of [mapHtml, tableHtml]) {
       expect(html).toContain(WITHHELD_MESSAGE);
       expect(html).toContain("few households in the survey");
-      expect(html).toContain("The interval crosses zero");
+      expect(html).toContain("The interval includes zero");
       expect(html).toContain("whether households gain or lose on average");
       expect(html).not.toMatch(/disclosure_control|thin_support|30\+|10–29|direct|10 to 29 survey households/);
     }
@@ -143,7 +143,7 @@ describe("published map and table", () => {
     expect(mapHtml).toContain(text);
     expect(describeRow(withheld[0], average)).toBe(WITHHELD_MESSAGE);
     expect(describeRow(first.constituency.get("E14001066"), average)).toContain("No change");
-    expect(describeRow(first.constituency.get("E14001073"), average)).toContain("interval crosses zero");
+    expect(describeRow(first.constituency.get("E14001073"), average)).toContain("interval includes zero");
   });
 });
 
@@ -209,15 +209,28 @@ describe("selected constituency", () => {
       expect(count(section, ">Great Britain</dt>")).toBe(3);
       expect(section).not.toContain(">Aldershot</dt>");
     }
-    const lower = first.region_by_income.get("E12000008|lower").share_gaining;
-    expect(income.split(">Lower</h5>")[1].split("</dd>")[0]).toContain(getMeasure("share_gaining").format(lower.value));
+    expect(income).toContain("by net income adjusted for household size");
+    expect(wealth).toContain("by household wealth");
+  });
+
+  test.each(meta.scenarios)("shows each group's own figures for $label", (selected) => {
+    const measure = getMeasure("share_gaining");
+    const levels = results.byReform.get(selected.reform);
+    const [, ...sections] = details({ measure, scenario: selected }).split(/(?:Income|Wealth) groups in the region: South East/);
+    for (const [i, kind] of ["income", "wealth"].entries()) {
+      const shown = [...sections[i].matchAll(/tabular-nums[^>]*>([^<]+)</g)].map((match) => match[1]);
+      expect(shown).toEqual(["lower", "middle", "upper"].flatMap((group) => [
+        levels[`region_by_${kind}`].get(`E12000008|${group}`),
+        levels[`national_by_${kind}_group`].get(`K03000001|${group}`),
+      ]).map((figures) => measure.format(figures.share_gaining.value)));
+    }
   });
 
   test("explains the selected range, noise and direct estimation only under About this data", () => {
     const figure = first.constituency.get("E14001065").average_change;
     const html = renderToStaticMarkup(<AboutData meta={meta} scenario={scenario} figure={figure} />);
     expect(html).toContain("About this data");
-    expect(html).toContain("survey households from the area itself");
+    expect(html).toContain("survey households assigned to that area");
     expect(html).toContain("No random adjustments");
     expect(html).toContain("10 to 29 survey households");
     const noisy = { ...meta, disclosure: { ...meta.disclosure, noise: true } };
