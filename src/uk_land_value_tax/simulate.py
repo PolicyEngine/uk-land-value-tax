@@ -1,11 +1,9 @@
 """Run policyengine-uk on a pinned release and return household arrays.
 
-NOT YET RUN ON REAL DATA. This module is the step that would run
-policyengine-uk's baseline and the revenue-neutral reform on Microcosm UK's
-local-area household data and return one array per field per household. It
-is tested only against a mocked engine on synthetic households; no test or
-command in this repository has run it on a real dataset, and no figure it
-would produce has been published.
+This module runs policyengine-uk's baseline and the revenue-neutral reform on
+Microcosm UK's local-area household data and returns one array per field per
+household. Its tests use a mocked engine and made-up households, and this
+repository holds no results from real data.
 
 What it does:
 
@@ -193,9 +191,9 @@ class _PolicyEngineUKRun:
 class PolicyEngineUKEngine:
     """policyengine-uk's Microsimulation over a local HDF5 household dataset.
 
-    Not yet run on real data. Reads the ``person``, ``benunit`` and
-    ``household`` tables the way policyengine.py's UK model does, and applies
-    a reform as parameter values over the analysis year.
+    Reads the ``person``, ``benunit`` and ``household`` tables the way
+    policyengine.py's UK model does, and applies a reform as parameter values
+    over the analysis year.
     """
 
     def run(

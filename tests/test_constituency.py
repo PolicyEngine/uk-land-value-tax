@@ -323,7 +323,7 @@ def test_direct_aggregation_reports_region_conflicts_without_codes():
     assert str(error.value) == "constituency nation differs from region in 1 row"
 
 
-def test_padding_and_numeric_storage_cannot_inflate_disclosure_counts():
+def test_padding_and_numeric_storage_cannot_inflate_survey_household_counts():
     arrays = small_population()
     arrays["source_household_id"] = ["7", " 7", b"7 ", 7, 7.0]
     rows = build_internal_table(arrays)

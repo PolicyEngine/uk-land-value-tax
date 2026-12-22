@@ -20,10 +20,7 @@ INTERNAL_DIR_NAME = ".internal"
 # .gitignore lines that ignore a .internal folder beside the .gitignore.
 _GITIGNORE_ENTRIES = frozenset({".internal", ".internal/", "/.internal", "/.internal/"})
 DEFAULT_OUTPUT_DIR = Path(INTERNAL_DIR_NAME) / "constituency"
-INTERNAL_NOTE = (
-    "Internal table: never commit or publish. The disclosure pass produces "
-    "the files that may be published."
-)
+INTERNAL_NOTE = "Internal table: never commit or publish."
 
 
 class OutputLocationError(ValueError):

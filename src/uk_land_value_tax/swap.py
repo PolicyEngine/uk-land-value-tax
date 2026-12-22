@@ -206,7 +206,7 @@ class SwapResult:
         return replace(self, revenue_relative_gap=gap)
 
     def scenario_block(self, year: int) -> dict:
-        """Include the schema's boolean only after checking the reform run."""
+        """Describe the swap, once the reform run's receipts have been checked."""
         if self.revenue_relative_gap is None:
             raise ValueError("modelled land value tax has not been checked")
         return {

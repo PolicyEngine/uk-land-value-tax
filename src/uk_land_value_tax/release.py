@@ -95,7 +95,7 @@ class ReleaseManifest:
         return matches[0] if matches else None
 
     def provenance(self, built_at: str) -> dict:
-        """The provenance block of the published schema."""
+        """The inputs a table was built from."""
         return {
             "microcosm_release": self.release,
             "engine": {

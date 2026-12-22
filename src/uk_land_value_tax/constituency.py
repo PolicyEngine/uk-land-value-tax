@@ -13,8 +13,7 @@ UK clones included):
 ``land_value_tax``         land value tax under the reform, £ a year
 ``land_value``             £
 
-These summaries stay in .internal/. Publication reads the household
-arrays directly and uses policyengine.disclosure for all estimates.
+These summaries stay in .internal/.
 
 Weighted sums use microdf's ``MicroDataFrame``. Means are weighted sums
 divided by the summed weight, so a group whose weights sum to zero gets
