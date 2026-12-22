@@ -23,6 +23,22 @@ jobs:
       - name: Run unit tests
         run: pytest -q
 
+  engine:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+
+      - name: Install package with policyengine-uk
+        run: python -m pip install -e '.[dev,simulation]'
+
+      - name: Run the engine adapter on made-up households
+        run: pytest -q tests/test_real_engine.py
+
   dashboard:
     runs-on: ubuntu-latest
 

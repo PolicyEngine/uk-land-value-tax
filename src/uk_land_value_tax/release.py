@@ -14,13 +14,13 @@ can always be traced back to exact inputs:
     optional.
 ``engine``
     The ``policyengine`` and ``policyengine_uk`` versions the run must use.
-    From 2.175.0, policyengine-uk's programme registry lists every tax and
-    benefit in household net income and the ones each reform switch removes.
+    policyengine-uk must be 3.11.0 or later, the first to read the land value a
+    dataset supplies for each main home. Earlier versions ignore it silently.
 ``land_dataset_commit``
     The Microcosm commit that built the land data.
 ``dataset_year``
-    The fiscal year the dataset represents (optional; defaults to the
-    analysis year).
+    The fiscal year the dataset represents (optional). The run reads the year
+    from the file, and stops if this is given and differs.
 ``clone_id_multiplier``
     Microcosm UK clones each survey household into several local areas and
     gives clone ``k`` the id ``source_id + k * clone_id_multiplier``. The
@@ -48,7 +48,7 @@ from packaging.version import InvalidVersion, Version
 
 DATASET_ROLE = "dataset"
 CONSTITUENCY_NAMES_ROLE = "constituency_names"
-MIN_POLICYENGINE_UK_VERSION = Version("2.175.0")
+MIN_POLICYENGINE_UK_VERSION = Version("3.11.0")
 ENGINE_DISTRIBUTIONS = {
     "policyengine": "policyengine",
     "policyengine_uk": "policyengine-uk",
@@ -273,7 +273,7 @@ def verify(
     else:
         if uk_version < MIN_POLICYENGINE_UK_VERSION:
             problems.append(
-                f"the budget terms need policyengine-uk >= {MIN_POLICYENGINE_UK_VERSION} "
+                f"supplied home land needs policyengine-uk >= {MIN_POLICYENGINE_UK_VERSION} "
                 f"(the manifest pins {uk_version})"
             )
 

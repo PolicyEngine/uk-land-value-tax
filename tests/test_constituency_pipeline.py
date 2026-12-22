@@ -85,6 +85,22 @@ def cli_args(manifest_path, data_dir, output_dir, *extra):
     ]
 
 
+def test_cli_records_the_home_land_factor_in_the_table_and_file_name(
+    tmp_path, internal_root, mocked_engine, pinned_engine_versions
+):
+    manifest_path, data_dir = write_synthetic_release(tmp_path)
+    output_dir = tmp_path / ".internal" / "constituency"
+    for extra in ((), ("--home-land-factor", "0.933")):
+        assert cli.main(cli_args(manifest_path, data_dir, output_dir, *extra)) == 0
+    # A second file, so the run at route (b) never overwrites the central one.
+    stem = "synthetic-release-1_council_tax_swap_2026_land_value"
+    tables = {
+        path.name: json.loads(path.read_text())["home_land_factor"] for path in output_dir.iterdir()
+    }
+    assert tables == {f"{stem}.table.json": 1.0, f"{stem}_homes-x0.933.table.json": 0.933}
+    assert [call["home_land_factor"] for call in mocked_engine.calls] == [1.0, 1.0, 0.933, 0.933]
+
+
 def test_cli_writes_the_internal_table(
     tmp_path, internal_root, mocked_engine, pinned_engine_versions, capsys
 ):
@@ -104,6 +120,7 @@ def test_cli_writes_the_internal_table(
     assert table["internal"] is True and table["illustrative"] is True
     assert table["scenario"]["replaces"] == ["council_tax", "stamp_duty_land_tax"]
     assert table["provenance"]["microcosm_release"] == "synthetic-release-1"
+    assert table["data_year"] == 2023
     assert [call["reform"] is None for call in mocked_engine.calls] == [True, False]
 
     rows = {(row["table"], row["code"]): row for row in table["rows"]}

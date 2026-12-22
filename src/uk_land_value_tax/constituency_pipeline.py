@@ -89,6 +89,7 @@ def run(
     output_dir: Path = DEFAULT_OUTPUT_DIR,
     land_variable: str = DEFAULT_LAND_VARIABLE,
     northern_ireland: str = DEFAULT_NORTHERN_IRELAND,
+    home_land_factor: float = 1.0,
     engine: Engine | None = None,
     version_lookup: Callable[[str], str | None] | None = None,
     built_at: str | None = None,
@@ -111,6 +112,7 @@ def run(
         engine=engine or default_engine(),
         land_variable=land_variable,
         northern_ireland=northern_ireland,
+        home_land_factor=home_land_factor,
     )
     rows = build_internal_table(result.arrays, constituency_names=names)
 
@@ -123,12 +125,18 @@ def run(
         "scenario": result.swap.scenario_block(year),
         "land_variable": land_variable,
         "company_land_share": result.company_land_share,
+        "supplied_home_land_share": result.supplied_home_land_share,
+        "home_land_factor": home_land_factor,
+        "data_year": result.data_year,
         "northern_ireland": northern_ireland,
         "land_base_description": LAND_BASE_DESCRIPTIONS[land_variable],
         "closed_form_gap_gbp": result.closed_form_gap,
     }
     output_dir.mkdir(parents=True, exist_ok=True)
-    stem = _stem(manifest.release, swap_scenario.id, year, land_variable)
+    parts = [manifest.release, swap_scenario.id, year, land_variable]
+    if home_land_factor != 1:
+        parts.append(f"homes-x{home_land_factor}")
+    stem = _stem(*parts)
     table_path = output_dir / f"{stem}.table.json"
     table_path.write_text(json.dumps({**header, "rows": rows}, indent=2) + "\n")
     return {"table": table_path}
