@@ -58,6 +58,7 @@ Geography and lineage come from Microcosm UK's household table:
 
 from __future__ import annotations
 
+import gc
 from collections.abc import Mapping
 from dataclasses import dataclass
 from importlib import import_module
@@ -592,4 +593,8 @@ def simulate_scenarios(
         swap = swap.with_modelled_revenue(arrays["weight"], arrays["land_value_tax"])
         gap = closed_form_gap(change, swap)
         results.append(SimulationResult(arrays, swap, gap, land_variable, northern_ireland))
+        # Free this run before the next one starts. The engine's simulations sit
+        # in reference cycles, so dropping the name isn't enough.
+        del reformed
+        gc.collect()
     return results

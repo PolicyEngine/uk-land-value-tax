@@ -2,6 +2,7 @@
 
 import importlib.util
 import sys
+import weakref
 from types import ModuleType, SimpleNamespace
 
 import numpy as np
@@ -27,6 +28,7 @@ from uk_land_value_tax.simulate import (
     _PolicyEngineUKRun,
     modelled_change,
     simulate,
+    simulate_scenarios,
     source_household_ids,
     weighted_tenths,
 )
@@ -125,6 +127,27 @@ def test_simulate_solves_the_rate_and_runs_the_matching_reform(tmp_path):
     )
     assert result.closed_form_gap < 0.01
     assert_revenue_neutral(result)
+
+
+def test_each_reform_run_is_freed_before_the_next_starts(tmp_path):
+    reform_runs = []
+
+    class TrackingEngine(SyntheticEngine):
+        def run(self, *args, reform, **kwargs):
+            assert not any(earlier() for earlier in reform_runs)
+            run = super().run(*args, reform=reform, **kwargs)
+            run.link = run  # like the real engine's reference cycles
+            if reform:
+                reform_runs.append(weakref.ref(run))
+            return run
+
+    release = synthetic_release(tmp_path)
+    scenarios = tuple(SCENARIOS.values())
+    results = simulate_scenarios(release, scenarios, year=2026, engine=TrackingEngine())
+    assert len(reform_runs) == len(scenarios) == 2
+    for scenario, result in zip(scenarios, results):
+        alone = simulate(release, scenario, year=2026, engine=SyntheticEngine())
+        assert result.swap.rate == alone.swap.rate
 
 
 def test_the_target_counts_the_whole_reduction_even_above_the_bill(tmp_path):
