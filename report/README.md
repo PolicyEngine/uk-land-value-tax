@@ -49,6 +49,9 @@ The following numbers have a defined use in the report.
   reason for the annual gain or loss threshold. Each entry covers one
   occurrence and an unused entry fails the check.
 
+This build leaves out the constituency map, so amounts in its legend do not
+count as hand-written figures. The release record below pins the map.
+
 Poppler cannot read numbers in images. A count that looks exactly like
 an allowed year can still pass. Review the rendered pages as well.
 The source check covers the restricted words in `main.tex` and `sections/`,
@@ -70,9 +73,33 @@ and does not compare graphics or PDF metadata.
 
 The final check also requires non-illustrative results, readable text, the
 report title and the full SHA256 of the current JSON in the printed stamp. It rejects
-unfinished notes in the source, draft markers, the illustrative banner
-and missing figures. The checked-in draft intentionally fails this check.
+unfinished notes in the source, draft markers in any case, the illustrative
+banner and missing figures. The checked-in draft intentionally fails this check.
 CI runs the draft check and uploads the built PDF.
+
+### The release record
+
+A complete file with a well-formed stamp can still hold invented results. So
+the final check also needs `report/release.json`, which pins the approved
+results and figures. **No release has been approved, so this file does not
+exist and every final check fails.** Do not add one for a test or a draft.
+
+The person who approves a release adds the record in its own reviewed commit,
+taking the hashes from the release they checked and not from the working copy.
+It has exactly these fields.
+
+| Field | Content |
+| --- | --- |
+| `format`, `format_version` | `uk-lvt-report-release` and 1 |
+| `results` | Path of the results JSON from the repository root |
+| `results_sha256` | SHA-256 of that file |
+| `figures` | Object giving the SHA-256 of each figure the report includes, by its path from `report/` |
+
+The check compares the record with its committed copy, the results file and
+each figure. It also refuses the words stub, synthetic, illustrative, example
+and placeholder in the results path, the descriptions and the row labels. The
+record shows that someone approved these exact files. It does not check the
+analysis behind them.
 
 ## Update the results
 

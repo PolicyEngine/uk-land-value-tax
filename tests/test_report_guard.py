@@ -1,5 +1,6 @@
 """Synthetic checks for the printed report, including real final-pass TeX logs."""
 
+import hashlib
 import json
 import re
 import shutil
@@ -93,8 +94,174 @@ def test_final_needs_the_title_and_the_full_current_digest():
     for bad in (" \f", stamp, guard.TITLE, clean[:-1], clean.replace(digest, "0" * 64)):
         assert guard.final_problems(bad, digest, False)
     for marker in guard.FINAL_MARKERS:
-        assert guard.final_problems(clean + "\n" + marker, digest, False)
+        for case in (marker, marker.upper(), marker.lower()):
+            assert guard.final_problems(clean + "\n" + case, digest, False)
+    assert not guard.final_problems(clean + "\nWe may reopen: the choice", digest, False)
     assert guard.final_problems(clean, digest, True)
+
+
+def copy_report(tmp_path):
+    return shutil.copytree(ROOT / "report", tmp_path / "report", ignore=shutil.ignore_patterns("build"))
+
+
+def finished_report(tmp_path):
+    """A copy of the report with no open notes and complete, invented results."""
+    report = copy_report(tmp_path)
+    shutil.copytree(ROOT / "scripts", tmp_path / "scripts")
+    main = report / "main.tex"
+    main.write_text(main.read_text().replace(r"\todo{Acknowledgements to write.}", "Control."))
+    for section in (report / "sections").glob("*.tex"):
+        section.write_text("".join(
+            line for line in section.read_text().splitlines(keepends=True)
+            if not line.strip().startswith(r"\todo{")
+        ))
+    data = json.loads((report / "results/synthetic_stub.json").read_text())
+    data.update(illustrative=False, description="Control results", stamp={
+        "microcosm_release": "r2026.1", "engine": {"policyengine": "1.2.3", "policyengine_uk": "2.3.4"},
+        "land_dataset_commit": "abcdef0123" * 4, "built_at": "2026-01-01T00:00:00Z",
+    })
+    for spec in data["values"].values():
+        if spec.get("kind") != "table":
+            spec["value"] = 1
+            continue
+        for row in spec["rows"]:
+            row["label"] = row["label"] or "Control area"
+            if not row["label"].startswith("Northern Ireland"):
+                row["values"] = [{"tier": "reported", "value": 0.5, "lo": 0.4, "hi": 0.6}] * len(row["values"])
+    (tmp_path / "results.json").write_text(json.dumps(data))
+    return report
+
+
+def run_final(root, pdf):
+    return subprocess.run(
+        [sys.executable, "scripts/report_guard.py", "--pdf", pdf, "--final"],
+        cwd=root, capture_output=True, text=True,
+    )
+
+
+def sha256(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def git(root, *args):
+    subprocess.run(
+        ["git", "-c", "user.name=Test", "-c", "user.email=test@localhost", "-c", "commit.gpgsign=false", *args],
+        cwd=root, check=True, stdout=subprocess.DEVNULL,
+    )
+
+
+def commit_record(root, results, /, **changes):
+    """Commit a release record in a throwaway repository."""
+    figure = root / "report" / guard.MAP
+    record = {
+        "format": guard.RECORD_FORMAT, "format_version": guard.RECORD_VERSION,
+        "results": results.relative_to(root).as_posix(), "results_sha256": sha256(results),
+        "figures": {guard.MAP: sha256(figure)},
+    } | changes
+    (root / guard.RECORD).write_text(json.dumps(record))
+    git(root, "init", "-q")
+    git(root, "add", guard.RECORD)
+    git(root, "commit", "-q", "-m", "Record", "--allow-empty")
+
+
+def small_release(root):
+    """A tiny report with one map and complete, invented results."""
+    (root / "report/sections").mkdir(parents=True)
+    (root / "report/main.tex").write_text(r"\newcommand{\safefig}[2][]{\includegraphics[width=#1]{#2}}")
+    (root / "report/sections/results.tex").write_text(
+        rf"\safefig[0.8\linewidth]{{{guard.MAP}}} % \safefig{{figures/old.pdf}}"
+    )
+    (root / "report/figures").mkdir()
+    (root / "report" / guard.MAP).write_bytes(b"map")
+    results = root / "report/results.json"
+    results.write_text(json.dumps({
+        "illustrative": False, "description": "Results for the report",
+        "values": {
+            "resA": {"description": "A rate", "value": 1},
+            "resTabRegion": {"kind": "table", "rows": [{"label": "Stubbington"}]},
+        },
+    }))
+    return results
+
+
+def check_release(root, results):
+    return guard.release_problems(root, results, sha256(results), json.loads(results.read_text()))
+
+
+def test_release_needs_a_committed_matching_record(tmp_path):
+    results = small_release(tmp_path)
+    assert "no release record" in "\n".join(check_release(tmp_path, results))
+    commit_record(tmp_path, results)
+    assert check_release(tmp_path, results) == []
+
+    results.write_text(results.read_text().replace('"value": 1', '"value": 2'))
+    assert "results file does not match" in "\n".join(check_release(tmp_path, results))
+    # Editing the record without committing it does not help.
+    record = tmp_path / guard.RECORD
+    record.write_text(json.dumps(json.loads(record.read_text()) | {"results_sha256": sha256(results)}))
+    assert check_release(tmp_path, results) == [f"{guard.RECORD} differs from the last commit or is not committed"]
+
+
+@pytest.mark.parametrize(("changes", "message"), [
+    ({"format": "other"}, "must have format"),
+    ({"format_version": 2}, "must have format"),
+    ({"results": "report/other.json"}, "pins 'report/other.json'"),
+    ({"results_sha256": None}, "full lower-case"),
+    ({"results_sha256": "abcd"}, "full lower-case"),
+    ({"results_sha256": "0" * 64}, "results file does not match"),
+    ({"figures": None}, "figures must map"),
+    ({"figures": {}}, "does not pin the figure"),
+    ({"figures": {guard.MAP: "0" * 64}}, "does not match"),
+    ({"figures": {guard.MAP: "0" * 64, "figures/old.pdf": "0" * 64}}, "does not use: figures/old.pdf"),
+    ({"approved": True}, "exactly these fields"),
+])
+def test_bad_release_records_are_refused(tmp_path, changes, message):
+    results = small_release(tmp_path)
+    commit_record(tmp_path, results, **changes)
+    assert message in "\n".join(check_release(tmp_path, results))
+
+
+def test_release_checks_the_map(tmp_path):
+    results = small_release(tmp_path)
+    commit_record(tmp_path, results)
+    figure = tmp_path / "report" / guard.MAP
+    figure.write_bytes(b"another map")
+    assert f"the figure {guard.MAP} does not match" in "\n".join(check_release(tmp_path, results))
+    figure.unlink()
+    assert check_release(tmp_path, results) == [f"missing figure: {guard.MAP}"]
+
+
+@pytest.mark.parametrize("word", ["stub", "Synthetic", "ILLUSTRATIVE", "example", "placeholders"])
+def test_release_refuses_placeholder_words_even_with_a_matching_record(tmp_path, word):
+    results = small_release(tmp_path)
+    clean = json.loads(results.read_text())
+    for change in (
+        lambda d: d.update(description=f"The {word} file"),
+        lambda d: d["values"]["resA"].update(description=f"A {word} rate"),
+        lambda d: d["values"]["resTabRegion"]["rows"][0].update(label=f"{word} area"),
+    ):
+        data = json.loads(json.dumps(clean))
+        change(data)
+        results.write_text(json.dumps(data))
+        commit_record(tmp_path, results)
+        assert ["placeholder word" in problem for problem in check_release(tmp_path, results)] == [True]
+    renamed = results.with_name(f"{word}_results.json")
+    renamed.write_text(json.dumps(clean))
+    commit_record(tmp_path, renamed)
+    assert ["placeholder word" in problem for problem in check_release(tmp_path, renamed)] == [True]
+
+
+def test_final_refuses_complete_invented_results(tmp_path):
+    """Fill every value, invent a stamp and clear the flag. No record approves it."""
+    report = finished_report(tmp_path)
+    shutil.copy(tmp_path / "results.json", report / "results/synthetic_stub.json")
+    for source in ("results.json", "report/results/synthetic_stub.json"):
+        subprocess.run([sys.executable, "report/make_macros.py", source], cwd=tmp_path, check=True)
+        (report / guard.RECORD.removeprefix("report/")).unlink(missing_ok=True)
+        result = run_final(tmp_path, "absent.pdf")
+        assert result.returncode == 1
+        assert "no release record" in result.stderr
+        assert ("placeholder word" in result.stderr) == ("stub" in source)
 
 
 @pytest.fixture(params=["latexmk", "tectonic"])
@@ -142,10 +309,6 @@ def test_actual_tex_inputs_and_final_pass(tmp_path, engine):
     assert "999" not in problems
 
 
-def copy_report(tmp_path):
-    return shutil.copytree(ROOT / "report", tmp_path / "report", ignore=shutil.ignore_patterns("build"))
-
-
 def test_actual_tex_draft_and_unexplained_numbers(tmp_path, engine):
     report = copy_report(tmp_path)
     names = set(json.loads((report / "results/synthetic_stub.json").read_text())["values"])
@@ -178,32 +341,25 @@ The estimated rate\footnote{Annual loss in pounds: 7315.} was $\tau \approx 0.07
         assert any(re.match(rf"[^:]+: {re.escape(token)}(?!\d)", p) for p in problems), problems
 
 
-def test_actual_tex_final_rejects_stale_text_with_unchanged_results(tmp_path, engine):
-    report = copy_report(tmp_path)
-    shutil.copytree(ROOT / "scripts", tmp_path / "scripts")
-    main = report / "main.tex"
-    main.write_text(main.read_text().replace(r"\todo{Acknowledgements to write.}", "Synthetic control."))
-    for section in (report / "sections").glob("*.tex"):
-        section.write_text("".join(
-            line for line in section.read_text().splitlines(keepends=True)
-            if not line.strip().startswith((r"\todo{", r"\safefig["))
-        ))
-    # Exercise the release path with complete, invented results.
-    data = json.loads((report / "results/synthetic_stub.json").read_text())
-    data.update(illustrative=False, stamp={
-        "microcosm_release": "r2026.1", "engine": {"policyengine": "1.2.3", "policyengine_uk": "2.3.4"},
-        "land_dataset_commit": "abcdef0123" * 4, "built_at": "2026-01-01T00:00:00Z",
-    })
-    for spec in data["values"].values():
-        if spec.get("kind") != "table":
-            spec["value"] = 1
-            continue
-        for row in spec["rows"]:
-            row["label"] = row["label"] or "Example area"
-            if not row["label"].startswith("Northern Ireland"):
-                row["values"] = [{"tier": "reported", "value": 0.5, "lo": 0.4, "hi": 0.6}] * len(row["values"])
-    (tmp_path / "synthetic_complete.json").write_text(json.dumps(data))
-    subprocess.run([sys.executable, "report/make_macros.py", "synthetic_complete.json"], cwd=tmp_path, check=True)
+def draw_map(report, text):
+    """Build a one-page map PDF whose legend prints the text."""
+    folder = report.parent / "map"
+    folder.mkdir(exist_ok=True)
+    shutil.copy(report / "compile.sh", folder)
+    (folder / "main.tex").write_text(
+        r"\documentclass{article}\pagestyle{empty}\begin{document}" + text + r"\end{document}"
+    )
+    subprocess.run(["bash", folder / "compile.sh"], check=True)
+    (report / guard.MAP).parent.mkdir(exist_ok=True)
+    shutil.copy(folder / "build/main.pdf", report / guard.MAP)
+
+
+def test_actual_tex_final_accepts_only_the_recorded_results_and_map(tmp_path, engine):
+    report = finished_report(tmp_path)
+    results = tmp_path / "results.json"
+    draw_map(report, r"Loss of \pounds 7401 to gain of \pounds 7402")
+    subprocess.run([sys.executable, "report/make_macros.py", "results.json"], cwd=tmp_path, check=True)
+    commit_record(tmp_path, results)
     section = report / "sections/results.tex"
     clean = section.read_text()
     section.write_text(clean + "\n" + r"Mean gain \pounds 7399.")
@@ -211,10 +367,18 @@ def test_actual_tex_final_rejects_stale_text_with_unchanged_results(tmp_path, en
     section.write_text(clean)
     pdf = report / "build/main.pdf"
     assert "7399" in guard.read_build(pdf)[0]
-    command = ["bash", "scripts/check_report.sh", "--pdf", pdf, "--final"]
-    stale = subprocess.run(command, cwd=tmp_path, capture_output=True, text=True)
+    stale = run_final(tmp_path, pdf)
     assert stale.returncode == 1
     assert stale.stderr.splitlines() == ["FAIL: supplied PDF text differs from a fresh build of the current report"]
-    assert "7399" in guard.read_build(pdf)[0]
     subprocess.run(["bash", "report/compile.sh"], cwd=tmp_path, check=True)
-    subprocess.run(command, cwd=tmp_path, check=True)
+    # The legend's amounts print in the report and do not fail the check.
+    assert "7402" in guard.read_build(pdf)[0]
+    accepted = run_final(tmp_path, pdf)
+    assert accepted.returncode == 0, accepted.stderr
+
+    # A map that says it is illustrative fails even if its hash is recorded.
+    draw_map(report, "ILLUSTRATIVE DATA")
+    commit_record(tmp_path, results)
+    subprocess.run(["bash", "report/compile.sh"], cwd=tmp_path, check=True)
+    marked = run_final(tmp_path, pdf)
+    assert marked.returncode == 1 and "unfinished PDF: Illustrative" in marked.stderr
