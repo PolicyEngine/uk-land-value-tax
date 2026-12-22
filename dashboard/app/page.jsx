@@ -74,29 +74,37 @@ function Dashboard() {
               The model excludes domestic rates in Northern Ireland.
             </p>
           ) : (
-            <p className="mb-3 text-[1.05rem] leading-relaxed text-slate-600">
-              PolicyEngine estimates the revenue and distributional effects of
-              replacing council tax with an annual land value tax in the UK.
-              Explore the reform results, land-value baseline, and modelling
-              assumptions in one place. Replacing council tax with a land value
-              tax is already part of the UK policy debate — the{" "}
-              <a
-                href="https://commonslibrary.parliament.uk/research-briefings/sn06558/"
-                target="_blank"
-                rel="noreferrer"
-              >
-                House of Commons Library
-              </a>{" "}
-              notes longstanding support for the idea, and the{" "}
-              <a
-                href="https://www.greenparty.org.uk/app/uploads/2024/06/Green-Party-2024-General-Election-Manifesto-Long-version-with-cover.pdf"
-                target="_blank"
-                rel="noreferrer"
-              >
-                Green Party&apos;s 2024 manifesto
-              </a>{" "}
-              backs a long-term transition.
-            </p>
+            <>
+              <p className="mb-3 text-[1.05rem] leading-relaxed text-slate-600">
+                PolicyEngine estimates the revenue and distributional effects of
+                replacing council tax with an annual land value tax in the UK.
+                Explore the reform results, land-value baseline, and modelling
+                assumptions in one place. Replacing council tax with a land value
+                tax is already part of the UK policy debate — the{" "}
+                <a
+                  href="https://commonslibrary.parliament.uk/research-briefings/sn06558/"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  House of Commons Library
+                </a>{" "}
+                notes longstanding support for the idea, and the{" "}
+                <a
+                  href="https://www.greenparty.org.uk/app/uploads/2024/06/Green-Party-2024-General-Election-Manifesto-Long-version-with-cover.pdf"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Green Party&apos;s 2024 manifesto
+                </a>{" "}
+                backs a long-term transition.
+              </p>
+              <p className="text-sm leading-relaxed text-slate-500">
+                <strong>As of 1 May 2026.</strong>{" "}
+                These results come from PolicyEngine UK (policyengine-uk, model
+                version not recorded) and the 2023-24 enhanced Family Resources
+                Survey. Later changes to the model aren&apos;t included.
+              </p>
+            </>
           )}
         </div>
 
