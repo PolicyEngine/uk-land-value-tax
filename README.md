@@ -107,9 +107,9 @@ The pipeline checks model regions against the assigned area's region and transla
 
 #### How each household's change is added up
 
-A household's change is the sum of the taxes and benefits the swap moves, added in 64-bit floats. Every other tax and benefit in household net income must be identical in both runs for every household. The run stops and writes nothing if one of these checks fails for any household:
+A household's change is the sum of the taxes and benefits the swap moves, added in 64-bit floats. Everything else in household net income (every other tax and benefit, market income and pension contributions) must be identical in both runs for every household. The run stops and writes nothing if one of these checks fails for any household:
 
-- A tax or benefit outside the swap changed. The error names it.
+- Something outside the swap changed. The error names it.
 - The added-up change differs from the change in the model's own net income by more than £1, or by more than the model's 32-bit rounding can explain if that is larger.
 - The change differs from the replaced taxes less the rate times the household's land by more than £1, or by more than the 32-bit rounding of its land value tax and replaced stamp duty can explain if that is larger. The table records the largest difference.
 
