@@ -174,6 +174,8 @@ def publish(
     if INTERNAL_DIR_NAME in Path(public_dir).expanduser().resolve().parts:
         raise OutputLocationError("write the public table outside .internal/")
     deferral = load_deferral(transition_params) if transition_params else None
+    if not deferral and (Path(public_dir) / "transitions.csv").exists():
+        raise ValueError("remove the old transitions.csv, which these results wouldn't match")
     manifest = load_manifest(manifest_path)
     # Refuse before the long run, not after it.
     if not manifest.illustrative and not confirm_public:

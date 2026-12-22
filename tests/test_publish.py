@@ -220,11 +220,11 @@ DEFERRAL_VARIANTS = {
 
 
 @pytest.mark.parametrize("variant", DEFERRAL_VARIANTS)
-@pytest.mark.parametrize("seed", range(4))
-def test_nothing_withheld_can_be_solved_for_from_both_files(tmp_path, seed, variant):
+def test_nothing_withheld_can_be_solved_for_from_both_files(tmp_path, variant):
     design = deferral_design(tmp_path, **DEFERRAL_VARIANTS[variant])
-    checked, shown = solve_from_both_files(seed, design)
-    assert checked and shown
+    counts = np.array([solve_from_both_files(seed, design) for seed in range(4)])
+    # One dataset may have nothing to check, but not all four.
+    assert (counts.sum(axis=0) > 0).all()
 
 
 def solve_from_both_files(seed, design):
@@ -258,6 +258,14 @@ def solve_from_both_files(seed, design):
                 rows = rows.loc[(rows["reform"] == reform) & (rows["outcome"] == outcome)]
                 rows = rows.loc[rows["tier"] != "withheld", ["level", "area_code"]]
                 return [(atoms[level] == code).to_numpy(float) for level, code in rows.to_numpy()]
+
+            # Count the households behind each difference directly, so that the
+            # figures checked below don't rest on the code's own arrays.
+            sources = pd.Series(result.arrays["source_household_id"])[differs]
+            for level in codes.columns.drop("constituency"):
+                tiers = estimates[level, f"{scenario}.deferral.{difference}"].family_tiers(family)
+                for code, count in sources.groupby(codes.loc[differs, level]).nunique().items():
+                    assert count >= 10 or tiers[code] == "withheld"
 
             known = [np.concatenate([row, none]) for row in shown(static, scenario)]
             if family == "change":
@@ -523,9 +531,6 @@ def test_deferral_goes_to_its_own_file_and_leaves_the_static_one_alone(tmp_path)
     )
     assert all(each["params"]["illustrative"] for each in transitions)
     assert transitions[0]["params_sha256"] == sha256_of(PARAMS / "deferral.json")
-    # Results written later without the option wouldn't match the old file.
-    with pytest.raises(ValueError, match="remove the old transitions.csv"):
-        write_table(results, MANIFEST, output_dir=tmp_path / "both", **options)
 
 
 def test_a_deferral_file_that_names_a_swap_covers_only_that_one(tmp_path):
@@ -563,9 +568,13 @@ def test_the_command_withholds_everything_from_three_survey_households(tmp_path,
     ]
     assert cli.main([*command, "--transition-params", str(tmp_path / "missing")]) == 2
     assert not (tmp_path / "out").exists()
+    assert cli.main(command) == 0
+    assert not (tmp_path / "out" / "transitions.csv").exists()
     assert cli.main([*command, "--transition-params", str(PARAMS)]) == 0
     deferral = pd.read_csv(tmp_path / "out" / "transitions.csv")
     assert set(deferral["tier"]) == {"withheld"}
+    # Results written later without the option wouldn't match that file.
+    assert cli.main(command) == 2
     frame = pd.read_csv(tmp_path / "out" / "results.csv")
     assert set(frame.loc[frame["level"] == "national", "tier"]) == {"withheld"}
     [support] = (tmp_path / ".internal").iterdir()

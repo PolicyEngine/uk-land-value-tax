@@ -641,8 +641,6 @@ def write_table(
     """
     if not manifest.illustrative and not confirm_public:
         raise ValueError("real results need --confirm-public")
-    if not deferral and (Path(output_dir) / "transitions.csv").exists():
-        raise ValueError("remove the old transitions.csv, which these results wouldn't match")
     settings = DisclosureSettings()
     frame, _ = build_table(
         results, year=year, constituency_names=constituency_names, settings=settings
