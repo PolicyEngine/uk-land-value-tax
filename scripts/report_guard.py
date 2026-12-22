@@ -54,7 +54,7 @@ EXPLAINED = re.compile(
 )
 BIBLIOGRAPHIC = re.compile(
     r"\b(?:21st century|FOI-\d{4}-\d{4}|(?:IFS )?Report (?:No\. )?R?\d+"
-    r"|(?:Microcosm issue|Microcosm draft|UK land value tax draft|workstream) \d+"
+    r"|(?:Microcosm issue|Microcosm pull request|UK land value tax draft|workstream) \d+"
     r"|(?:vol(?:ume)?\.?|issue|no\.|pages?|pp?\.) \d+(?:[–-]\d+)?"
     r"|\d+\(\d+\)[,:] \d+[–-]\d+)\b", re.I
 )

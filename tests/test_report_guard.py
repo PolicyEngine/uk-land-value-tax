@@ -54,6 +54,7 @@ def test_allowance_is_exact_used_once_and_explained():
     "References\nSmith (2025). Vol. 9, issue 4, pp. 32–50. Report No. 700.",
     "References\nSmith (2025). Journal, 12(3): 104–108.",
     "References\nJones 2025 pp. 31–32.",
+    "References\nPolicyEngine (2026f). Microcosm pull request 2115.",
 ])
 def test_explained_numbers(text):
     assert guard.amount_problems(text, {}) == []
@@ -63,7 +64,7 @@ def test_explained_numbers(text):
     "7", "650 homes", "650 constituencies", "12 UK regions", "632 seats",
     "12 households", "0.783", "10 to 1", "18 seats",
     "£2025", "2026 bps", "2026p", "2026 pp", "in pounds: 7315", "GBP: 7314",
-    "Table 1: Change\nNorth  1  5  10", "Report 900", "References\nSmith (2024). Gain 7314.",
+    "Table 1: Change\nNorth  1  5  10", "Report 900", "References\nMicrocosm draft 2115.", "References\nSmith (2024). Gain 7314.",
     "The figure 0.78", "Figure 47.6", "A table 0.37", "Section 0.56",
 ])
 def test_similar_looking_results_are_not_exceptions(text):
