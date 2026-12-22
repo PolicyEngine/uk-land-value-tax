@@ -32,6 +32,8 @@ Definitions of the fields that need one:
   it would overstate the revenue replaced.
 * ``land_value`` includes direct and company holdings by default.
   ``direct_land_value`` always holds the directly owned part.
+* ``supplied_home_land`` is main-home land the dataset supplies. The rest of a
+  household's property land comes from policyengine-uk's regional shares.
 * ``sdlt_annualised`` is residential household SDLT on the dataset's annual
   draw. Scenario B also replaces the residential part of corporate SDLT.
 * ``is_pension_age`` is true when any member of the household is of state
@@ -89,6 +91,10 @@ from .swap import (
     reform_parameters,
     revenue_neutral_swap,
 )
+
+HOME_LAND = "main_residence_land_value"
+HOME_LAND_SUPPLIED = "main_residence_land_value_supplied"
+REGIONAL_LAND_SHARES = "household.wealth.land.intensity.property_wealth_by_region"
 
 NORTHERN_IRELAND_OPTIONS = ("replace_domestic_rates", "exclude")
 DEFAULT_NORTHERN_IRELAND = "exclude"
@@ -183,8 +189,9 @@ class Engine(Protocol):
         dataset_path: Path,
         *,
         year: int,
-        dataset_year: int,
+        dataset_year: int | None,
         reform: Mapping[str, object] | None,
+        home_land_factor: float = 1.0,
     ) -> EngineRun: ...
 
 
@@ -229,9 +236,9 @@ class _PolicyEngineUKRun:
 class PolicyEngineUKEngine:
     """policyengine-uk's Microsimulation over a local HDF5 household dataset.
 
-    Reads the ``person``, ``benunit`` and ``household`` tables the way
-    policyengine.py's UK model does, and applies a reform as parameter values
-    over the analysis year.
+    policyengine-uk loads the file itself, so the file's own year and its
+    declarations (such as whether savings interest includes ISA interest) hold.
+    A reform applies as parameter values over the analysis year.
     """
 
     def run(
@@ -239,8 +246,9 @@ class PolicyEngineUKEngine:
         dataset_path: Path,
         *,
         year: int,
-        dataset_year: int,
+        dataset_year: int | None,
         reform: Mapping[str, object] | None,
+        home_land_factor: float = 1.0,
     ) -> EngineRun:
         try:
             from policyengine_uk import Microsimulation
@@ -251,20 +259,29 @@ class PolicyEngineUKEngine:
                 "at the version the release manifest pins."
             ) from exc
 
-        with pd.HDFStore(Path(dataset_path), mode="r") as store:
-            person = store["person"]
-            benunit = store["benunit"]
-            household = store["household"]
-        dataset = UKSingleYearDataset(
-            person=person,
-            benunit=benunit,
-            household=household,
-            fiscal_year=dataset_year,
-        )
+        dataset = UKSingleYearDataset(file_path=str(dataset_path))
+        file_year = int(str(dataset.time_period)[:4])
+        if dataset_year is not None and dataset_year != file_year:
+            raise ValueError(
+                f"the manifest's dataset_year is {dataset_year}, but the file holds {file_year}"
+            )
+        household = dataset.household.copy()
+        parameters = dict(reform or {})
+        if home_land_factor != 1:
+            if HOME_LAND in household:
+                scaled = household.assign(**{HOME_LAND: household[HOME_LAND] * home_land_factor})
+                dataset.household = scaled
+            shares = import_module("policyengine_uk.system").system.parameters(
+                f"{year}-01-01"
+            ).household.wealth.land.intensity.property_wealth_by_region
+            parameters |= {
+                f"{REGIONAL_LAND_SHARES}.{region}": float(shares[region]) * home_land_factor
+                for region in (*MODEL_REGION_CODES, "UNKNOWN")
+            }
         kwargs: dict = {"dataset": dataset}
-        if reform:
+        if parameters:
             window = f"{year}-01-01.{year}-12-31"
-            kwargs["reform"] = {path: {window: value} for path, value in reform.items()}
+            kwargs["reform"] = {path: {window: value} for path, value in parameters.items()}
         return _PolicyEngineUKRun(Microsimulation(**kwargs), year, household)
 
 
@@ -297,6 +314,13 @@ class SimulationResult:
     closed_form_gap: float
     land_variable: str
     northern_ireland: str
+    home_land_factor: float = 1.0
+
+    @property
+    def supplied_home_land_share(self) -> float:
+        """Share of the land base that is main-home land supplied by the dataset."""
+        supplied = fsum(self.arrays["weight"] * self.arrays["supplied_home_land"])
+        return supplied / self.swap.land_base
 
     @property
     def company_land_share(self) -> float:
@@ -444,6 +468,8 @@ def baseline_arrays(run: EngineRun, clone_id_multiplier: int | None, land_variab
             "region": region,
             "source_household_id": source_ids,
             "land_value": np.asarray(run.calculate(land_variable), dtype=np.float64),
+            "supplied_home_land": household_values(run, HOME_LAND)
+            * (household_values(run, HOME_LAND_SUPPLIED) != 0),
             "head_age": head_ages(run),
             "tenure": np.array(tenure, dtype=object),
             "is_pension_age": np.asarray(run.calculate("is_SP_age"), dtype=np.float64) > 0,
@@ -562,11 +588,12 @@ def simulate(
     engine: Engine | None = None,
     land_variable: str = DEFAULT_LAND_VARIABLE,
     northern_ireland: str = DEFAULT_NORTHERN_IRELAND,
+    home_land_factor: float = 1.0,
 ) -> SimulationResult:
     """Run one scenario against a verified release. Tested on synthetic data only."""
     return simulate_scenarios(
         release, (scenario,), year=year, engine=engine, land_variable=land_variable,
-        northern_ireland=northern_ireland,
+        northern_ireland=northern_ireland, home_land_factor=home_land_factor,
     )[0]
 
 
@@ -578,15 +605,27 @@ def simulate_scenarios(
     engine: Engine | None = None,
     land_variable: str = DEFAULT_LAND_VARIABLE,
     northern_ireland: str = DEFAULT_NORTHERN_IRELAND,
+    home_land_factor: float = 1.0,
 ) -> list[SimulationResult]:
-    """Use one UK baseline for every reform and restrict both sides of each swap."""
+    """Use one UK baseline for every reform and restrict both sides of each swap.
+
+    ``home_land_factor`` scales property land in every run: supplied main-home
+    land and policyengine-uk's regional shares. Land owned separately and
+    company land stay as they are.
+    """
+    if not (np.isfinite(home_land_factor) and home_land_factor > 0):
+        raise ValueError("the home land factor must be finite and positive")
     if northern_ireland == "replace_domestic_rates":
         raise NotImplementedError("replace_domestic_rates is not built yet")
     if northern_ireland != "exclude":
         raise ValueError("unknown Northern Ireland setting")
     engine = engine or PolicyEngineUKEngine()
     manifest = release.manifest
-    run_args = {"year": year, "dataset_year": manifest.dataset_year or year}
+    run_args = {
+        "year": year,
+        "dataset_year": manifest.dataset_year,
+        "home_land_factor": home_land_factor,
+    }
     baseline = engine.run(release.dataset_path, **run_args, reform=None)
     uk = baseline_arrays(baseline, manifest.clone_id_multiplier, land_variable)
     council_tax_terms = baseline.terms_dropped_by(ABOLISH_COUNCIL_TAX)
@@ -627,7 +666,9 @@ def simulate_scenarios(
         arrays["land_value_tax"] = np.asarray(reformed.calculate("LVT"), dtype=float)[included]
         swap = swap.with_modelled_revenue(arrays["weight"], arrays["land_value_tax"])
         gap = closed_form_gap(change, swap, sdlt)
-        results.append(SimulationResult(arrays, swap, gap, land_variable, northern_ireland))
+        results.append(SimulationResult(
+            arrays, swap, gap, land_variable, northern_ireland, home_land_factor
+        ))
         del reformed
         gc.collect()
     return results

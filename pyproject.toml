@@ -18,7 +18,7 @@ dependencies = [
 [project.optional-dependencies]
 simulation = [
   "policyengine",
-  "policyengine-uk>=2.175.0",
+  "policyengine-uk>=3.11.0",
 ]
 dev = [
   "hypothesis>=6.100",

@@ -60,6 +60,13 @@ def build_parser() -> argparse.ArgumentParser:
         default=DEFAULT_LAND_VARIABLE,
     )
     constituencies.add_argument(
+        "--home-land-factor", type=float, default=1.0,
+        help=(
+            "Scale land under property, not separately owned or company land. "
+            "0.933 gives route (b) of the national land level."
+        ),
+    )
+    constituencies.add_argument(
         "--scenario", choices=sorted(SCENARIOS), default="A",
         help="A replaces council tax. B also replaces residential stamp duty land tax.",
     )
@@ -83,6 +90,7 @@ def run_constituencies(args: argparse.Namespace) -> int:
             output_dir=args.output_dir,
             land_variable=args.land_variable,
             northern_ireland=args.northern_ireland,
+            home_land_factor=args.home_land_factor,
         )
     except (ValueError, ReleaseVerificationError, NotImplementedError) as error:
         print(f"error: {error}", file=sys.stderr)

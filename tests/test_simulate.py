@@ -3,7 +3,6 @@
 import importlib.util
 import sys
 import weakref
-from contextlib import nullcontext
 from dataclasses import replace
 from types import ModuleType, SimpleNamespace
 
@@ -48,6 +47,7 @@ HOUSEHOLD_ARRAY_FIELDS = {
     "sdlt_annualised",
     "land_value",
     "direct_land_value",
+    "supplied_home_land",
     "equivalised_net_income",
     "household_wealth",
     "income_tenth",
@@ -156,6 +156,7 @@ def test_simulate_solves_the_rate_and_runs_the_matching_reform(tmp_path):
         "year": 2026,
         "dataset_year": 2023,
         "reform": None,
+        "home_land_factor": 1.0,
     }
     reform = engine.calls[1]["reform"]
     assert reform["gov.contrib.abolish_council_tax"]
@@ -900,30 +901,75 @@ def test_uk_adapter_reads_variables_and_corporate_revenues_for_its_year():
     assert asked == ["2028", ("pension_contributions", 2028, "household"), ("age", 2028, "person")]
 
 
-def test_the_real_engine_gets_the_dataset_year_and_a_reform_for_the_analysis_year(monkeypatch):
-    # Stand-ins for the engine package and the data file.
+def fake_engine_package(monkeypatch, household):
+    """Stand-ins for the engine package and its file loader."""
     package, data = ModuleType("policyengine_uk"), ModuleType("policyengine_uk.data")
-    simulations = []
+    simulations, paths = [], []
+
+    def load(file_path):
+        paths.append(file_path)
+        return SimpleNamespace(time_period="2023", household=household.copy())
+
     package.Microsimulation = lambda **kwargs: simulations.append(kwargs)
-    data.UKSingleYearDataset = lambda **kwargs: kwargs
+    data.UKSingleYearDataset = load
     monkeypatch.setitem(sys.modules, "policyengine_uk", package)
     monkeypatch.setitem(sys.modules, "policyengine_uk.data", data)
-    tables = {name: pd.DataFrame() for name in ("person", "benunit", "household")}
-    monkeypatch.setattr(pd, "HDFStore", lambda path, mode: nullcontext(tables))
-    for reform in (None, {"a.b": 0.01}):
-        PolicyEngineUKEngine().run("x.h5", year=2026, dataset_year=2023, reform=reform)
+    return simulations, paths
+
+
+def test_the_real_engine_loads_the_file_and_reforms_the_analysis_year(monkeypatch):
+    simulations, paths = fake_engine_package(monkeypatch, pd.DataFrame({"household_id": [1]}))
+    for dataset_year, reform in ((None, None), (2023, {"a.b": 0.01})):
+        PolicyEngineUKEngine().run("x.h5", year=2026, dataset_year=dataset_year, reform=reform)
     baseline, reformed = simulations
-    assert baseline["dataset"]["fiscal_year"] == reformed["dataset"]["fiscal_year"] == 2023
+    assert paths == ["x.h5", "x.h5"]
     assert "reform" not in baseline
     assert reformed["reform"] == {"a.b": {"2026-01-01.2026-12-31": 0.01}}
 
 
-def test_without_a_dataset_year_the_engine_gets_the_analysis_year(tmp_path):
+def test_the_real_engine_refuses_a_year_that_differs_from_the_file(monkeypatch):
+    simulations, _ = fake_engine_package(monkeypatch, pd.DataFrame({"household_id": [1]}))
+    with pytest.raises(ValueError, match="dataset_year is 2024, but the file holds 2023"):
+        PolicyEngineUKEngine().run("x.h5", year=2026, dataset_year=2024, reform=None)
+    assert not simulations
+
+
+def test_a_manifest_without_a_dataset_year_leaves_the_year_to_the_file(tmp_path):
     release = synthetic_release(tmp_path)
     release = replace(release, manifest=replace(release.manifest, dataset_year=None))
     engine = SyntheticEngine()
     simulate(release, SCENARIOS["A"], year=2026, engine=engine)
-    assert [call["dataset_year"] for call in engine.calls] == [2026, 2026]
+    assert [call["dataset_year"] for call in engine.calls] == [None, None]
+
+
+def test_the_supplied_share_counts_only_flagged_home_land(tmp_path):
+    engine = SyntheticEngine()
+    # An amount without the flag isn't used by the model, so it doesn't count.
+    engine.households.loc[2, "main_residence_land_value"] = 90_000.0
+    result = simulate(synthetic_release(tmp_path), SCENARIOS["A"], year=2026, engine=engine)
+    # Two clones of weight 10, each with £200,000 supplied.
+    assert result.supplied_home_land_share == pytest.approx(
+        2 * 10 * 200_000 / result.swap.land_base
+    )
+
+
+def test_the_home_land_factor_reaches_every_run(tmp_path):
+    engine = SyntheticEngine()
+    result = simulate(
+        synthetic_release(tmp_path), SCENARIOS["A"], year=2026, engine=engine,
+        home_land_factor=0.933,
+    )
+    assert result.home_land_factor == 0.933
+    assert [call["home_land_factor"] for call in engine.calls] == [0.933, 0.933]
+
+
+@pytest.mark.parametrize("factor", [0.0, -1.0, float("nan"), float("inf")])
+def test_an_unusable_home_land_factor_is_refused(tmp_path, factor):
+    engine = SyntheticEngine()
+    with pytest.raises(ValueError, match="home land factor"):
+        simulate(synthetic_release(tmp_path), SCENARIOS["A"], year=2026, engine=engine,
+                 home_land_factor=factor)
+    assert not engine.calls
 
 
 def test_northern_ireland_is_excluded_from_both_sides_of_the_swap(tmp_path):

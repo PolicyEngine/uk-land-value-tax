@@ -82,6 +82,9 @@ def synthetic_microcosm_households() -> tuple[pd.DataFrame, pd.DataFrame]:
                     "non_residential_sdlt": 0.0,
                     "corporate_sdlt": 0.0,
                     "household_land_value": land,
+                    # The first household's home land is supplied by the dataset.
+                    "main_residence_land_value": 200_000.0 if source_id == 1 else 0.0,
+                    "main_residence_land_value_supplied": source_id == 1,
                     "corporate_land_value": 1_000.0,
                     "household_gross_income": gross,
                 }
@@ -189,13 +192,14 @@ class SyntheticEngine:
         self.reform_households = reform_households
         self.calls = []
 
-    def run(self, dataset_path, *, year, dataset_year, reform):
+    def run(self, dataset_path, *, year, dataset_year, reform, home_land_factor=1.0):
         self.calls.append(
             {
                 "dataset_path": dataset_path,
                 "year": year,
                 "dataset_year": dataset_year,
                 "reform": None if reform is None else dict(reform),
+                "home_land_factor": home_land_factor,
             }
         )
         households = self.households
