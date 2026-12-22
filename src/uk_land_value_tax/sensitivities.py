@@ -7,8 +7,9 @@ council tax (scenario ``"A"``) or council tax plus stamp duty land tax
 losses depends on two of that analysis's choices:
 
 1. **Valuation basis.** Tax the annual rental value of land instead of its
-   capital value. Rental value is land value times a yield that varies by
-   region and is the same for every household within a region.
+   capital value. Rental value is land value times a yield: the region's
+   yield for land the household owns directly, and one national yield for
+   land it holds through companies, which could be anywhere.
 2. **Capitalisation.** A share ``theta`` of the tax's present value falls
    into land prices, so the tax base shrinks and the revenue-neutral rate
    has to rise.
@@ -24,7 +25,9 @@ constituency aggregator can tabulate like any other.
 Inputs follow the shared household-array contract: a dict of equal-length
 numpy arrays, one entry per household (clones included), with at least
 ``weight``, ``land_value`` and ``council_tax``, and ``sdlt_annualised`` and
-``residential_corporate_sdlt`` for scenario ``"B"``. ``council_tax`` is net of
+``residential_corporate_sdlt`` for scenario ``"B"``. Regional parameters also
+need ``region`` and ``direct_land_value``; the rest of ``land_value`` is land
+held through companies. ``council_tax`` is net of
 council tax reduction, so it is negative where the reduction exceeds the bill.
 :func:`validate_household_arrays` checks only the fields this module uses.
 
@@ -60,7 +63,14 @@ CORPORATE_SDLT = "residential_corporate_sdlt"
 Scenario B needs it unless the caller passes ``allow_missing_corporate_sdlt``."""
 
 NUMERIC_FIELDS = frozenset(
-    {"weight", "land_value", "council_tax", "sdlt_annualised", CORPORATE_SDLT}
+    {
+        "weight",
+        "land_value",
+        "direct_land_value",
+        "council_tax",
+        "sdlt_annualised",
+        CORPORATE_SDLT,
+    }
 )
 SIGNED_FIELDS = frozenset({"council_tax"})
 TEXT_FIELDS = frozenset({"region"})
@@ -90,6 +100,10 @@ DEFAULT_ZERO_BAND = 1.0
 MAX_CONTRACTION = 0.9
 """Largest contraction modulus the capitalisation solver accepts (see
 :func:`solve_capitalised_rate`)."""
+
+LAND_RTOL = 1e-6
+"""Direct and total land may differ by this share of the total and still count
+as equal. The simulation's 32-bit floats round each of them."""
 
 PAYMENT_ROUNDOFF = 1e-12
 """Rounding allowed in a calculated payment, as a share of it. The solver
@@ -245,6 +259,22 @@ def _region_lookup(
     return np.array([by_name[name] for name in names], dtype=np.float64)
 
 
+def _company_land(data: Mapping[str, np.ndarray]) -> np.ndarray:
+    """Land each household holds through companies: total less direct land."""
+    land, direct = data["land_value"], data["direct_land_value"]
+    company = land - direct
+    if np.any(company < -LAND_RTOL * land):
+        raise SensitivityInputError("direct_land_value must not exceed land_value")
+    return np.where(company > LAND_RTOL * land, company, 0.0)
+
+
+def _need_company_value(value: object, company_land: np.ndarray, name: str) -> None:
+    if value is None and np.any(company_land > 0):
+        raise SensitivityInputError(
+            f"some land is held through companies; pass one national {name} for it"
+        )
+
+
 # ---------------------------------------------------------------------------
 # Revenue-neutral swap on any base
 # ---------------------------------------------------------------------------
@@ -260,6 +290,9 @@ class SwapResult:
     paid) and ``net_change`` (replaced minus tax; positive means better off).
     ``revenue`` is the weighted total replaced, which the tax raises exactly.
     ``replaced_taxes`` names the household fields in ``replaced``.
+    ``illustrative`` says whether the parameters are placeholders rather than
+    estimates; None means the caller didn't say. The capital basis has no
+    parameters, so it is False there. It says nothing about the households.
     """
 
     basis: str
@@ -271,6 +304,7 @@ class SwapResult:
     tax: np.ndarray
     replaced: np.ndarray
     net_change: np.ndarray
+    illustrative: bool | None = False
 
 
 def revenue_neutral_rate(
@@ -359,16 +393,20 @@ def validate_yields(yields: Mapping[str, float]) -> dict[str, float]:
     checked: dict[str, float] = {}
     for region, value in yields.items():
         if not isinstance(region, str):
-            raise SensitivityInputError("yield keys must be region codes")
-        if not _is_real_number(value):
-            raise SensitivityInputError(f"yield for {region} must be a number")
-        number = float(value)
-        if not math.isfinite(number) or not 0 < number <= MAX_ANNUAL_RATE:
-            raise SensitivityInputError(
-                f"yield for {region} must be in (0, {MAX_ANNUAL_RATE}]; got {value}"
-            )
-        checked[region] = number
+            raise SensitivityInputError("yield keys must be region names or codes")
+        checked[region] = _check_yield(value, region)
     return checked
+
+
+def _check_yield(value: object, place: str) -> float:
+    if not _is_real_number(value):
+        raise SensitivityInputError(f"yield for {place} must be a number")
+    number = float(value)
+    if not math.isfinite(number) or not 0 < number <= MAX_ANNUAL_RATE:
+        raise SensitivityInputError(
+            f"yield for {place} must be in (0, {MAX_ANNUAL_RATE}]; got {value}"
+        )
+    return number
 
 
 def rental_basis_swap(
@@ -376,17 +414,21 @@ def rental_basis_swap(
     yields: Mapping[str, float],
     scenario: str = "A",
     *,
+    company_yield: float | None = None,
+    illustrative: bool | None = None,
     allow_missing_corporate_sdlt: bool = False,
 ) -> SwapResult:
     """A flat annual rate on land rental value instead of capital value.
 
-    Assumptions: each household's land rental value is its land value times
-    its region's yield, so every household in a region has the same ratio
-    of rent to capital value; the rate is re-solved so the rental base raises
-    the same revenue as the static swap. The rate is a share of annual rental
-    value and is not comparable in size to the capital-value rate.
+    Assumptions: a household's directly owned land has its region's yield,
+    including any that lies in another region. Land it holds through companies
+    has the national ``company_yield``, because where a shareholder lives says
+    nothing about where the company's land is. ``company_yield`` is needed
+    whenever there is such land. The rate is re-solved so the rental base
+    raises the same revenue as the static swap. The rate is a share of annual
+    rental value and is not comparable in size to the capital-value rate.
 
-    With the same yield in every region the rental tax is the capital tax
+    With the same yield in every region and for company land the rental tax is the capital tax
     rescaled, so each household's tax and net change equal the static swap's.
     Differences come only from yields that vary between regions: a region
     with a high yield carries more of the tax than under the capital basis.
@@ -394,18 +436,32 @@ def rental_basis_swap(
     taxes = replaced_fields(
         arrays, scenario, allow_missing_corporate_sdlt=allow_missing_corporate_sdlt
     )
-    data = validate_household_arrays(arrays, ("weight", "land_value", *taxes, "region"))
+    data = validate_household_arrays(
+        arrays, ("weight", "land_value", *taxes, "region", "direct_land_value")
+    )
     household_yield = _region_lookup(data["region"], validate_yields(yields), "yield")
-    land = data["land_value"]
-    base = land * household_yield
+    land, company = data["land_value"], _company_land(data)
+    _need_company_value(company_yield, company, "company_yield")
+    if company_yield is None:
+        company_yield = household_yield[0]
+    company_yield = _check_yield(company_yield, "company land")
+    base = (land - company) * household_yield + company * company_yield
     replaced = replaced_revenue(data, taxes)
-    if np.all(household_yield == household_yield[0]):
+    one_yield = np.all(household_yield == household_yield[0]) and (
+        company_yield == household_yield[0] or not np.any(company)
+    )
+    if one_yield:
         # The common yield cancels out. Keep static payments bit for bit.
         static = _swap("capital", scenario, taxes, data["weight"], land, replaced)
         return replace(
-            static, basis="rental", base=base, rate=static.rate / float(household_yield[0])
+            static,
+            basis="rental",
+            base=base,
+            rate=static.rate / float(household_yield[0]),
+            illustrative=illustrative,
         )
-    return _swap("rental", scenario, taxes, data["weight"], base, replaced)
+    swap = _swap("rental", scenario, taxes, data["weight"], base, replaced)
+    return replace(swap, illustrative=illustrative)
 
 
 def _read_parameter_file(
@@ -433,18 +489,25 @@ def _read_parameter_file(
 
 def load_rental_yields(
     path: Path | str | None = None, *, allow_illustrative: bool = False
-) -> dict[str, float]:
-    """Read regional yields from a parameter file.
+) -> dict[str, object]:
+    """Read regional yields and the company land yield from a parameter file.
 
-    The file is a JSON object with ``illustrative`` (bool) and ``yields``
-    (region code to annual yield). Files marked illustrative load only with
+    The file is a JSON object with ``illustrative`` (bool), ``yields``
+    (region name or code to annual yield) and ``company_yield`` (one national
+    yield for land held through companies). The result has the same three keys,
+    so ``compare_valuation_bases(arrays, **load_rental_yields(path))`` passes
+    everything on. Files marked illustrative load only with
     ``allow_illustrative=True``, so synthetic test values cannot reach a real
     run by default. Outside a source checkout, pass an explicit path.
     """
     payload = _read_parameter_file(
         path, SYNTHETIC_RENTAL_YIELDS_PATH, allow_illustrative
     )
-    return validate_yields(payload.get("yields", {}))
+    return {
+        "illustrative": payload["illustrative"],
+        "yields": validate_yields(payload.get("yields", {})),
+        "company_yield": _check_yield(payload.get("company_yield"), "company land"),
+    }
 
 
 def load_capitalisation_params(
@@ -673,12 +736,21 @@ def compare_valuation_bases(
     scenario: str = "A",
     zero_band: float = DEFAULT_ZERO_BAND,
     *,
+    company_yield: float | None = None,
+    illustrative: bool | None = None,
     allow_missing_corporate_sdlt: bool = False,
 ) -> BasisComparison:
     """Run both bases and compare net changes (capital first, rental second)."""
     options = {"allow_missing_corporate_sdlt": allow_missing_corporate_sdlt}
     capital = capital_basis_swap(arrays, scenario, **options)
-    rental = rental_basis_swap(arrays, yields, scenario, **options)
+    rental = rental_basis_swap(
+        arrays,
+        yields,
+        scenario,
+        company_yield=company_yield,
+        illustrative=illustrative,
+        **options,
+    )
     weights = np.asarray(arrays["weight"], dtype=np.float64)
     return BasisComparison(
         capital=capital,

@@ -102,9 +102,13 @@ def synthetic_households(draw, min_size=1, max_size=25, max_static_rate=None):
             factor = target * float(np.dot(weight, land)) / replaced
             council_tax, sdlt = council_tax * factor, sdlt * factor
             corporate = corporate * factor
+    company_share = draw(
+        st.lists(st.sampled_from([0.0, 0.2, 1.0]), min_size=n, max_size=n)
+    )
     return {
         "weight": weight,
         "land_value": land,
+        "direct_land_value": land * (1.0 - np.array(company_share)),
         "council_tax": council_tax,
         "sdlt_annualised": sdlt,
         "residential_corporate_sdlt": corporate,
@@ -145,6 +149,7 @@ def two_region_synthetic_households():
     return {
         "weight": np.array([1.0, 1.0, 1.0, 1.0]),
         "land_value": np.array([100_000.0, 300_000.0, 100_000.0, 300_000.0]),
+        "direct_land_value": np.array([100_000.0, 300_000.0, 100_000.0, 300_000.0]),
         "council_tax": np.array([1_500.0, 1_500.0, 1_500.0, 1_500.0]),
         "sdlt_annualised": np.array([0.0, 0.0, 0.0, 0.0]),
         "residential_corporate_sdlt": np.array([0.0, 0.0, 0.0, 0.0]),
@@ -219,7 +224,7 @@ def test_both_bases_are_revenue_neutral(households, yields, scenario):
     for scale in WEIGHT_SCALES:
         data = scaled(households, scale)
         capital = capital_basis_swap(data, scenario)
-        rental = rental_basis_swap(data, yields, scenario)
+        rental = rental_basis_swap(data, yields, scenario, company_yield=0.04)
         for result in (capital, rental):
             assert_revenue_neutral(data, result, expected, scale)
             assert result.rate >= 0
@@ -238,7 +243,7 @@ def test_uniform_yields_give_the_capital_basis_net_changes(households, yield_, s
     for scale in WEIGHT_SCALES:
         data = scaled(households, scale)
         capital = capital_basis_swap(data, scenario)
-        rental = rental_basis_swap(data, uniform, scenario)
+        rental = rental_basis_swap(data, uniform, scenario, company_yield=yield_)
         np.testing.assert_array_equal(rental.tax, capital.tax)
         np.testing.assert_array_equal(rental.net_change, capital.net_change)
         assert rental.rate * yield_ == pytest.approx(capital.rate, rel=1e-9)
@@ -254,9 +259,11 @@ def test_uniform_yields_give_the_capital_basis_net_changes(households, yield_, s
 def test_valuation_bases_are_invariant_to_scaling_weights(
     households, yields, scenario, factor
 ):
-    base = compare_valuation_bases(households, yields, scenario)
+    base = compare_valuation_bases(households, yields, scenario, company_yield=0.04)
     for scale in (*WEIGHT_SCALES, factor):
-        other = compare_valuation_bases(scaled(households, scale), yields, scenario)
+        other = compare_valuation_bases(
+            scaled(households, scale), yields, scenario, company_yield=0.04
+        )
         for a, b in ((base.capital, other.capital), (base.rental, other.rental)):
             assert b.rate == pytest.approx(a.rate, rel=1e-9)
             np.testing.assert_allclose(
@@ -286,6 +293,42 @@ def test_rental_basis_moves_tax_toward_high_yield_regions():
     assert comparison.share_gain_to_loss == 0.0
     assert comparison.share_sign_flipped == pytest.approx(0.25)
     assert comparison.mean_absolute_shift == pytest.approx(750.0)
+
+
+def test_company_land_has_the_national_yield_wherever_its_owner_lives():
+    data = two_region_synthetic_households()
+    # The second household holds 200,000 of its 300,000 through companies.
+    data["direct_land_value"] = np.array([100_000.0, 100_000.0, 100_000.0, 300_000.0])
+    yields = {"NORTH_EAST": 0.02, "LONDON": 0.06}
+    with pytest.raises(SensitivityInputError, match="company_yield"):
+        rental_basis_swap(data, yields)
+    rental = rental_basis_swap(data, yields, company_yield=0.04)
+    # Base 2,000 + (2,000 + 8,000) + 6,000 + 18,000 = 36,000 for revenue 6,000.
+    np.testing.assert_allclose(rental.base, [2_000.0, 10_000.0, 6_000.0, 18_000.0])
+    assert rental.rate == pytest.approx(1 / 6)
+
+    data["region"] = np.array(["NORTH_EAST", "LONDON", "LONDON", "LONDON"])
+    moved = rental_basis_swap(data, yields, company_yield=0.04)
+    assert moved.base[1] == pytest.approx(6_000.0 + 8_000.0)
+
+    # A common regional yield is not a common yield if company land differs.
+    even = rental_basis_swap(data, dict.fromkeys(yields, 0.02), company_yield=0.04)
+    np.testing.assert_allclose(even.base, [2_000.0, 10_000.0, 2_000.0, 6_000.0])
+    assert weighted_total(data["weight"], even.tax) == pytest.approx(6_000.0)
+
+
+def test_direct_land_is_required_and_cannot_exceed_all_land():
+    data = two_region_synthetic_households()
+    yields = {"NORTH_EAST": 0.02, "LONDON": 0.06}
+    # Rounding in 32-bit floats does not count as company land.
+    data["direct_land_value"] = data["land_value"] * (1 + np.array([1, -1, 1, -1]) * 6e-8)
+    rental_basis_swap(data, yields)
+    data["direct_land_value"] = data["land_value"] * 1.01
+    with pytest.raises(SensitivityInputError, match="must not exceed"):
+        rental_basis_swap(data, yields)
+    del data["direct_land_value"]
+    with pytest.raises(SensitivityInputError, match="direct_land_value"):
+        rental_basis_swap(data, yields)
 
 
 def test_rental_basis_refuses_missing_or_bad_yields():
@@ -472,6 +515,7 @@ def synthetic_review_households(council_tax, weight):
     return {
         "weight": np.full(n, weight),
         "land_value": np.arange(1, n + 1) * 100_000.0,
+        "direct_land_value": np.arange(1, n + 1) * 100_000.0,
         "council_tax": np.array(council_tax, dtype=float),
         "region": np.array(list("ABC")[:n]),
     }
@@ -510,7 +554,7 @@ def test_regional_yields_preserve_static_ties_and_band_edges(weight):
     assert bases.comparison.share_sign_flipped == 0.0
 
     data = synthetic_review_households([1699, 1701], weight)
-    data["land_value"][:] = 100_000
+    data["land_value"][:] = data["direct_land_value"][:] = 100_000
     bases = compare_valuation_bases(data, {"A": 0.03, "B": 0.07})
     assert bases.comparison.share_gain_to_loss == 0.0
     assert bases.comparison.share_loss_to_gain == 0.0
@@ -520,13 +564,14 @@ def test_regional_yields_preserve_static_ties_and_band_edges(weight):
 def test_large_payments_preserve_small_ties_and_band_edges(weight):
     yields = {"A": 0.03, "B": 0.07}
     data = synthetic_review_households([27_199, 27_201], weight)
-    data["land_value"][:] = 1_600_000
+    data["land_value"][:] = data["direct_land_value"][:] = 1_600_000
     bases = compare_valuation_bases(data, yields)
     assert bases.comparison.share_sign_flipped == 0.0
 
     # Both static changes are exactly zero, so there is no order to correlate.
     data = synthetic_review_households([28_000, 56_000], weight)
     data["land_value"] *= 16
+    data["direct_land_value"] *= 16
     assert math.isnan(compare_valuation_bases(data, yields).comparison.rank_correlation)
 
     # An actual difference outside the payment margin still counts.
@@ -567,6 +612,7 @@ def test_rounding_near_the_contraction_limit_stays_inside_the_band():
     # weighted totals beyond a count of the operations on each payment.
     data = synthetic_review_households([223173.1, 770140.63475], 327.67)
     data["land_value"] = np.array([6_200_000.0, 34_711_000.0])
+    data["direct_land_value"] = data["land_value"]
     data["region"] = np.array(["B", "A"])
     swap = capitalisation_swap(data, {"A": 0.99, "B": 0.82}, 0.027)
     np.testing.assert_allclose(swap.net_change, [1.0, -1.0], rtol=1e-6)
@@ -958,12 +1004,15 @@ def test_committed_parameter_files_are_marked_illustrative_and_refused_by_defaul
 
 def test_synthetic_parameter_files_run_every_sensitivity():
     yields = load_rental_yields(allow_illustrative=True)
-    assert set(yields) == set(REGION_ORDER)
+    assert set(yields["yields"]) == set(REGION_ORDER)
     params = load_capitalisation_params(allow_illustrative=True)
     data = two_region_synthetic_households()
 
-    bases = compare_valuation_bases(data, yields)
+    bases = compare_valuation_bases(data, **yields)
     assert weighted_total(data["weight"], bases.rental.tax) == pytest.approx(6_000.0)
+    assert bases.rental.illustrative is True
+    assert bases.capital.illustrative is False
+    assert rental_basis_swap(data, yields["yields"]).illustrative is None
 
     runs = capitalisation_scenarios(data, params["theta_grid"], params["discount_rate"])
     assert [run.result.theta_bar for run in runs] == pytest.approx(params["theta_grid"])
@@ -976,8 +1025,13 @@ def test_synthetic_parameter_files_run_every_sensitivity():
 
 def test_loaders_read_a_non_illustrative_file_and_check_it(tmp_path):
     path = tmp_path / "yields.json"
+    payload = {"illustrative": False, "yields": {"LONDON": 0.04}, "company_yield": 0.03}
+    path.write_text(json.dumps(payload))
+    assert load_rental_yields(path) == payload
+
     path.write_text(json.dumps({"illustrative": False, "yields": {"LONDON": 0.04}}))
-    assert load_rental_yields(path) == {"LONDON": 0.04}
+    with pytest.raises(SensitivityInputError, match="yield for company land"):
+        load_rental_yields(path)
 
     path.write_text(json.dumps({"yields": {"LONDON": 0.04}}))
     with pytest.raises(SensitivityInputError, match="whether it is illustrative"):
