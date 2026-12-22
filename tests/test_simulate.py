@@ -23,6 +23,7 @@ from uk_land_value_tax.simulate import (
     PolicyEngineUKEngine,
     _PolicyEngineUKRun,
     closed_form_check,
+    modelled_change,
     simulate,
     source_household_ids,
     weighted_tenths,
@@ -146,13 +147,63 @@ def test_simulate_solves_the_rate_and_runs_the_matching_reform(tmp_path):
     assert abs(float(np.dot(weights, change))) < 1e-6  # revenue neutral
 
 
-def test_simulate_blocks_a_closed_form_gap(tmp_path):
+@pytest.mark.parametrize("swap", ["A", "B"])
+@pytest.mark.parametrize("net_income", [20_000.0, 100e6])
+@pytest.mark.parametrize("pence", [2, -300])
+def test_simulate_blocks_any_other_programme_that_moves(tmp_path, swap, net_income, pence):
+    households, persons = synthetic_microcosm_households()
+    households.loc[0, "household_net_income"] = net_income
+    households["universal_credit"] = 4_000.0
+    reform_households = households.copy()
+    # Leave net income alone: the change in the programme itself is enough.
+    reform_households.loc[0, "universal_credit"] += pence / 100
+    engine = SyntheticEngine(households, persons, reform_households, single_precision=True)
+    with pytest.raises(ValueError, match="must leave 'universal_credit' unchanged"):
+        simulate(synthetic_release(tmp_path), SCENARIOS[swap], year=2026, engine=engine)
+
+
+def test_simulate_blocks_an_income_change_no_programme_explains(tmp_path):
     households, persons = synthetic_microcosm_households()
     reform_households = households.copy()
-    reform_households.loc[0, "household_net_income"] += 25.0  # a benefit interaction
-    engine = SyntheticEngine(households, persons, reform_households=reform_households)
-    with pytest.raises(ValueError, match="closed-form tolerance"):
+    reform_households.loc[0, "household_net_income"] += 3.0
+    engine = SyntheticEngine(households, persons, reform_households, single_precision=True)
+    with pytest.raises(ValueError, match="do not add up to the change"):
         simulate(synthetic_release(tmp_path), SCENARIOS["A"], year=2026, engine=engine)
+
+
+@pytest.mark.parametrize("swap", ["A", "B"])
+def test_rounding_in_very_large_incomes_does_not_change_the_result(tmp_path, swap):
+    households, persons = synthetic_microcosm_households()
+    # At these sizes 32-bit floats move in steps of £2, £8 and £32.
+    large = np.array([20e6 + 1, 100e6 + 3, 500e6 + 5])
+    households.loc[:2, "household_net_income"] = large
+    engine = SyntheticEngine(households, persons, single_precision=True)
+    release = synthetic_release(tmp_path)
+    result = simulate(release, SCENARIOS[swap], year=2026, engine=engine)
+    arrays = result.arrays
+
+    args = dict(year=2026, dataset_year=2023)
+    before, after = (
+        engine.run(release.dataset_path, reform=reform, **args).calculate("household_net_income")
+        for reform in (None, engine.calls[1]["reform"])
+    )
+    rounded = after.astype(float) - before.astype(float)
+    change = arrays["reform_net_income"] - arrays["baseline_net_income"]
+    assert np.abs(rounded - result.swap.net_change).max() > 1  # the old comparison
+    np.testing.assert_allclose(change, result.swap.net_change, rtol=0, atol=1e-3)
+    assert result.closed_form_check["max_abs_gap_gbp"] < 1e-3
+
+
+def test_modelled_change_rejects_missing_and_nonfinite_terms():
+    households, persons = synthetic_microcosm_households()
+    engine = SyntheticEngine(households, persons)
+    runs = [engine.run(None, year=2026, dataset_year=2023, reform=None) for _ in range(2)]
+    np.testing.assert_array_equal(modelled_change(*runs, {"LVT"}), 0)
+    with pytest.raises(ValueError, match="no budget terms"):
+        modelled_change(*runs, {"LVT", "window_tax"})
+    households.loc[0, "universal_credit"] = np.nan
+    with pytest.raises(ValueError, match="'universal_credit' must be finite"):
+        modelled_change(*runs, {"LVT"})
 
 
 def test_closed_form_includes_the_boundary_and_rejects_nonfinite_gaps():
@@ -536,19 +587,27 @@ def test_ignored_reform_parameters_prevent_output(tmp_path, ignored, message):
         simulate(synthetic_release(tmp_path), SCENARIOS["B"], year=2026, engine=IgnoringEngine())
 
 
+@pytest.mark.parametrize("baseline_first", [True, False])
 @pytest.mark.parametrize("has_payment", [True, False])
 def test_uk_adapter_keeps_the_baseline_energy_payment_in_both_swaps(
-    tmp_path, monkeypatch, has_payment
+    tmp_path, monkeypatch, has_payment, baseline_first
 ):
     payment = "household_energy_payment"
+    inner_baselines = []
 
     class SyntheticMicrosimulation:
         def __init__(self, dataset, reform=None):
             variables = {payment: object()} if has_payment else {}
             self.tax_benefit_system = SimpleNamespace(variables=variables)
             self.abolished = bool(reform and reform["gov.contrib.abolish_council_tax"])
-            self.baseline = SyntheticMicrosimulation(dataset) if reform else None
+            self.dataset = dataset
             self.inputs = {}
+
+        @property
+        def baseline(self):
+            assert self.abolished
+            inner_baselines.append(self)
+            return SyntheticMicrosimulation(self.dataset)
 
         def set_input(self, variable, period, values):
             assert self.abolished and variable in self.tax_benefit_system.variables
@@ -581,10 +640,28 @@ def test_uk_adapter_keeps_the_baseline_energy_payment_in_both_swaps(
     engine = PolicyEngineUKEngine()
     args = {"dataset_path": tmp_path / "synthetic.h5", "year": 2026, "dataset_year": 2023}
     baseline = engine.run(**args, reform=None).calculate("household_net_income")
+    reform_engine = engine if baseline_first else PolicyEngineUKEngine()
     for scenario in SCENARIOS.values():
-        reformed = engine.run(**args, reform=reform_parameters(scenario, 0.01))
+        reformed = reform_engine.run(**args, reform=reform_parameters(scenario, 0.01))
         change = reformed.calculate("household_net_income") - baseline
         np.testing.assert_array_equal(change, [-1_000.0, 1_000.0])
+    # Only a reform with no baseline run before it simulates the baseline again.
+    assert len(inner_baselines) == (2 if has_payment and not baseline_first else 0)
+
+
+def test_uk_adapter_lists_every_budget_term_in_effect_with_its_sign(monkeypatch):
+    parameters = SimpleNamespace(abolished=False)
+    system = SimpleNamespace(parameters=lambda year: parameters)
+    run = _PolicyEngineUKRun(SimpleNamespace(tax_benefit_system=system), 2028, None)
+    programs = ModuleType("policyengine_uk.programs")
+    programs.budget_variables_in_effect = lambda kind, params: {
+        "tax": ["income_tax"] if params.abolished else ["income_tax", "council_tax"],
+        "benefit": ["child_benefit"],
+    }[kind]
+    monkeypatch.setitem(sys.modules, "policyengine_uk.programs", programs)
+    assert run.budget_terms() == {"income_tax": -1, "council_tax": -1, "child_benefit": 1}
+    parameters.abolished = True
+    assert run.budget_terms() == {"income_tax": -1, "child_benefit": 1}
 
 
 def test_uk_adapter_matches_the_terms_dropped_from_household_totals(monkeypatch):

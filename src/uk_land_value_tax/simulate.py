@@ -17,9 +17,11 @@ What it does:
    ``is_pension_age``).
 2. Solve the revenue-neutral rate on those arrays (``swap``).
 3. Run the reform (the replaced taxes abolished, the land value tax at that
-   rate) and add ``reform_net_income`` and ``land_value_tax``.
-4. Require the reform to remove the replaced terms, raise the target
-   revenue and match the household closed form within tolerance.
+   rate) and add ``land_value_tax`` and ``reform_net_income``: baseline net
+   income plus the change in each term the swap moves.
+4. Require the reform to remove the replaced terms, leave every other tax
+   and benefit unchanged for every household, raise the target revenue and
+   match the household closed form within tolerance.
 
 Definitions of the fields that need one:
 
@@ -53,6 +55,7 @@ Geography and lineage come from Microcosm UK's household table:
 
 from __future__ import annotations
 
+import gc
 from collections.abc import Mapping
 from dataclasses import dataclass
 from importlib import import_module
@@ -118,6 +121,14 @@ TENURE_CATEGORIES = {
 
 CLOSED_FORM_TOLERANCE_GBP = 1.0
 
+# The parts of the engine's household net income outside its budget terms.
+_OTHER_INCOME = ("household_market_income", "pension_contributions")
+_TOTALS = ("household_market_income", "household_tax", "household_benefits", "household_net_income")
+# The engine stores money as 32-bit floats, whose steps reach £1 at £8.4m.
+# Tax, benefits and the three additions behind net income each round by at
+# most half a step, in both runs: ten half steps at the largest total.
+_ROUNDING_STEPS = 5
+
 
 class EngineRun(Protocol):
     """One finished engine run over every household in the dataset."""
@@ -128,6 +139,10 @@ class EngineRun(Protocol):
 
     def council_tax_terms(self, *, abolished: bool) -> dict[str, int]:
         """Verify the expected policy and return the signed terms it removes."""
+        ...
+
+    def budget_terms(self) -> dict[str, int]:
+        """Every tax (-1) and benefit (+1) that counts in household net income."""
         ...
 
     def household_column(self, column: str) -> np.ndarray | None:
@@ -182,6 +197,15 @@ class _PolicyEngineUKRun:
             raise ValueError("the engine's council tax policy does not match the scenario")
         return terms
 
+    def budget_terms(self) -> dict[str, int]:
+        programs = import_module("policyengine_uk.programs")
+        parameters = self._simulation.tax_benefit_system.parameters(str(self._year))
+        return {
+            variable: sign
+            for kind, sign in (("tax", -1), ("benefit", 1))
+            for variable in programs.budget_variables_in_effect(kind, parameters)
+        }
+
     def household_column(self, column: str) -> np.ndarray | None:
         if column not in self._household.columns:
             return None
@@ -195,6 +219,9 @@ class PolicyEngineUKEngine:
     ``household`` tables the way policyengine.py's UK model does, and applies
     a reform as parameter values over the analysis year.
     """
+
+    def __init__(self):
+        self._baseline_payments: dict[tuple, np.ndarray] = {}
 
     def run(
         self,
@@ -229,11 +256,19 @@ class PolicyEngineUKEngine:
             kwargs["reform"] = {path: {window: value} for path, value in reform.items()}
         simulation = Microsimulation(**kwargs)
         payment = "household_energy_payment"
-        if reform and payment in simulation.tax_benefit_system.variables:
+        if payment in simulation.tax_benefit_system.variables:
             # Abolition would remove Welsh eligibility through Council Tax
             # Reduction. The one-off payment uses the original 2026–27 records.
-            values = simulation.baseline.calculate(payment, year)
-            simulation.set_input(payment, year, np.asarray(values))
+            # Take it from the baseline run where there is one: asking the
+            # reform for its baseline simulates every household again.
+            key = (Path(dataset_path), year, dataset_year)
+            if not reform:
+                self._baseline_payments[key] = np.asarray(simulation.calculate(payment, year))
+            else:
+                values = self._baseline_payments.get(key)
+                if values is None:
+                    values = np.asarray(simulation.baseline.calculate(payment, year))
+                simulation.set_input(payment, year, values)
         return _PolicyEngineUKRun(simulation, year, household)
 
 
@@ -400,6 +435,48 @@ def baseline_arrays(run: EngineRun, clone_id_multiplier: int | None, land_variab
     return arrays
 
 
+def modelled_change(baseline: EngineRun, reformed: EngineRun, moved: set[str]) -> np.ndarray:
+    """Each household's net income change, added from the terms the swap moves.
+
+    Subtracting the two net incomes would lose several pounds to 32-bit
+    rounding for the largest incomes. Add the terms in double precision
+    instead, and require every other term to be identical in both runs.
+    """
+
+    def values(run, variable, sign=1):
+        array = np.asarray(run.calculate(variable), dtype=np.float64)
+        if not np.isfinite(array).all():
+            raise ValueError(f"'{variable}' must be finite")
+        return sign * array
+
+    before, after = baseline.budget_terms(), reformed.budget_terms()
+    if missing := moved - {*before, *after}:
+        raise ValueError(f"the engine has no budget terms {sorted(missing)}")
+    change = np.zeros(len(baseline.calculate("household_id")))
+    for variable in sorted({*before, *after}):
+        # A term outside a run's totals counts as zero, whatever its raw value.
+        old, new = (
+            values(run, variable, terms[variable]) if variable in terms else np.zeros_like(change)
+            for run, terms in ((baseline, before), (reformed, after))
+        )
+        if variable in moved:
+            change += new - old
+        elif not np.array_equal(old, new):
+            raise ValueError(f"the reform must leave '{variable}' unchanged")
+    for variable in _OTHER_INCOME:
+        if not np.array_equal(values(baseline, variable), values(reformed, variable)):
+            raise ValueError(f"the reform must leave '{variable}' unchanged")
+
+    # The terms must also explain the engine's own total, up to its rounding.
+    net = "household_net_income"
+    totals = np.abs([values(run, name) for run in (baseline, reformed) for name in _TOTALS])
+    step = np.spacing(totals.max(axis=0).astype(np.float32)).astype(np.float64)
+    gap = np.abs(values(reformed, net) - values(baseline, net) - change)
+    if (gap > np.maximum(CLOSED_FORM_TOLERANCE_GBP, _ROUNDING_STEPS * step)).any():
+        raise ValueError("the budget terms do not add up to the change in household net income")
+    return change
+
+
 def closed_form_check(model_change, closed_form_change, weights) -> dict:
     """Refuse any household change outside the closed-form tolerance."""
     model = np.asarray(model_change, dtype=float)
@@ -518,15 +595,20 @@ def simulate_scenarios(
         if not np.array_equal(baseline.calculate("household_id"), reformed.calculate("household_id")):
             raise ValueError("baseline and reform runs list households in different orders")
         _check_regions(uk["region"], regions(reformed), "baseline and reform 'region'")
+        moved = {"LVT"}
         if COUNCIL_TAX in scenario.replaces:
-            reformed.council_tax_terms(abolished=True)
+            moved |= set(reformed.council_tax_terms(abolished=True))
         if STAMP_DUTY_LAND_TAX in scenario.replaces:
             check_sdlt_reform(baseline, reformed)
-        arrays["reform_net_income"] = np.asarray(
-            reformed.calculate("household_net_income"), dtype=float
-        )[included]
+            moved |= {"expected_sdlt", "corporate_sdlt"}
+        change = modelled_change(baseline, reformed, moved)[included]
+        arrays["reform_net_income"] = arrays["baseline_net_income"] + change
         arrays["land_value_tax"] = np.asarray(reformed.calculate("LVT"), dtype=float)[included]
         swap = swap.with_modelled_revenue(arrays["weight"], arrays["land_value_tax"])
         check = check_swap_change(arrays, swap)
         results.append(SimulationResult(arrays, swap, check, land_variable, northern_ireland))
+        # Free this run's arrays before the next one. The engine's objects
+        # refer to each other, so only the collector can release them.
+        del reformed
+        gc.collect()
     return results

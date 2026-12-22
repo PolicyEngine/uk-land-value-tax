@@ -61,6 +61,7 @@ def synthetic_microcosm_households() -> tuple[pd.DataFrame, pd.DataFrame]:
                     "scottish_high_value_council_tax": 0.0,
                     "stamp_duty_land_tax": sdlt,
                     "corporate_sdlt": 0.0,
+                    "universal_credit": 0.0,
                     "household_land_value": land,
                     "corporate_land_value": 1_000.0,
                     "household_gross_income": gross,
@@ -82,7 +83,8 @@ def synthetic_microcosm_households() -> tuple[pd.DataFrame, pd.DataFrame]:
 
 
 class SyntheticRun:
-    def __init__(self, households, persons, reform):
+    def __init__(self, households, persons, reform, single_precision=False):
+        self.single_precision = single_precision
         self.households = households
         self.persons = persons
         self.reform = dict(reform or {})
@@ -102,6 +104,13 @@ class SyntheticRun:
         return self.reform.get(path, 75.0), 25.0
 
     def calculate(self, variable, map_to="household"):
+        values = np.asarray(self._calculate(variable, map_to))
+        # The real engine stores every money amount as a 32-bit float.
+        if self.single_precision and values.dtype.kind == "f":
+            return values.astype(np.float32)
+        return values
+
+    def _calculate(self, variable, map_to):
         if map_to == "person":
             return self.persons[variable].to_numpy()
         if variable == "LVT":
@@ -122,6 +131,12 @@ class SyntheticRun:
             return self.households["corporate_sdlt"].to_numpy() / 100
         if variable == "corporate_sdlt":
             return self.calculate("shareholding") * sum(self.corporate_sdlt_revenues())
+        if variable in ("household_market_income", "pension_contributions"):
+            return np.zeros(len(self.households))
+        if variable in ("household_tax", "household_benefits"):
+            sign = 1 if variable == "household_benefits" else -1
+            terms = [name for name, value in self.budget_terms().items() if value == sign]
+            return sum(self.calculate(name) for name in terms)
         if variable == "household_net_income":
             net = self.households["household_net_income"].to_numpy().copy()
             if self.reform.get("gov.contrib.abolish_council_tax"):
@@ -147,6 +162,13 @@ class SyntheticRun:
             "council_tax_benefit": -1,
         }
 
+    def budget_terms(self):
+        terms = {"LVT": -1, "expected_sdlt": -1, "corporate_sdlt": -1, "universal_credit": 1}
+        if not self.reform.get("gov.contrib.abolish_council_tax"):
+            council_tax = self.council_tax_terms(abolished=False)
+            terms.update({name: -sign for name, sign in council_tax.items()})
+        return terms
+
     def household_column(self, column):
         if column not in DATASET_COLUMNS or column not in self.households.columns:
             return None
@@ -156,7 +178,10 @@ class SyntheticRun:
 class SyntheticEngine:
     """Records every run request and answers from the synthetic households."""
 
-    def __init__(self, households=None, persons=None, reform_households=None):
+    def __init__(
+        self, households=None, persons=None, reform_households=None, single_precision=False
+    ):
+        self.single_precision = single_precision
         default_households, default_persons = synthetic_microcosm_households()
         self.households = default_households if households is None else households
         self.persons = default_persons if persons is None else persons
@@ -175,7 +200,7 @@ class SyntheticEngine:
         households = self.households
         if reform is not None and self.reform_households is not None:
             households = self.reform_households
-        return SyntheticRun(households, self.persons, reform)
+        return SyntheticRun(households, self.persons, reform, self.single_precision)
 
 
 def expected_rate(households: pd.DataFrame, replaces_sdlt: bool) -> float:

@@ -280,7 +280,7 @@ def test_publish_checks_confirmation_and_pins_before_running(
         cli.main(["publish", "--manifest", str(manifest), "--data-dir", str(data)])
 
 
-def test_publish_cli_blocks_a_closed_form_gap(
+def test_publish_cli_blocks_an_unexplained_income_change(
     tmp_path, mocked_engine, pinned_engine_versions, capsys
 ):
     manifest, data = write_synthetic_release(tmp_path)
@@ -288,7 +288,7 @@ def test_publish_cli_blocks_a_closed_form_gap(
     mocked_engine.reform_households = mocked_engine.households.copy()
     mocked_engine.reform_households.loc[0, "household_net_income"] += 25.0
     assert cli.main(["publish", *cli_args(manifest, data, out)[1:]]) == 2
-    assert "closed-form tolerance" in capsys.readouterr().err
+    assert "do not add up to the change" in capsys.readouterr().err
     assert not out.exists()
 
 
