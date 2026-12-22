@@ -160,14 +160,20 @@ def publish(
     engine: Engine | None = None,
     version_lookup: Callable[[str], str | None] | None = None,
     built_at: str | None = None,
+    transition_params: Path | None = None,
 ) -> dict[str, Path]:
-    """Run both swaps, then write the public table and private support counts."""
+    """Run both swaps, then write the public table and private support counts.
+
+    ``transition_params`` is a folder with a deferral design to publish too.
+    """
     # policyengine is an optional dependency, needed only here.
     from .publish import seat_group_support, write_table
+    from .transition import load_deferral
 
     internal_dir = ensure_internal_dir(internal_dir)
     if INTERNAL_DIR_NAME in Path(public_dir).expanduser().resolve().parts:
         raise OutputLocationError("write the public table outside .internal/")
+    deferral = load_deferral(transition_params) if transition_params else None
     manifest = load_manifest(manifest_path)
     # Refuse before the long run, not after it.
     if not manifest.illustrative and not confirm_public:
@@ -197,7 +203,7 @@ def publish(
     }
     paths = write_table(
         results, manifest, year=year, output_dir=public_dir, constituency_names=names,
-        confirm_public=confirm_public, built_at=built_at,
+        confirm_public=confirm_public, built_at=built_at, deferral=deferral,
     )
     internal_dir.mkdir(parents=True, exist_ok=True)
     parts = [manifest.release, year, land_variable, f"homes-x{home_land_factor}"]

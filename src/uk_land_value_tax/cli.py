@@ -91,6 +91,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="Where to write results.csv and results.meta.json.",
     )
     publish.add_argument(
+        "--transition-params", type=Path,
+        help="Folder with one deferral design: also writes its first year to transitions.csv.",
+    )
+    publish.add_argument(
         "--internal-dir", type=Path, default=Path(".internal/constituency"),
         help="Where to write the private support counts, inside .internal/.",
     )
@@ -114,11 +118,14 @@ def run_publish(args: argparse.Namespace) -> int:
             internal_dir=args.internal_dir,
             home_land_factor=args.home_land_factor,
             confirm_public=args.confirm_public,
+            transition_params=args.transition_params,
         )
     except (ValueError, RuntimeError, ReleaseVerificationError, NotImplementedError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
     print(f"Public table written to {paths['results']}")
+    if "transitions" in paths:
+        print(f"Deferral table written to {paths['transitions']}")
     print(f"Private support counts written to {paths['support']}")
     return 0
 

@@ -17,7 +17,7 @@ Each JSON file under ``params/transition/`` describes one design.
 
 The simulate step supplies one dict of equal-length arrays per scenario,
 with one entry per household (survey clones included). It excludes Northern
-Ireland before solving the swap. The shared release handles publication.
+Ireland before solving the swap. ``publish.py`` publishes deferral only.
 
 * The analysis is static. Nobody moves, sells, rebuilds or changes behaviour,
   and land prices do not respond to the tax.
@@ -37,18 +37,20 @@ This module has run only on synthetic data.
 
 from __future__ import annotations
 
+import hashlib
 import itertools
 import json
 import math
 import numbers
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 
 from .swap import (
+    SCENARIOS,
     STAMP_DUTY_LAND_TAX,
     SwapResult,
     SwapScenario,
@@ -934,3 +936,40 @@ def run_design(households: Mapping[str, Any], params: DesignParams) -> DesignRes
 def run_from_file(households: Mapping[str, Any], path: str | Path) -> DesignResult:
     """Load a parameter file and run its design on the household arrays."""
     return run_design(households, load_params(path))
+
+
+@dataclass(frozen=True)
+class DeferralFile:
+    """The deferral design to publish, with the file it came from."""
+
+    params: DeferralParams
+    scenarios: tuple[str, ...]
+    contents: dict[str, Any]
+    sha256: str
+
+    def run(self, households: Mapping[str, Any], scenario: str) -> DeferralResult:
+        return run_deferral(households, replace(self.params, scenario=scenario))
+
+
+def load_deferral(directory: str | Path) -> DeferralFile:
+    """Read the one deferral file in a folder, checking any other designs.
+
+    It applies to both swaps unless it names a ``scenario``. Two deferral
+    designs published side by side would show, by subtraction, the amount
+    deferred by the few households that only one of them covers.
+    """
+    found = []
+    for path in sorted(Path(directory).glob("*.json")):
+        raw = path.read_bytes()
+        data = json.loads(raw)
+        params = params_from_dict(data)
+        if isinstance(params, DeferralParams):
+            scenarios = (params.scenario,) if "scenario" in data else tuple(
+                scenario.id for scenario in SCENARIOS.values()
+            )
+            found.append(DeferralFile(params, scenarios, data, hashlib.sha256(raw).hexdigest()))
+    if len(found) != 1:
+        raise ValueError(f"{directory} needs exactly one deferral file, found {len(found)}")
+    if found[0].params.rate != REVENUE_NEUTRAL:
+        raise ValueError("published deferral uses the revenue-neutral rate")
+    return found[0]
