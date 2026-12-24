@@ -1067,12 +1067,13 @@ def capitalisation_swap(
       line with land values. ``relief_share`` is 0 unless the caller sets it.
     - A share ``theta`` of the present value of the new tax, ``rate *
       land_after / r``, comes off the price at once, so ``land_after = lifted
-      * r / (r + theta * rate)``. ``theta`` and ``relief_share`` are shares
-      of the same thing, so with both equal an owner-occupier whose new tax
-      equals the old council tax keeps the same land value. ``theta`` is a
-      number in ``[0, 1]`` for all land, or a mapping from region to such a
-      number for directly owned land. A mapping needs one national
-      ``company_theta`` for land held through companies.
+      * r / (r + theta * rate)``. ``relief_share`` is a share of the old
+      tax's present value at the same discount rate. So when every theta
+      equals ``relief_share``, an owner-occupier whose new tax equals the old
+      council tax keeps the same land value. ``theta`` is a number in ``[0,
+      1]`` for all land, or a mapping from region to such a number for
+      directly owned land. A mapping needs one national ``company_theta`` for
+      land held through companies.
     - The rate is re-solved so tax on ``land_after`` raises the replaced
       revenue. This is :func:`solve_capitalised_rate` started from revenue
       over lifted land, so its proof still holds.
