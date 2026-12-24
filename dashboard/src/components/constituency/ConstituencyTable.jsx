@@ -2,7 +2,8 @@
 
 import { useMemo, useState } from "react";
 import Figure from "./Figure";
-import { NOT_MODELLED_MESSAGE } from "../../lib/constituency/measures";
+import { classOf } from "../../lib/constituency/colorScale";
+import { LAND_MEASURE, NOT_MODELLED_MESSAGE } from "../../lib/constituency/measures";
 import { NO_MATCH_MESSAGE } from "../../lib/constituency/search";
 import { nextSortState, sortRows } from "../../lib/constituency/sortRows";
 
@@ -23,7 +24,11 @@ function SortButton({ column, sort, onSort }) {
 
 export default function ConstituencyTable({ rows, columns, selectedCode, onShowOnMap }) {
   const [sort, setSort] = useState({ key: "name", direction: "asc" });
-  const sorted = useMemo(() => sortRows(rows, sort.key, sort.direction), [rows, sort]);
+  const sorted = useMemo(() => {
+    const column = columns.find(({ id }) => id === sort.key);
+    const bandOf = column && column !== LAND_MEASURE ? (value) => classOf(value, column) : undefined;
+    return sortRows(rows, sort.key, sort.direction, bandOf);
+  }, [rows, columns, sort]);
 
   // Return to the first column when the selected measure changes. Explicit
   // roles preserve table semantics when narrow screens stack cells with grid.

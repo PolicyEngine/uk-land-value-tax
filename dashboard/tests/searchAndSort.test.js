@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { classOf } from "../src/lib/constituency/colorScale.js";
+import { getMeasure } from "../src/lib/constituency/measures.js";
 import { first } from "./fixtures/illustrativeResults";
 import { normaliseName, searchConstituencies } from "../src/lib/constituency/search.js";
 import { nextSortState, sortRows } from "../src/lib/constituency/sortRows.js";
@@ -67,6 +69,15 @@ describe("search by constituency name", () => {
 });
 
 describe("sortable table", () => {
+  test("sorting by band doesn't reveal the order within a band", () => {
+    const seats = [["Bravo", 180], ["Alpha", 60], ["Delta", -300], ["Charlie", 120]]
+      .map(([name, value]) => ({ code: name, name, average_change: { tier: "reported", value } }));
+    const bandOf = (value) => classOf(value, getMeasure("average_change"));
+    const names = (direction) => sortRows(seats, "average_change", direction, bandOf).map(({ name }) => name);
+    expect(names("asc")).toEqual(["Delta", "Alpha", "Bravo", "Charlie"]);
+    expect(names("desc")).toEqual(["Alpha", "Bravo", "Charlie", "Delta"]);
+  });
+
   const rows = [
     { code: "1", name: "Charlie", average_change: { tier: "reported", value: 300 } },
     { code: "2", name: "alpha", average_change: { tier: "reported", value: 100 } },
