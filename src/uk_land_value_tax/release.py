@@ -14,8 +14,10 @@ can always be traced back to exact inputs:
     optional.
 ``engine``
     The ``policyengine`` and ``policyengine_uk`` versions the run must use.
-    policyengine-uk must be 3.11.0 or later, the first to read the land value a
-    dataset supplies for each main home. Earlier versions ignore it silently.
+    policyengine-uk must be 3.12.3 or later. Versions before 3.11.0 silently
+    ignore the land value a dataset supplies for each main home, those before
+    3.12.0 have no annualised stamp duty, and those before 3.12.3 stop some
+    Welsh households' energy payment when council tax is abolished.
 ``land_dataset_commit``
     The Microcosm commit that built the land data.
 ``dataset_year``
@@ -48,7 +50,7 @@ from packaging.version import InvalidVersion, Version
 
 DATASET_ROLE = "dataset"
 CONSTITUENCY_NAMES_ROLE = "constituency_names"
-MIN_POLICYENGINE_UK_VERSION = Version("3.11.0")
+MIN_POLICYENGINE_UK_VERSION = Version("3.12.3")
 ENGINE_DISTRIBUTIONS = {
     "policyengine": "policyengine",
     "policyengine_uk": "policyengine-uk",
@@ -273,7 +275,7 @@ def verify(
     else:
         if uk_version < MIN_POLICYENGINE_UK_VERSION:
             problems.append(
-                f"supplied home land needs policyengine-uk >= {MIN_POLICYENGINE_UK_VERSION} "
+                f"constituency runs need policyengine-uk >= {MIN_POLICYENGINE_UK_VERSION} "
                 f"(the manifest pins {uk_version})"
             )
 
