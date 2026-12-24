@@ -502,16 +502,18 @@ def test_only_the_two_sides_of_the_share_losing_need_enough_households(losing, g
 
 
 @pytest.mark.parametrize("outcome", ["average_change", "share_losing"])
-def test_two_withheld_regions_together_cannot_give_a_small_sum(outcome):
-    """Eight households: five in Wales, and three in a region withheld to protect it.
+def test_two_withheld_regions_together_cannot_give_one_household(outcome):
+    """One of five losing in Wales has a large weight, so another region is withheld too.
 
-    Great Britain less the second region leaves the other two. Less the first
-    constituency, that is those eight.
+    Great Britain less the third region leaves both. Less the first constituency,
+    that is mostly the one household. Nothing within a region shows it.
     """
-    results = made_up_results((200,) * 6)[:1]
+    weight = np.full(1_200, 100.0)
+    weight[1_000] = 3_000.0
+    results = made_up_results((200,) * 6, weight=weight)[:1]
     seat = results[0].arrays["constituency"]
     changes = np.zeros(len(seat))
-    for code, count in zip(SEATS, (11, 2, 1, 60, 60, 5)):
+    for code, count in zip(SEATS, (60, 6, 6, 80, 80, 5)):
         changes[np.flatnonzero(seat == code)[:count]] = -300.0
     frame, _ = build_table(with_changes(results, changes), year=2026)
     shown = frame.loc[(frame["outcome"] == outcome) & (frame["tier"] != "withheld")]
@@ -604,6 +606,20 @@ def test_a_region_where_everyone_loses_does_not_give_its_thin_seat():
         & (frame["outcome"] == "share_losing")
     ]
     assert losing["value"].tolist() == [1.0]
+
+
+def test_a_region_where_nobody_loses_does_not_give_its_thin_seat():
+    # As above, but every Welsh household gains or sees no change.
+    results = made_up_results((90,) * 5 + (40,))[:1]
+    seat = results[0].arrays["constituency"].copy()
+    seat[450:456] = "W07000002"
+    changes = np.random.default_rng(0).choice([-300.0, 200.0], 490)
+    changes[450:] = np.tile([200.0, 0.0], 20)
+    results = made_up_results((90,) * 5 + (40,), constituency=seat)[:1]
+    frame, _ = build_table(with_changes(results, changes), year=2026)
+    losing = frame.loc[frame["outcome"] == "share_losing"].set_index("area_code")["tier"]
+    assert set(losing[["W07000002", "W92000004"]]) == {"withheld"}
+    assert "reported" in set(losing[["E12000007", "E12000008"]])
 
 
 def test_a_thin_seat_where_nothing_changes_is_withheld():
