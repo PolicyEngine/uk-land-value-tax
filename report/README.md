@@ -172,7 +172,9 @@ the route (b) factor. The other `RouteB` results come from the simulation's
 
 Names ending in `Sdlt` replace residential SDLT as well as council tax, and
 names ending in `Mhclg` use MHCLG's land pattern in England. The `resDeferral`
-names follow a proposed design that is not agreed. Three means are zero
+names follow a proposed design that is not agreed. The pipeline doesn't publish
+the number of households deferring or the totals paid and deferred. They need
+the same disclosure checks as the tables first. Three means are zero
 whatever the data: the national change under each swap, the change after
 capitalisation (apart from tax on land outside the household figures) and the change in each phasing year. The report says so in
 words and has no slot for them.
@@ -206,9 +208,10 @@ nulls or explicit `not_modelled` cells. An estimate in them fails generation.
 
 In [make_macros.py](make_macros.py), `TABLES` fixes the outcomes and their
 order for each table. `COLUMNS` gives each outcome's unit and printed
-heading. `cash_change` is tax paid less tax saved in year one of deferral, so
-its sign is the opposite of `average_change`: above zero means the household
-pays more. The generator checks the input columns against these definitions
+heading. The deferral tables use the same column names and signs as the others, but
+count cash paid in year one: `average_change` above zero means the household
+pays less than before the swap, and `share_losing` is the share paying more.
+The generator checks the input columns against these definitions
 and writes the headings and rows together. Mean changes use pounds per
 year. Table shares use fractions, which the generator converts to
 percentages, including both interval bounds.

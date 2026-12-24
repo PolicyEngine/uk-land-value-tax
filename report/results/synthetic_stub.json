@@ -164,7 +164,7 @@
     },
     "resDeferralFirstYear": {
       "format": "gbp_bn",
-      "description": "Land value tax deferred in year one (proposed design)",
+      "description": "Land value tax deferred in year one (proposed design). Great Britain, not yet approved for publication",
       "value": null
     },
     "resSensCapRate": {
@@ -239,17 +239,12 @@
     },
     "resDeferralCount": {
       "format": "count",
-      "description": "Households that would defer some land value tax on their main home (proposed design)",
+      "description": "Households that would defer some land value tax on their main home (proposed design). Great Britain, not yet approved for publication",
       "value": null
     },
     "resDeferralPaid": {
       "format": "gbp_bn",
-      "description": "Land value tax paid in year one after deferral",
-      "value": null
-    },
-    "resDeferralInterest": {
-      "format": "gbp_bn",
-      "description": "Interest on deferred tax in year one",
+      "description": "Land value tax paid in year one after deferral. Great Britain, not yet approved for publication",
       "value": null
     },
     "resAlternativeRate": {
@@ -1531,11 +1526,6 @@
         }
       ]
     },
-    "resDeferralNoIncome": {
-      "format": "count",
-      "description": "Households deferring tax with net income of zero or less",
-      "value": null
-    },
     "resLandHomesEngland": {
       "format": "gbp_tn",
       "description": "Land under every home in England, calendar-2024 prices, central case",
@@ -2131,14 +2121,14 @@
     },
     "resTabDeferralIncome": {
       "kind": "table",
-      "description": "Change in cash paid in year one by income tenth (proposed deferral, council tax replaced)",
+      "description": "Change in cash paid in year one by income tenth, above zero means paying less (proposed deferral, council tax replaced)",
       "columns": [
         {
-          "id": "cash_change",
+          "id": "average_change",
           "unit": "gbp_per_year"
         },
         {
-          "id": "share_paying_more",
+          "id": "share_losing",
           "unit": "fraction"
         }
       ],
@@ -2217,14 +2207,14 @@
     },
     "resTabDeferralWealth": {
       "kind": "table",
-      "description": "Change in cash paid in year one by wealth tenth (proposed deferral, council tax replaced)",
+      "description": "Change in cash paid in year one by wealth tenth, above zero means paying less (proposed deferral, council tax replaced)",
       "columns": [
         {
-          "id": "cash_change",
+          "id": "average_change",
           "unit": "gbp_per_year"
         },
         {
-          "id": "share_paying_more",
+          "id": "share_losing",
           "unit": "fraction"
         }
       ],

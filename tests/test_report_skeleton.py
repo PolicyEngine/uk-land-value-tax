@@ -163,7 +163,7 @@ def test_open_choices_are_marked():
     text = source_text()
     # The scope's open choices each carry an OPEN note with both options.
     assert len(TODO_OPEN_RE.findall(text)) >= 5
-    for topic in ("national level", "SDLT that companies pay", "Northern Ireland", "company land", "deferral design", "alternative rates", "PolicyEngine UK version"):
+    for topic in ("national level", "SDLT that companies pay", "Northern Ireland", "company land", "deferral design", "disclosure checks as the tables", "alternative rates", "PolicyEngine UK version"):
         assert re.search(r"\\todo\{OPEN: [^}]*" + re.escape(topic), text, re.IGNORECASE), topic
 
 

@@ -651,6 +651,20 @@ def test_table_shares_cannot_pass_the_total_beyond_rounding(gaining, losing, all
             build(data)
 
 
+def test_deferral_tables_keep_the_common_signs_and_say_what_they_count():
+    pays_less = {"tier": "reported", "value": 40, "lo": 30, "hi": 50}
+    share = {"tier": "reported", "value": 0.2, "lo": 0.1, "hi": 0.3}
+    table = {
+        "kind": "table",
+        "columns": [{"id": key, "unit": mm.COLUMNS[key][0]} for key in ("average_change", "share_losing")],
+        "rows": [{"label": "1", "values": [pays_less, share]}],
+    }
+    text = build(synthetic_final_results(resTabDeferralIncome=table))
+    assert r"above zero pays less" in text and r"Paying more cash (\%)" in text
+    assert r"\shortstack[r]{40\\" in text
+    assert "Losing" not in text
+
+
 def test_national_shares_include_households_seeing_no_change():
     cell = {"tier": "reported", "value": 0.4, "lo": 0.4, "hi": 0.4}
     table = {

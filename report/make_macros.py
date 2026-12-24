@@ -221,14 +221,16 @@ COLUMNS = {
     "share_gaining": ("fraction", r"Gaining (\%)"),
     "share_losing": ("fraction", r"Losing (\%)"),
     "share_unchanged": ("fraction", r"No change (\%)"),
-    # Cash paid counts the tax paid less the tax saved, so above zero means paying more.
-    "cash_change": ("gbp_per_year", r"Mean change in cash paid (\pounds)"),
-    "share_paying_more": ("fraction", r"Paying more (\%)"),
 }
 OUTCOMES = ("average_change", "share_gaining", "share_losing")
 # The national mean is zero by design, so these tables give shares alone.
 SHARES = ("share_gaining", "share_losing", "share_unchanged")
-CASH = ("cash_change", "share_paying_more")
+# The first year of deferral uses the same columns and signs, but counts cash paid.
+CASH = ("average_change", "share_losing")
+CASH_HEADINGS = {
+    "average_change": r"Mean cash change (\pounds, above zero pays less)",
+    "share_losing": r"Paying more cash (\%)",
+}
 TABLES = {
     "resTabUK": ("Taxes replaced", SHARES),
     "resTabUKRouteB": ("Taxes replaced", SHARES),
@@ -399,7 +401,8 @@ def _table_lines(name: str, spec: dict, exclude_ni: bool) -> list[str]:
     rows = spec.get("rows")
     if not isinstance(rows, list) or not rows:
         raise ResultsError(f"{name}: a table needs a non-empty list of rows")
-    headings = [label_heading, *(COLUMNS[key][1] for key in ids)]
+    own = CASH_HEADINGS if ids == CASH else {}
+    headings = [label_heading, *(own.get(key, COLUMNS[key][1]) for key in ids)]
     lines = [
         rf"\newcommand{{\{name}}}[1]{{%",
         r"\begin{longtable}{@{\extracolsep{\fill}}l" + "r" * len(ids) + r"@{}}",
