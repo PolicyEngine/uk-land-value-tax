@@ -301,6 +301,8 @@ export default function ConstituencyMap({
       const dx = event.clientX - drag.x;
       const dy = event.clientY - drag.y;
       if (!drag.moved && Math.hypot(dx, dy) < DRAG_THRESHOLD_PX) return;
+      // A finger moving up or down scrolls the page, so leave the map still.
+      if (!drag.moved && event.pointerType === "touch" && Math.abs(dy) >= Math.abs(dx)) return;
       if (!drag.moved) {
         drag.moved = true;
         svgRef.current?.setPointerCapture?.(event.pointerId);
