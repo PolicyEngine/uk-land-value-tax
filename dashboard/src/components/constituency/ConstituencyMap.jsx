@@ -35,7 +35,8 @@ export function describeRow(row, measure) {
   if (row?.notModelled) return NOT_MODELLED_MESSAGE;
   const parts = figureParts(row?.[measure.id], measure);
   if (classifyRow(row, measure.id) !== "value") return parts[0];
-  if (measure !== LAND_MEASURE) parts.splice(1, 0, ESTIMATE_MESSAGE);
+  const known = row[measure.id].direction === "no_change";
+  if (measure !== LAND_MEASURE && !known) parts.splice(1, 0, ESTIMATE_MESSAGE);
   return [measure.label, ...parts].map((part) => part.replace(/\.$/, "")).join(". ");
 }
 
@@ -447,7 +448,9 @@ export default function ConstituencyMap({
           viewBox={viewBox.join(" ")}
           preserveAspectRatio="xMidYMid meet"
           className="constituency-map-main"
-          style={{ touchAction: zoomed ? "none" : "auto", cursor: zoomed ? "grab" : "default" }}
+          // One finger moving up or down scrolls the page, even over a zoomed map.
+          // Moving sideways first drags the map.
+          style={{ touchAction: zoomed ? "pan-y" : "auto", cursor: zoomed ? "grab" : "default" }}
           role="group"
           aria-label={`Map of ${features.length} Westminster constituencies coloured by ${measure.label.toLowerCase()}. Tab into the map, then use the arrow keys to move between constituencies in alphabetical order and Enter to select one.`}
           onPointerDown={handlePointerDown}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import SectionHeading from "../SectionHeading";
 import ConstituencyMap from "./ConstituencyMap";
 import ConstituencySearch from "./ConstituencySearch";
@@ -12,8 +12,15 @@ import MapLegend from "./MapLegend";
 import SelectedDetails, { AboutData } from "./SelectedDetails";
 import { BOUNDARY_ATTRIBUTION, BOUNDARY_DESCRIPTION } from "../../lib/constituency/attribution";
 import { classifyRow } from "../../lib/constituency/colorScale";
-import { COMPANY_LAND_NOTE, COVERAGE, COVERAGE_NOTE } from "../../lib/constituency/coverage";
-import { ESTIMATES_NOTE, getMeasure, LAND_MEASURE, MAP_MEASURES, NOT_MODELLED_MESSAGE } from "../../lib/constituency/measures";
+import { coverageFor } from "../../lib/constituency/coverage";
+import {
+  ESTIMATES_NOTE,
+  getMeasure,
+  LAND_MEASURE,
+  MAP_MEASURES,
+  NOT_MODELLED_MESSAGE,
+  thresholdLabel,
+} from "../../lib/constituency/measures";
 import { isNorthernIreland } from "../../lib/constituency/regions";
 import { searchConstituencies } from "../../lib/constituency/search";
 
@@ -53,6 +60,19 @@ export default function ConstituencyView({
   const knownCode = map.features.some((feature) => feature.code === linkedCode) ? linkedCode : null;
   const [selection, setSelection] = useState({ code: knownCode });
   const selectedCode = selection.code;
+  const searchRef = useRef(null);
+  const threshold = thresholdLabel(data?.meta);
+
+  // Follow the link when it changes, as with the Back button. A choice made
+  // here is already selected by the time the link catches up.
+  const [followedCode, setFollowedCode] = useState(knownCode);
+  if (!preview && followedCode !== knownCode) {
+    setFollowedCode(knownCode);
+    if (knownCode !== selectedCode) {
+      setSelection({ code: knownCode });
+      setQuery("");
+    }
+  }
 
   const scenarios = data?.meta.scenarios;
   const scenario = scenarios?.find((item) => item.reform === searchParams?.get("scenario")) ?? scenarios?.[0];
@@ -66,7 +86,7 @@ export default function ConstituencyView({
         searchParams.get("view") !== view || linkedCode !== knownCode) {
       onNavigate(resultsUrl(searchParams, {
         scenario: scenario.reform, measure: measure.id, view, constituency: knownCode,
-      }));
+      }), { replace: true });
     }
   }, [knownCode, linkedCode, measure, onNavigate, scenario, searchParams, view]);
 
@@ -93,12 +113,20 @@ export default function ConstituencyView({
   const selectedRow = rowsByCode.get(selectedCode);
   const selectedName = selectedRow?.name ?? map.features.find((feature) => feature.code === selectedCode)?.name;
 
-  // Change several choices in one step, so none is lost from the URL.
+  // Change several choices in one step, so none is lost from the URL. Each new
+  // choice is a step for the Back button. Zoom and search text aren't in the URL.
   function navigate(changes) {
     if (preview) return;
-    onNavigate(resultsUrl(searchParams, {
+    const url = resultsUrl(searchParams, {
       scenario: scenario.reform, measure: measure.id, view, constituency: selectedCode, ...changes,
-    }));
+    });
+    if (url !== `/?${searchParams}`) onNavigate(url);
+  }
+
+  // The Clear button disappears, so move the keyboard focus to the search box.
+  function clear() {
+    selectFromMap(null);
+    searchRef.current?.focus();
   }
 
   function select(code, changes) {
@@ -128,7 +156,7 @@ export default function ConstituencyView({
       <div className="section-card">
         <SectionHeading
           title={preview ? "Local preview of land values" : "Results by constituency"}
-          description={`${measure.description} by Westminster constituency${preview ? "" : " in Great Britain"}, using July 2024 boundaries.`}
+          description={`${measure.description(threshold)} by Westminster constituency${preview ? "" : " in Great Britain"}, using July 2024 boundaries.`}
         />
         <div className="mb-5 space-y-4">
           {scenario ? (
@@ -140,9 +168,7 @@ export default function ConstituencyView({
                 onChoose={(id) => navigate({ scenario: id })}
               />
               <div className="max-w-3xl space-y-2 text-sm leading-6 text-slate-600">
-                <p>{COVERAGE[scenario.reform]}</p>
-                <p>{COVERAGE_NOTE}{data.meta.company_land_share > 0 ? COMPANY_LAND_NOTE : ""}.</p>
-                <p>The Methodology tab describes an older model run, not these results.</p>
+                {coverageFor(scenario, data.meta).map((text) => <p key={text}>{text}</p>)}
               </div>
               <Controls
                 label="Measure"
@@ -164,6 +190,7 @@ export default function ConstituencyView({
               query={query}
               onQueryChange={setQuery}
               onSelect={(code) => select(code)}
+              inputRef={searchRef}
               showNoMatch={view === "map"}
             />
           </div>
@@ -186,6 +213,7 @@ export default function ConstituencyView({
             <div className="space-y-6">
               <MapLegend
                 measure={measure}
+                threshold={threshold}
                 hasValues={statuses.has("value")}
                 showWithheld={statuses.has("withheld")}
                 showMissing={statuses.has("missing")}
@@ -228,7 +256,7 @@ export default function ConstituencyView({
           <div id="constituency-details" tabIndex={-1} className="mt-6 scroll-mt-24 border-t border-slate-200 pt-5">
             <div className="flex items-start justify-between gap-3">
               <h3 className="text-lg font-semibold text-slate-900">{selectedName}</h3>
-              <button type="button" className="text-sm text-slate-600 underline" onClick={() => selectFromMap(null)}>
+              <button type="button" className="text-sm text-slate-600 underline" onClick={clear}>
                 Clear
               </button>
             </div>

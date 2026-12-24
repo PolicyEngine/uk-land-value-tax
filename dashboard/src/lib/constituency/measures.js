@@ -15,7 +15,7 @@ export const MAP_MEASURES = [
   {
     id: "average_change",
     label: "Average change (£ a year)",
-    description: "Average yearly change in household net income",
+    description: () => "Average yearly change in household net income",
     palette: "change",
     cuts: [50, 200, 500, 1000],
     formatCut: formatCurrency,
@@ -23,7 +23,7 @@ export const MAP_MEASURES = [
   {
     id: "relative_change",
     label: "Change as a share of income",
-    description: "Change in net income as a share of net income before the reform",
+    description: () => "Change in net income as a share of net income before the reform",
     palette: "change",
     cuts: [0.001, 0.005, 0.01, 0.02],
     formatCut: percentage(1),
@@ -31,7 +31,7 @@ export const MAP_MEASURES = [
   {
     id: "share_gaining",
     label: "Share gaining",
-    description: "Share of households gaining more than £1 a year",
+    description: (threshold) => `Share of households gaining more than ${threshold} a year`,
     palette: "gaining",
     cuts: SHARE_CUTS,
     formatCut: percentage(0),
@@ -39,7 +39,7 @@ export const MAP_MEASURES = [
   {
     id: "share_losing",
     label: "Share losing",
-    description: "Share of households losing more than £1 a year",
+    description: (threshold) => `Share of households losing more than ${threshold} a year`,
     palette: "losing",
     cuts: SHARE_CUTS,
     formatCut: percentage(0),
@@ -47,7 +47,7 @@ export const MAP_MEASURES = [
   {
     id: "share_no_change",
     label: "Share with no change",
-    description: "Share of households whose net income changes by £1 a year or less",
+    description: (threshold) => `Share of households whose net income changes by ${threshold} a year or less`,
     palette: "noChange",
     cuts: SHARE_CUTS,
     formatCut: percentage(0),
@@ -58,12 +58,20 @@ export const MAP_MEASURES = [
 export const LAND_MEASURE = {
   id: "mean_land_value_gbp",
   label: "Mean land value",
-  description: "Mean land value per household, £",
+  description: () => "Mean land value per household, £",
   palette: "land",
   cuts: [50000, 100000, 200000, 400000],
   format: formatCurrency,
   formatCut: formatCompactCurrency,
 };
+
+// The change a household must see to count as gaining or losing, from the
+// file's metadata. Only the land preview has no metadata.
+export function thresholdLabel(meta) {
+  return meta?.disclosure.change_tolerance.toLocaleString("en-GB", {
+    style: "currency", currency: "GBP", trailingZeroDisplay: "stripIfInteger",
+  });
+}
 
 // The published file decides which measures the page offers.
 export function getMeasure(id, measures = MAP_MEASURES) {
@@ -75,7 +83,13 @@ export const ZERO_CHANGE_MESSAGE =
   "Zero, because the land value tax raises the same revenue as the taxes it replaces. Gains and losses cancel out.";
 export const NOT_MODELLED_MESSAGE = "Not modelled";
 export const APPROXIMATE_MESSAGE = "Approximate — few households in the survey";
-export const UNCERTAIN_MESSAGE = "The survey can’t tell whether households gain or lose on average.";
+
+// For an interval that includes zero. The band shows the estimate, so the note
+// says what else the survey allows, not that the estimate is wrong.
+function uncertainMessage(value, { cuts }) {
+  if (Math.abs(value) < cuts[0]) return "The survey can’t tell whether households gain or lose on average.";
+  return `This is the best estimate, but the survey can’t rule out no change or an average ${value < 0 ? "gain" : "loss"}.`;
+}
 export const ESTIMATE_MESSAGE = "This estimate is uncertain.";
 export const ESTIMATES_NOTE =
   "These estimates are uncertain. They come from a survey, so the true figure for an area could fall in a different band.";
@@ -87,8 +101,9 @@ export function figureParts(figure, measure) {
   if (figure?.tier === "withheld") return [WITHHELD_MESSAGE];
   if (!Number.isFinite(figure?.value)) return ["No data"];
   if (measure === LAND_MEASURE) return [measure.format(figure.value)];
-  const parts = [bandFor(figure.value, measure)];
+  // An exact zero for everyone is known, so don't blur it into a band.
+  const parts = [figure.direction === "no_change" ? "No change" : bandFor(figure.value, measure)];
   if (figure.tier === "approximate") parts.push(APPROXIMATE_MESSAGE);
-  if (figure.direction === "too_close_to_call") parts.push(UNCERTAIN_MESSAGE);
+  if (figure.direction === "too_close_to_call") parts.push(uncertainMessage(figure.value, measure));
   return parts;
 }

@@ -36,7 +36,8 @@ export const NOT_MODELLED_FILL = `url(#${NOT_MODELLED_PATTERN_ID})`;
 export const NOT_MODELLED_STRIPES = { background: colors.white, stroke: gray[500], tilePx: 5, strokePx: 1.5 };
 
 // Which band a figure falls in, counting from the first colour. Bands use
-// the file's own figure, before any rounding.
+// the file's own figure, so the page and the download agree. A figure on a
+// cut-off joins the band further from zero.
 export function classOf(value, { cuts, palette }) {
   const passed = cuts.filter((cut) => Math.abs(value) >= cut).length;
   return palette === "change" ? cuts.length + Math.sign(value) * passed : passed;

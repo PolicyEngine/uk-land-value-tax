@@ -26,8 +26,9 @@ export default function ConstituencyTable({ rows, columns, selectedCode, onShowO
   const [sort, setSort] = useState({ key: "name", direction: "asc" });
   const sorted = useMemo(() => {
     const column = columns.find(({ id }) => id === sort.key);
-    const bandOf = column && column !== LAND_MEASURE ? (value) => classOf(value, column) : undefined;
-    return sortRows(rows, sort.key, sort.direction, bandOf);
+    // The land preview has figures, not bands.
+    const shown = column && column !== LAND_MEASURE ? (value) => classOf(value, column) : undefined;
+    return sortRows(rows, sort.key, sort.direction, shown);
   }, [rows, columns, sort]);
 
   // Return to the first column when the selected measure changes. Explicit

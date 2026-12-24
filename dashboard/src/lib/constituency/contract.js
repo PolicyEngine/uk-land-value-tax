@@ -36,9 +36,19 @@ const REPLACES = {
   council_tax_swap: ["council_tax"],
   council_tax_sdlt_swap: ["council_tax", "stamp_duty_land_tax"],
 };
+export const SDLT_METHODS = ["annualised", "drawn"];
 
-function check(condition, message) {
-  if (!condition) throw new Error(message);
+// The message is short enough to show on the page. The detail is for the console.
+export class ReleaseError extends Error {
+  constructor(message, detail) {
+    super(message);
+    this.name = "ReleaseError";
+    this.detail = detail;
+  }
+}
+
+function check(condition, message, detail) {
+  if (!condition) throw new ReleaseError(message, detail);
 }
 
 function isText(value) {
@@ -49,6 +59,8 @@ function isShare(value) {
   return Number.isFinite(value) && value >= 0 && value <= 1;
 }
 
+// Check every field the page relies on. Ignore any others, so the publisher
+// can add information without breaking the page.
 function readMetadata(meta) {
   check(meta?.schema_version === "3", "Expected schema version 3");
   check(typeof meta.illustrative === "boolean", "Missing illustrative flag");
@@ -62,17 +74,26 @@ function readMetadata(meta) {
   check(settings?.interval === 0.9 && typeof settings.noise === "boolean" &&
     Number.isInteger(settings.min_sources) && Number.isFinite(settings.max_top_share) &&
     Number.isFinite(settings.min_rest_share), "Invalid disclosure settings");
+  // The change in £ a year above which a household counts as gaining or losing.
+  check(Number.isFinite(settings.change_tolerance) && settings.change_tolerance > 0,
+    "Invalid threshold for a gain or loss");
 
   check(Array.isArray(meta.scenarios) && meta.scenarios.length > 0, "Missing scenarios");
   const years = new Map();
   for (const scenario of meta.scenarios) {
     const { reform, label, year, lvt_rate, replaces, revenue_neutral } = scenario ?? {};
     check(Object.hasOwn(REPLACES, reform) && !years.has(reform) && isText(label) &&
-      Number.isInteger(year) && Number.isFinite(lvt_rate) && typeof revenue_neutral === "boolean" &&
-      !("components" in scenario), "Invalid scenario");
+      Number.isInteger(year) && Number.isFinite(lvt_rate) &&
+      !("components" in scenario), "Invalid scenario", scenario);
+    check(revenue_neutral === true, "Each swap must raise the same revenue as the taxes it replaces", scenario);
     const expected = REPLACES[reform];
     check(Array.isArray(replaces) && replaces.length === expected.length &&
-      expected.every((tax) => replaces.includes(tax)), "Invalid replaced tax");
+      expected.every((tax) => replaces.includes(tax)), "Invalid replaced tax", scenario);
+    // How stamp duty is spread over households. Older files don't say.
+    const { sdlt_method } = scenario;
+    check(sdlt_method === undefined ||
+      (expected.includes("stamp_duty_land_tax") ? SDLT_METHODS.includes(sdlt_method) : sdlt_method === null),
+      "Unknown stamp duty method", scenario);
     years.set(reform, String(year));
   }
   return years;
@@ -93,10 +114,11 @@ function modelledAreas(geojson) {
 }
 
 function normaliseLabel(name) {
-  return name.normalize("NFC").trim().replace(/\s+/g, " ");
+  return name.normalize("NFC").replace(/[‘’ʼ`]/g, "'").trim().replace(/\s+/g, " ").toLowerCase();
 }
 
-function areaName({ level, area_code, area_name, outcome }, places) {
+// Match places by code. A name that differs is only worth a warning.
+function areaName({ level, area_code, area_name, outcome }, places, renamed) {
   check(Object.hasOwn(LEVELS, level), `Unknown level: ${level}`);
   const { base, groups, optional = [] } = LEVELS[level];
   const [code, ...suffix] = area_code.split("|");
@@ -105,11 +127,7 @@ function areaName({ level, area_code, area_name, outcome }, places) {
     "Invalid household group");
   check(OUTCOMES.includes(outcome), "Unknown outcome");
   const name = places[base].get(code);
-  if (base === "region") {
-    check(normaliseLabel(name).toLowerCase() === normaliseLabel(area_name).toLowerCase(), "Inconsistent region name");
-    return area_name;
-  }
-  check(name === area_name || normaliseLabel(name) === normaliseLabel(area_name), `Inconsistent ${base} name`);
+  if (normaliseLabel(name) !== normaliseLabel(area_name)) renamed.set(code, { code, name, area_name });
   return name;
 }
 
@@ -157,8 +175,11 @@ export async function readResults(meta, geojson, chunks) {
   const places = modelledAreas(geojson);
   const byReform = new Map();
   const found = new Set();
+  const renamed = new Map();
   let header;
-  await readCsv(chunks, (fields) => {
+  let record = 0;
+
+  function readRecord(fields) {
     if (!header) {
       check(fields.length === COLUMNS.length && COLUMNS.every((key) => fields.includes(key)), "Invalid columns");
       header = fields;
@@ -170,17 +191,30 @@ export async function readResults(meta, geojson, chunks) {
     const { reform, level, area_code: code, outcome } = row;
     check(years.has(reform), `Unknown reform: ${reform}`);
     check(years.get(reform) === row.year, `Invalid year for ${reform}`);
-    const name = areaName(row, places);
+    const name = areaName(row, places, renamed);
     if (!byReform.has(reform)) byReform.set(reform, {});
     const levels = byReform.get(reform);
     levels[level] ??= new Map();
     const areas = levels[level];
     if (!areas.has(code)) areas.set(code, { code, name });
     const area = areas.get(code);
-    check(!area[outcome] && area.name === name, "Duplicate result or inconsistent area name");
+    check(!area[outcome], "Duplicate result");
     area[outcome] = readFigure(row, meta.disclosure.noise);
     found.add(outcome);
-  });
+  }
+
+  try {
+    await readCsv(chunks, (fields) => {
+      record += 1;
+      readRecord(fields);
+    });
+  } catch (error) {
+    // Say which record is at fault. The header is record 1.
+    throw new ReleaseError(error.message, { record, cause: error });
+  }
+  if (renamed.size) {
+    console.warn("Some area names in the results differ from this site's. Matched them by code.", [...renamed.values()]);
+  }
 
   // A release can leave a measure out, but then it must do so everywhere. The
   // publisher writes every level in full, with withheld figures marked. A
@@ -190,21 +224,28 @@ export async function readResults(meta, geojson, chunks) {
     for (const [level, { base, groups }] of Object.entries(LEVELS)) {
       const areas = byReform.get(reform)?.[level];
       const codes = [...places[base].keys()].flatMap((code) => groups?.map((group) => `${code}|${group}`) ?? code);
-      check(areas && codes.every((code) => areas.has(code)), "Incomplete results");
+      check(areas && codes.every((code) => areas.has(code)), "Incomplete results",
+        { reform, level, missing: codes.filter((code) => !areas?.has(code)) });
       for (const area of areas.values()) {
-        check(outcomes.every((outcome) => area[outcome]), "Incomplete results");
-        // The relative change has the same numerator, so it would give away
-        // the average. Without a positive income only the average is shown.
-        const average = area.average_change?.tier ?? "withheld";
-        const relative = area.relative_change?.tier ?? "withheld";
-        check(average !== "withheld" || relative === "withheld", "Recoverable withheld average");
+        const where = { reform, level, code: area.code };
+        check(outcomes.every((outcome) => area[outcome]), "Incomplete results", where);
+        // The change as a share of income times an area's average income gives
+        // the average change. The file has no incomes, but close estimates are
+        // public, so the publisher withholds the two together. Refuse a file
+        // that shows the share alone, or leaves the average out altogether.
+        // Without a positive income only the average is shown.
+        if (area.relative_change && area.relative_change.tier !== "withheld") {
+          check(area.average_change, "The change as a share of income needs the average change beside it", where);
+          check(area.average_change.tier !== "withheld",
+            "The change as a share of income is shown where the average change is withheld", where);
+        }
         // Any two visible shares would reveal the third by subtraction,
         // whether it is withheld or left out of the release.
         const shares = SHARES.map((key) => area[key]?.value).filter(Number.isFinite);
-        check(shares.length !== 2, "Recoverable withheld share");
+        check(shares.length !== 2, "Two shares are shown, which gives away the third", where);
         if (shares.length === 3) {
           const sum = shares[0] + shares[1] + shares[2];
-          check(Math.abs(sum - 1) < 1e-9, "Inconsistent household shares");
+          check(Math.abs(sum - 1) < 1e-9, "Shares don’t add up to 100%", where);
         }
       }
     }

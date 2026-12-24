@@ -210,6 +210,7 @@ describe("legend", () => {
     }
     expect(html).toContain("everything beyond the scale");
     expect(html).toContain("A colour means the same in both swaps.");
+    expect(html).toContain("An amount on an edge, such as £200, counts in the larger band.");
     expect(html).not.toContain("No data");
     expect(renderToStaticMarkup(<MapLegend measure={losing} hasValues />)).not.toContain("beyond the scale");
   });

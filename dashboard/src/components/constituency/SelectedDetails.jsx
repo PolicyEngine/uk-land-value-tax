@@ -1,5 +1,5 @@
 import { GROUPS } from "../../lib/constituency/contract";
-import { getMeasure, NOT_MODELLED_MESSAGE, ZERO_CHANGE_MESSAGE } from "../../lib/constituency/measures";
+import { getMeasure, NOT_MODELLED_MESSAGE, thresholdLabel, ZERO_CHANGE_MESSAGE } from "../../lib/constituency/measures";
 import { GB_CODE, GB_NAME, isNorthernIreland, regionFor, REGION_NAMES } from "../../lib/constituency/regions";
 import Figure from "./Figure";
 
@@ -76,9 +76,9 @@ export default function SelectedDetails({ data, code, scenario, measure }) {
   const main = data.outcomes.includes(AVERAGE.id) ? AVERAGE : measure;
 
   // Great Britain's average is withheld in every release, because gains and
-  // losses cancel out. When the metadata says the swap raises the same
-  // revenue, that zero is no secret.
-  function overall({ reform, revenue_neutral }, title, shown) {
+  // losses cancel out. Every swap raises the same revenue as the taxes it
+  // replaces, so that zero is no secret.
+  function overall({ reform }, title, shown) {
     const results = data.byReform.get(reform);
     const figures = places.map((place) => results[place.level].get(place.code)[shown.id]);
     return (
@@ -88,7 +88,7 @@ export default function SelectedDetails({ data, code, scenario, measure }) {
         places={places}
         figures={figures}
         measure={shown}
-        zeroNationally={revenue_neutral && CHANGES.includes(shown.id) && figures.at(-1).tier === "withheld"}
+        zeroNationally={CHANGES.includes(shown.id) && figures.at(-1).tier === "withheld"}
       />
     );
   }
@@ -141,7 +141,7 @@ export function AboutData({ meta, scenario, preview, figure }) {
         <div className="mt-2 space-y-1">
           <p>
             Each estimate uses the survey households assigned to that area. The page shows the band it falls in. The download has the estimate and its 90% interval, which shows sampling uncertainty.
-            A gain or loss means a change in net income of more than £1 a year.
+            A gain or loss means a change in net income of more than {thresholdLabel(meta)} a year.
           </p>
           <p>{meta.disclosure.noise
             ? "Small random adjustments were added to protect survey respondents."

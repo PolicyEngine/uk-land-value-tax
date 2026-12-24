@@ -38,17 +38,18 @@ function Classes({ measure }) {
         {change
           ? "The two darkest colours cover everything beyond the scale, however large. "
           : null}
+        {`An amount on an edge, such as ${measure.formatCut(measure.cuts[1])}, counts in the larger band. `}
         {measure === LAND_MEASURE ? null : "A colour means the same in both swaps."}
       </p>
     </>
   );
 }
 
-export default function MapLegend({ measure, hasValues, showWithheld, showMissing, showNotModelled }) {
+export default function MapLegend({ measure, threshold, hasValues, showWithheld, showMissing, showNotModelled }) {
   return (
     <div className="map-legend" aria-label={`Legend: ${measure.label}`} role="group">
       <p className="text-sm font-semibold text-slate-800">{measure.label}</p>
-      <p className="mt-1 text-xs leading-5 text-slate-500">{measure.description}</p>
+      <p className="mt-1 text-xs leading-5 text-slate-500">{measure.description(threshold)}</p>
       {hasValues ? (
         <Classes measure={measure} />
       ) : (

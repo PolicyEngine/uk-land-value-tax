@@ -8,7 +8,7 @@ import SelectedDetails, { AboutData } from "../src/components/constituency/Selec
 import { BOUNDARY_ATTRIBUTION } from "../src/lib/constituency/attribution";
 import { bandFor, NOT_MODELLED_FILL, WITHHELD_FILL } from "../src/lib/constituency/colorScale";
 import { prepareMapFeatures } from "../src/lib/constituency/geometry";
-import { ESTIMATES_NOTE, getMeasure, MAP_MEASURES, WITHHELD_MESSAGE, ZERO_CHANGE_MESSAGE } from "../src/lib/constituency/measures";
+import { ESTIMATES_NOTE, figureParts, getMeasure, MAP_MEASURES, WITHHELD_MESSAGE, ZERO_CHANGE_MESSAGE } from "../src/lib/constituency/measures";
 import { first, geojson, losingOnly, meta, results } from "./fixtures/illustrativeResults";
 import households from "./fixtures/synthetic_constituency_households.json";
 import landTotals from "./fixtures/synthetic_constituency_land_totals.json";
@@ -112,6 +112,24 @@ describe("published map and table", () => {
     expect(render({ data })).toContain("households in Great Britain own.");
   });
 
+  test("explains how stamp duty is spread when the file says", () => {
+    const searchParams = new URLSearchParams({ scenario: second.reform });
+    const withMethod = (sdlt_method) => render({ searchParams, data: {
+      ...results, meta: { ...meta, scenarios: [scenario, { ...second, sdlt_method }] },
+    } });
+    expect(withMethod("annualised")).toContain("multiplied by their yearly chance of buying it");
+    expect(withMethod("drawn")).toContain("The shares gaining and losing count that saving for those buyers only.");
+    expect(withMethod(undefined)).not.toMatch(/yearly chance|this year’s buyers/);
+  });
+
+  test("takes the threshold for a gain or loss from the metadata", () => {
+    const data = { ...results, meta: { ...meta, disclosure: { ...meta.disclosure, change_tolerance: 2.5 } } };
+    const html = render({ data, searchParams: new URLSearchParams({ measure: "share_losing" }) });
+    expect(count(html, "losing more than £2.50 a year")).toBe(2);
+    expect(html).toContain("a change in net income of more than £2.50 a year");
+    expect(html).not.toContain("£1 a year");
+  });
+
   test("links to both files, marked as invented only when they are", () => {
     const files = { csv: "blob:csv", meta: "blob:meta" };
     const html = render({ files });
@@ -143,7 +161,7 @@ describe("published map and table", () => {
   test("says estimates are uncertain and shows no exact figure or interval", () => {
     for (const html of [mapHtml, tableHtml, details()]) {
       // Every amount on the page is one of the cut-offs, or the £1 that counts as a change.
-      const amounts = new Set([...html.matchAll(/£([\d,]+)/g)].map((match) => match[1]));
+      const amounts = new Set([...html.matchAll(/£(\d+(?:,\d{3})*)/g)].map((match) => match[1]));
       expect([...amounts].filter((amount) => !["1", "50", "200", "500", "1,000"].includes(amount))).toEqual([]);
     }
     for (const html of [mapHtml, tableHtml]) {
@@ -195,8 +213,20 @@ describe("published map and table", () => {
     expect(text).toContain("Lose £50 to £200. This estimate is uncertain. Approximate — few households in the survey");
     expect(mapHtml).toContain(text);
     expect(describeRow(withheld[0], average)).toBe(WITHHELD_MESSAGE);
-    expect(describeRow(first.constituency.get("E14001066"), average)).toContain("Change of less than £50. This estimate is uncertain");
+    expect(describeRow(first.constituency.get("E14001066"), average)).toMatch(/No change$/);
     expect(describeRow(first.constituency.get("E14001073"), average)).toContain("The survey can’t tell");
+  });
+
+  test("a figure whose interval includes zero never contradicts its band", () => {
+    const parts = (value) => figureParts({ tier: "reported", value, direction: "too_close_to_call" }, average);
+    expect(parts(-120)).toEqual(["Lose £50 to £200",
+      "This is the best estimate, but the survey can’t rule out no change or an average gain."]);
+    expect(parts(120)[1]).toContain("or an average loss.");
+    expect(parts(20)).toEqual(["Change of less than £50",
+      "The survey can’t tell whether households gain or lose on average."]);
+    // The band comes from the file's figure, not a rounded one.
+    expect(parts(49.9)[0]).toBe("Change of less than £50");
+    expect(parts(-50)[0]).toBe("Lose £50 to £200");
   });
 });
 
@@ -231,12 +261,6 @@ describe("selected constituency", () => {
     const shares = overall({ measure: getMeasure("share_losing") }).split("Share losing")[1];
     expect(shares).not.toContain(ZERO_CHANGE_MESSAGE);
     expect(shares.match(/% to |% or more|Under \d/g)).toHaveLength(3);
-
-    // Each row follows its own scenario, whichever one is selected.
-    const scenarios = [scenario, { ...second, revenue_neutral: false }];
-    const html = overall({ data: { ...results, meta: { ...meta, scenarios } } });
-    expect(count(html, ZERO_CHANGE_MESSAGE)).toBe(1);
-    expect(html.split(`>${second.label}</h5>`)[1]).toContain(WITHHELD_MESSAGE);
   });
 
   test("keeps the usual message for a region's withheld groups, a withheld seat and a published national figure", () => {
