@@ -82,13 +82,40 @@ def normalise(text: str) -> str:
     return " ".join(re.sub(r"(?<=[a-z])-\s*\n\s*(?=[a-z])", "", text).split())
 
 
-def amount_problems(text: str, allowed: dict[str, str]) -> list[str]:
+def allowance_reason(entry) -> str | None:
+    """The reason for a design value: a string, or an object that also names a build."""
+    if isinstance(entry, dict):
+        release = entry.get("microcosm_release")
+        if entry.keys() != {"reason", "microcosm_release"} or not isinstance(release, str) or not release.strip():
+            return None
+        entry = entry["reason"]
+    return entry if isinstance(entry, str) and entry.strip() else None
+
+
+def build_problems(allowed: dict, release: str) -> list[str]:
+    """Figures quoted from one Microcosm build must match the build behind the results."""
+    return [
+        f"{phrase!r} comes from build {entry.get('microcosm_release')!r}, but the results use {release!r}: "
+        "update the figure and report/design_values.json"
+        for phrase, entry in allowed.items()
+        if isinstance(entry, dict) and entry.get("microcosm_release") != release
+    ]
+
+
+def load_allowed(report: Path) -> dict:
+    allowed = json.loads((report / "design_values.json").read_text(encoding="utf-8"))
+    if not isinstance(allowed, dict):
+        raise ValueError("design values must map phrases to reasons")
+    return allowed
+
+
+def amount_problems(text: str, allowed: dict) -> list[str]:
     text = normalise(text)
     problems = []
     if not isinstance(allowed, dict):
         return ["design values must map phrases to reasons"]
     for phrase, reason in allowed.items():
-        if not phrase or not isinstance(reason, str) or not reason.strip() or not AMOUNT.search(phrase):
+        if not phrase or allowance_reason(reason) is None or not AMOUNT.search(phrase):
             problems.append(f"invalid design allowance: {phrase!r}")
             continue
         pattern = rf"(?<![\w.,]){re.escape(phrase)}(?!\w)"
@@ -238,8 +265,7 @@ def rebuild(report: Path, placeholders: set[str] | None = None) -> tuple[str, li
 
 def placeholder_problems(report: Path, names: set[str]) -> list[str]:
     text, problems = rebuild(report, names)
-    allowed = json.loads((report / "design_values.json").read_text(encoding="utf-8"))
-    return problems + amount_problems(text, allowed)
+    return problems + amount_problems(text, load_allowed(report))
 
 
 def final_problems(text: str, digest: str, illustrative: bool) -> list[str]:
@@ -283,6 +309,7 @@ def main() -> int:
     if args.final:
         # Refuse unapproved results before building anything.
         problems += release_problems(ROOT, source, digest, data)
+        problems += build_problems(load_allowed(REPORT), data["stamp"]["microcosm_release"])
         if problems:
             return report_problems(problems)
     problems += placeholder_problems(REPORT, set(data["values"]))

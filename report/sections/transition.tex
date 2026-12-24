@@ -1,22 +1,40 @@
 \section{Transition options}
 \label{sec:transition}
 
-We plan to compare three designs using the calculations in the transition draft \citep{transition}. Deferral and phasing keep the full swap's revenue-neutral rate as their starting point.
+We plan to compare three designs using the calculations in the transition draft \citep{transition}. The settings below are proposals and none is agreed. Deferral and phasing keep the full swap's revenue-neutral rate.
 
 \subsection{Deferral in the first year}
+\label{sec:deferral}
 
-The test can use owner occupation, pension age or income, the tax as a share of income and a minimum land value. Eligible households defer either the whole bill or the amount above a chosen share of income. We assume full take-up and model the first year only.
+We propose to apply deferral to the council tax swap only. Owner-occupiers could defer the part of the land value tax on their main home above 10 per cent of household net income. They could not defer tax on second homes, homes they let, other land or land that companies own. We assume that everyone who can defer does so, that the whole swap happens at once and that nothing is repaid in the first year.
 
-We estimate that \resDeferralEligible households qualify and \resDeferralCount defer a positive amount. Households pay \resDeferralPaid and defer \resDeferralFirstYear. Interest in the first year comes to \resDeferralInterest. The change in first-year receipts is \resDeferralRevenueChange, the negative of the amount deferred.
+Every household that qualifies would defer something, so one count covers both. We estimate that \resDeferralCount households would defer tax. Of these, \resDeferralNoIncome have net income of zero or less and would defer the whole tax on their home. Income can be low in one year for a household with savings, so we count them separately.
+
+Households would pay \resDeferralPaid of land value tax in the first year and defer \resDeferralFirstYear. First-year revenue would be lower by the amount deferred. Interest in the first year would come to \resDeferralInterest, which adds to what households owe.
+
+The tables show the change in cash paid in year one. This is the land value tax a household pays in that year less the council tax it no longer pays. A figure above zero means that the household pays more. Deferred tax is still owed, so a lower payment in year one is not a gain of the same size.
+
+{\small
+\resTabDeferralIncome{Proposed deferral: change in cash paid in year one by income tenth}
+\resTabDeferralWealth{Proposed deferral: change in cash paid in year one by wealth tenth}
+}
+
+\todo{OPEN: Agree the deferral design, the interest rate and when households repay. One proposal is repayment on sale or death. An earlier proposal also let households over State Pension age qualify, whatever their tax.}
 
 \subsection{Phasing}
 
-The swap can take effect in equal steps or follow a chosen schedule. For a given year we will show the mean household payment (\resPhasePayment) and the mean change in net income (\resPhaseNetChange).
+The proposal is five equal yearly steps. In each year a household would pay part of its council tax and part of its land value tax, and revenue would stay the same. The mean change in net income is therefore zero in every year.
+
+Each household's change in a given year is that year's part of its change under the full swap. The distribution across households is the one in Section~\ref{sec:results}, scaled down, so we give no separate table. Phasing alone does not change who gains or loses in the end.
+
+We have not modelled deferral and phasing together. Tax would be lower in the first years of phasing, so fewer households would pass the deferral test.
 
 \subsection{Alternative rates}
 
-We can scale the revenue-neutral rate up or down. At a rate of \resAlternativeRate, the mean household change in net income is \resAlternativeNetChange. We compare receipts with council tax alone (\resAlternativeVsCouncilTax) and with all the taxes the swap replaces (\resAlternativeVsReplaced).
+We can scale the revenue-neutral rate up or down. Revenue then differs from the taxes replaced. At a rate of \resAlternativeRate, the mean household change in net income is \resAlternativeNetChange. We compare receipts with council tax alone (\resAlternativeVsCouncilTax) and with all the taxes the swap replaces (\resAlternativeVsReplaced).
 
-\todo{OPEN: Which homes qualify for deferral and when households repay. One proposal covers main homes only, with the deferred amount repaid on sale or death. This is a proposal, not a decision.}
+{\small\resTabAlternativeIncome{Alternative rate, council tax replaced: change in household net income by income tenth}}
 
-\todo{Set the eligibility tests, the share to defer, the interest rate, the schedule and the alternative rates.}
+\todo{OPEN: Whether to include alternative rates. The project scope promises them, and a later proposal leaves them out of the first report. Results at several rates could also let a reader work out withheld figures.}
+
+\todo{Set the interest rate and the alternative rate.}

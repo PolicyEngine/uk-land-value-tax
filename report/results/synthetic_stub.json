@@ -162,14 +162,9 @@
       "value": null,
       "decimals": 2
     },
-    "resDeferralEligible": {
-      "format": "count",
-      "description": "Households eligible for deferral under the central test",
-      "value": null
-    },
     "resDeferralFirstYear": {
       "format": "gbp_bn",
-      "description": "Land value tax deferred in the first year under the central test",
+      "description": "Land value tax deferred in year one (proposed design)",
       "value": null
     },
     "resSensCapRate": {
@@ -249,7 +244,7 @@
     },
     "resDeferralCount": {
       "format": "count",
-      "description": "Weighted count of households deferring a positive amount",
+      "description": "Households that would defer some land value tax on their main home (proposed design)",
       "value": null
     },
     "resDeferralPaid": {
@@ -260,21 +255,6 @@
     "resDeferralInterest": {
       "format": "gbp_bn",
       "description": "Interest on deferred tax in year one",
-      "value": null
-    },
-    "resDeferralRevenueChange": {
-      "format": "gbp_bn",
-      "description": "Change in first-year revenue due to deferral",
-      "value": null
-    },
-    "resPhasePayment": {
-      "format": "gbp",
-      "description": "Mean annual payment during phasing",
-      "value": null
-    },
-    "resPhaseNetChange": {
-      "format": "gbp",
-      "description": "Mean annual change in net income during phasing",
       "value": null
     },
     "resAlternativeRate": {
@@ -300,11 +280,6 @@
     "resSensCapWealth": {
       "format": "gbp",
       "description": "Mean one-off change in land wealth after capitalisation",
-      "value": null
-    },
-    "resSensCapAnnual": {
-      "format": "gbp",
-      "description": "Mean annual net change after capitalisation",
       "value": null
     },
     "resSensRentalRate": {
@@ -1499,15 +1474,15 @@
       "description": "National results for the two swaps",
       "columns": [
         {
-          "id": "average_change",
-          "unit": "gbp_per_year"
-        },
-        {
           "id": "share_gaining",
           "unit": "fraction"
         },
         {
           "id": "share_losing",
+          "unit": "fraction"
+        },
+        {
+          "id": "share_unchanged",
           "unit": "fraction"
         }
       ],
@@ -1535,15 +1510,15 @@
       "description": "National results for the two swaps, land at route (b)",
       "columns": [
         {
-          "id": "average_change",
-          "unit": "gbp_per_year"
-        },
-        {
           "id": "share_gaining",
           "unit": "fraction"
         },
         {
           "id": "share_losing",
+          "unit": "fraction"
+        },
+        {
+          "id": "share_unchanged",
           "unit": "fraction"
         }
       ],
@@ -1558,6 +1533,881 @@
         },
         {
           "label": "Council tax and residential SDLT",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        }
+      ]
+    },
+    "resDeferralNoIncome": {
+      "format": "count",
+      "description": "Households deferring tax with net income of zero or less",
+      "value": null
+    },
+    "resSensCapShareWorse": {
+      "format": "percent",
+      "description": "Households worse off a year when the tax is capitalised into land prices",
+      "value": null
+    },
+    "resLandHomesEngland": {
+      "format": "gbp_tn",
+      "description": "Land under every home in England, calendar-2024 prices, central case",
+      "value": null
+    },
+    "resLandTpaRankCorr": {
+      "format": "number",
+      "description": "Rank correlation of English authority land shares, residual against Tax Policy Associates' model",
+      "value": null,
+      "decimals": 3
+    },
+    "resCtRateMhclg": {
+      "format": "percent",
+      "description": "Revenue-neutral rate replacing council tax, MHCLG's land pattern in England",
+      "value": null,
+      "decimals": 2
+    },
+    "resSeatsMostBetterMhclg": {
+      "format": "count",
+      "description": "Constituencies where more than half of households are better off, council tax replaced, MHCLG's land pattern in England",
+      "value": null
+    },
+    "resMhclgSeatRankCorr": {
+      "format": "number",
+      "description": "Rank correlation of constituency mean changes, MHCLG's land pattern against the main results",
+      "value": null,
+      "decimals": 3
+    },
+    "resMhclgSeatShift": {
+      "format": "gbp",
+      "description": "Mean absolute difference in constituency mean change, MHCLG's land pattern against the main results",
+      "value": null
+    },
+    "resTabRegionSdlt": {
+      "kind": "table",
+      "description": "Results for the twelve regions, council tax and residential SDLT replaced",
+      "columns": [
+        {
+          "id": "average_change",
+          "unit": "gbp_per_year"
+        },
+        {
+          "id": "share_gaining",
+          "unit": "fraction"
+        },
+        {
+          "id": "share_losing",
+          "unit": "fraction"
+        }
+      ],
+      "rows": [
+        {
+          "label": "North East",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "North West",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "Yorkshire and the Humber",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "East Midlands",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "West Midlands",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "East of England",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "London",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "South East",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "South West",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "Wales",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "Scotland",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "Northern Ireland",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        }
+      ]
+    },
+    "resTabIncomeDecileSdlt": {
+      "kind": "table",
+      "description": "Results by equivalised household income decile, council tax and residential SDLT replaced",
+      "columns": [
+        {
+          "id": "average_change",
+          "unit": "gbp_per_year"
+        },
+        {
+          "id": "share_gaining",
+          "unit": "fraction"
+        },
+        {
+          "id": "share_losing",
+          "unit": "fraction"
+        }
+      ],
+      "rows": [
+        {
+          "label": "1",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "2",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "3",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "4",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "5",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "6",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "7",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "8",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "9",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "10",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        }
+      ]
+    },
+    "resTabWealthDecileSdlt": {
+      "kind": "table",
+      "description": "Results by household net wealth decile, council tax and residential SDLT replaced",
+      "columns": [
+        {
+          "id": "average_change",
+          "unit": "gbp_per_year"
+        },
+        {
+          "id": "share_gaining",
+          "unit": "fraction"
+        },
+        {
+          "id": "share_losing",
+          "unit": "fraction"
+        }
+      ],
+      "rows": [
+        {
+          "label": "1",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "2",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "3",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "4",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "5",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "6",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "7",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "8",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "9",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "10",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        }
+      ]
+    },
+    "resTabTenureSdlt": {
+      "kind": "table",
+      "description": "Results by tenure, council tax and residential SDLT replaced",
+      "columns": [
+        {
+          "id": "average_change",
+          "unit": "gbp_per_year"
+        },
+        {
+          "id": "share_gaining",
+          "unit": "fraction"
+        },
+        {
+          "id": "share_losing",
+          "unit": "fraction"
+        }
+      ],
+      "rows": [
+        {
+          "label": "Owned outright",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "Owned with a mortgage",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "Rented privately",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "Rented from a council",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "Rented from a housing association",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "Other",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        }
+      ]
+    },
+    "resTabAgeSdlt": {
+      "kind": "table",
+      "description": "Results by age of the household reference person, council tax and residential SDLT replaced (bands to confirm with the pipeline)",
+      "columns": [
+        {
+          "id": "average_change",
+          "unit": "gbp_per_year"
+        },
+        {
+          "id": "share_gaining",
+          "unit": "fraction"
+        },
+        {
+          "id": "share_losing",
+          "unit": "fraction"
+        }
+      ],
+      "rows": [
+        {
+          "label": "Under 35",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "35 to 49",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "50 to 64",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "65 to 74",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "75 and over",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        }
+      ]
+    },
+    "resTabRegionMhclg": {
+      "kind": "table",
+      "description": "Results for the twelve regions, council tax replaced, MHCLG's land pattern in England",
+      "columns": [
+        {
+          "id": "average_change",
+          "unit": "gbp_per_year"
+        },
+        {
+          "id": "share_gaining",
+          "unit": "fraction"
+        },
+        {
+          "id": "share_losing",
+          "unit": "fraction"
+        }
+      ],
+      "rows": [
+        {
+          "label": "North East",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "North West",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "Yorkshire and the Humber",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "East Midlands",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "West Midlands",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "East of England",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "London",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "South East",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "South West",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "Wales",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "Scotland",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "Northern Ireland",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        }
+      ]
+    },
+    "resTabDeferralIncome": {
+      "kind": "table",
+      "description": "Change in cash paid in year one by income tenth (proposed deferral, council tax replaced)",
+      "columns": [
+        {
+          "id": "cash_change",
+          "unit": "gbp_per_year"
+        },
+        {
+          "id": "share_paying_more",
+          "unit": "fraction"
+        }
+      ],
+      "rows": [
+        {
+          "label": "1",
+          "values": [
+            null,
+            null
+          ]
+        },
+        {
+          "label": "2",
+          "values": [
+            null,
+            null
+          ]
+        },
+        {
+          "label": "3",
+          "values": [
+            null,
+            null
+          ]
+        },
+        {
+          "label": "4",
+          "values": [
+            null,
+            null
+          ]
+        },
+        {
+          "label": "5",
+          "values": [
+            null,
+            null
+          ]
+        },
+        {
+          "label": "6",
+          "values": [
+            null,
+            null
+          ]
+        },
+        {
+          "label": "7",
+          "values": [
+            null,
+            null
+          ]
+        },
+        {
+          "label": "8",
+          "values": [
+            null,
+            null
+          ]
+        },
+        {
+          "label": "9",
+          "values": [
+            null,
+            null
+          ]
+        },
+        {
+          "label": "10",
+          "values": [
+            null,
+            null
+          ]
+        }
+      ]
+    },
+    "resTabDeferralWealth": {
+      "kind": "table",
+      "description": "Change in cash paid in year one by wealth tenth (proposed deferral, council tax replaced)",
+      "columns": [
+        {
+          "id": "cash_change",
+          "unit": "gbp_per_year"
+        },
+        {
+          "id": "share_paying_more",
+          "unit": "fraction"
+        }
+      ],
+      "rows": [
+        {
+          "label": "1",
+          "values": [
+            null,
+            null
+          ]
+        },
+        {
+          "label": "2",
+          "values": [
+            null,
+            null
+          ]
+        },
+        {
+          "label": "3",
+          "values": [
+            null,
+            null
+          ]
+        },
+        {
+          "label": "4",
+          "values": [
+            null,
+            null
+          ]
+        },
+        {
+          "label": "5",
+          "values": [
+            null,
+            null
+          ]
+        },
+        {
+          "label": "6",
+          "values": [
+            null,
+            null
+          ]
+        },
+        {
+          "label": "7",
+          "values": [
+            null,
+            null
+          ]
+        },
+        {
+          "label": "8",
+          "values": [
+            null,
+            null
+          ]
+        },
+        {
+          "label": "9",
+          "values": [
+            null,
+            null
+          ]
+        },
+        {
+          "label": "10",
+          "values": [
+            null,
+            null
+          ]
+        }
+      ]
+    },
+    "resTabAlternativeIncome": {
+      "kind": "table",
+      "description": "Results by income tenth at the alternative rate, council tax replaced",
+      "columns": [
+        {
+          "id": "average_change",
+          "unit": "gbp_per_year"
+        },
+        {
+          "id": "share_gaining",
+          "unit": "fraction"
+        },
+        {
+          "id": "share_losing",
+          "unit": "fraction"
+        }
+      ],
+      "rows": [
+        {
+          "label": "1",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "2",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "3",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "4",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "5",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "6",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "7",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "8",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "9",
+          "values": [
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "label": "10",
           "values": [
             null,
             null,

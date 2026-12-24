@@ -220,11 +220,18 @@ COLUMNS = {
     "average_change": ("gbp_per_year", r"Mean change (\pounds/year)"),
     "share_gaining": ("fraction", r"Gaining (\%)"),
     "share_losing": ("fraction", r"Losing (\%)"),
+    "share_unchanged": ("fraction", r"No change (\%)"),
+    # Cash paid counts the tax paid less the tax saved, so above zero means paying more.
+    "cash_change": ("gbp_per_year", r"Mean change in cash paid (\pounds)"),
+    "share_paying_more": ("fraction", r"Paying more (\%)"),
 }
-OUTCOMES = tuple(COLUMNS)
+OUTCOMES = ("average_change", "share_gaining", "share_losing")
+# The national mean is zero by design, so these tables give shares alone.
+SHARES = ("share_gaining", "share_losing", "share_unchanged")
+CASH = ("cash_change", "share_paying_more")
 TABLES = {
-    "resTabUK": ("Taxes replaced", OUTCOMES),
-    "resTabUKRouteB": ("Taxes replaced", OUTCOMES),
+    "resTabUK": ("Taxes replaced", SHARES),
+    "resTabUKRouteB": ("Taxes replaced", SHARES),
     "resTabIncomeDecile": ("Income tenth", OUTCOMES),
     "resTabWealthDecile": ("Wealth tenth", OUTCOMES),
     "resTabRegion": ("Region", OUTCOMES),
@@ -232,6 +239,15 @@ TABLES = {
     "resTabRegionWealth": ("Region and wealth group", OUTCOMES),
     "resTabTenure": ("Tenure", OUTCOMES),
     "resTabAge": ("Age", OUTCOMES),
+    "resTabRegionSdlt": ("Region", OUTCOMES),
+    "resTabIncomeDecileSdlt": ("Income tenth", OUTCOMES),
+    "resTabWealthDecileSdlt": ("Wealth tenth", OUTCOMES),
+    "resTabTenureSdlt": ("Tenure", OUTCOMES),
+    "resTabAgeSdlt": ("Age", OUTCOMES),
+    "resTabRegionMhclg": ("Region", OUTCOMES),
+    "resTabDeferralIncome": ("Income tenth", CASH),
+    "resTabDeferralWealth": ("Wealth tenth", CASH),
+    "resTabAlternativeIncome": ("Income tenth", OUTCOMES),
     "resTabSeatsGain": ("Constituency", ("average_change", "share_gaining")),
     "resTabSeatsLoss": ("Constituency", ("average_change", "share_losing")),
 }
@@ -249,7 +265,7 @@ ANNUAL_RATE = (0.1, 10)
 LIMITS = {
     **dict.fromkeys((
         "resCtRate", "resCtSdltRate", "resCtRateRouteB", "resCtSdltRateRouteB",
-        "resSensCapRate", "resSensCostLowRate", "resSensCostHighRate", "resAlternativeRate",
+        "resCtRateMhclg", "resSensCapRate", "resSensCostLowRate", "resSensCostHighRate", "resAlternativeRate",
     ), ANNUAL_RATE),
     "resSensRentalRate": (1, 100),
     # Land comparisons can pass 100 per cent of the national series.
@@ -259,21 +275,25 @@ LIMITS = {
     "resLandHomesPctAllLand": (1, 100),
     "resLandHomesGapOnsDwellings": (-100, 300),
     "resSensCapShareBetter": (1, 100),
+    "resSensCapShareWorse": (1, 100),
     "resSensRentalGainToLoss": (0, 100),
     "resSensRentalLossToGain": (0, 100),
     "resLandValueRatio": (0, 1),
     "resLandMhclgRankCorr": (-1, 1),
     "resLandNewBuildRankCorr": (-1, 1),
+    "resLandTpaRankCorr": (-1, 1),
+    "resMhclgSeatRankCorr": (-1, 1),
     "resSensRentalRankCorr": (-1, 1),
 }
 SEAT_COUNTS = {
     "resSeatsPublished", "resSeatsWithheld", "resSeatsMostBetter", "resSeatsMostBetterSdlt",
-    "resSeatsMostBetterRouteB", "resSeatsMostBetterSdltRouteB",
+    "resSeatsMostBetterRouteB", "resSeatsMostBetterSdltRouteB", "resSeatsMostBetterMhclg",
 }
 # Figures that count separate parts of one total, with that total.
 PARTS = (
     (("resSeatsPublished", "resSeatsWithheld"), "seats"),
     (("resSensRentalGainToLoss", "resSensRentalLossToGain"), 100),
+    (("resSensCapShareBetter", "resSensCapShareWorse"), 100),
 )
 
 # The placeholder build masks generated numbers, including the provenance stamp.
@@ -357,9 +377,9 @@ def _table_cell(cell, unit: str, where: str) -> str:
 
 
 def _check_shares(cells: dict, where: str) -> None:
-    """Gaining and losing are separate groups, so their shares cannot pass one together."""
+    """Gaining, losing and no change are separate groups, so their shares cannot pass one together."""
     total = allowance = Decimal(0)
-    for key in ("share_gaining", "share_losing"):
+    for key in SHARES:
         value = (cells.get(key) or {}).get("value")
         if value is not None:
             number = Decimal(str(value))
@@ -367,7 +387,7 @@ def _check_shares(cells: dict, where: str) -> None:
             # Each share is already rounded, so allow half a unit of its last digit.
             allowance += min(Decimal(1).scaleb(number.as_tuple().exponent), Decimal("0.01")) / 2
     if total > 1 + allowance:
-        raise ResultsError(f"{where}: the shares gaining and losing add up to more than one")
+        raise ResultsError(f"{where}: the shares gaining, losing and seeing no change add up to more than one")
 
 
 def _table_lines(name: str, spec: dict, exclude_ni: bool) -> list[str]:
@@ -410,7 +430,9 @@ def _table_lines(name: str, spec: dict, exclude_ni: bool) -> list[str]:
         for key, cell in zip(ids, values):
             cells.append(_table_cell(cell, COLUMNS[key][0], f"{name} row {i} {key}"))
         _check_shares(dict(zip(ids, values)), f"{name} row {i}")
-        lines.append(" & ".join(cells) + r" \\")
+        # Keep a short table on one page.
+        keep = "*" if len(rows) <= 12 and i < len(rows) - 1 else ""
+        lines.append(" & ".join(cells) + r" \\" + keep)
     if exclude_ni and name.startswith("resTabSeats"):
         # These seats have no rows in the release and no place in either ranking.
         lines += [r"\midrule", r"Northern Ireland (\niSeatCount{} seats) & not modelled & not modelled \\"]

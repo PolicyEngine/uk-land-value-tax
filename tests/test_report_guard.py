@@ -105,6 +105,38 @@ def copy_report(tmp_path):
     return shutil.copytree(ROOT / "report", tmp_path / "report", ignore=shutil.ignore_patterns("build"))
 
 
+def test_quoted_build_figures_must_match_the_build_behind_the_results():
+    allowed = {
+        "more than £1 a year": "A threshold.",
+        "removed 3 per cent": {"reason": "A reading.", "microcosm_release": "build-1"},
+    }
+    assert guard.build_problems(allowed, "build-1") == []
+    for other in ("build-2", "BUILD-1", "build-10"):
+        problem, = guard.build_problems(allowed, other)
+        assert "removed 3 per cent" in problem and "build-1" in problem and other in problem
+    assert guard.build_problems({"a": {"reason": "No build."}}, "build-1")
+
+
+@pytest.mark.parametrize("entry", [
+    {"reason": "A reading."}, {"microcosm_release": "build-1"},
+    {"reason": "", "microcosm_release": "build-1"}, {"reason": "A reading.", "microcosm_release": " "},
+    {"reason": "A reading.", "microcosm_release": "build-1", "extra": 1}, None, 3,
+])
+def test_a_malformed_design_value_is_refused(entry):
+    good = {"reason": "A reading.", "microcosm_release": "build-1"}
+    assert guard.amount_problems("It removed 3 per cent.", {"removed 3 per cent": good}) == []
+    problems = guard.amount_problems("It removed 3 per cent.", {"removed 3 per cent": entry})
+    assert any("invalid design allowance" in problem for problem in problems)
+
+
+def test_figures_quoted_from_a_reading_name_their_build():
+    allowed = guard.load_allowed(ROOT / "report")
+    for phrase, entry in allowed.items():
+        reason = guard.allowance_reason(entry)
+        assert reason, phrase
+        assert isinstance(entry, dict) == ("build" in reason.split("(")[0]), phrase
+
+
 def finished_report(tmp_path):
     """A copy of the report with no open notes and complete, invented results."""
     report = copy_report(tmp_path)
@@ -118,7 +150,7 @@ def finished_report(tmp_path):
         ))
     data = json.loads((report / "results/synthetic_stub.json").read_text())
     data.update(illustrative=False, description="Control results", stamp={
-        "microcosm_release": "r2026.1", "engine": {"policyengine": "1.2.3", "policyengine_uk": "2.3.4"},
+        "microcosm_release": quoted_build(), "engine": {"policyengine": "1.2.3", "policyengine_uk": "2.3.4"},
         "land_dataset_commit": "abcdef0123" * 4, "built_at": "2026-01-01T00:00:00Z",
     })
     for spec in data["values"].values():
@@ -128,9 +160,32 @@ def finished_report(tmp_path):
         for row in spec["rows"]:
             row["label"] = row["label"] or "Control area"
             if not row["label"].startswith("Northern Ireland"):
-                row["values"] = [{"tier": "reported", "value": 0.5, "lo": 0.4, "hi": 0.6}] * len(row["values"])
+                row["values"] = [{"tier": "reported", "value": 0.3, "lo": 0.2, "hi": 0.4}] * len(row["values"])
     (tmp_path / "results.json").write_text(json.dumps(data))
     return report
+
+
+def quoted_build():
+    """The build the report's sourced figures come from."""
+    build, = {entry["microcosm_release"] for entry in guard.load_allowed(ROOT / "report").values()
+              if isinstance(entry, dict)}
+    return build
+
+
+def test_final_refuses_results_from_another_build(tmp_path):
+    report = finished_report(tmp_path)
+    results = tmp_path / "results.json"
+    (report / "figures").mkdir(exist_ok=True)
+    (report / guard.MAP).write_bytes(b"map")
+    data = json.loads(results.read_text())
+    for release, refused in ((quoted_build(), False), ("another-build-1", True)):
+        data["stamp"]["microcosm_release"] = release
+        results.write_text(json.dumps(data))
+        subprocess.run([sys.executable, "report/make_macros.py", "results.json"], cwd=tmp_path, check=True)
+        commit_record(tmp_path, results)
+        result = run_final(tmp_path, "absent.pdf")
+        assert result.returncode
+        assert ("but the results use 'another-build-1'" in result.stderr) == refused
 
 
 def run_final(root, pdf):

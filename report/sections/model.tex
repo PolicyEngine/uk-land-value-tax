@@ -15,7 +15,7 @@ The title page identifies the results file. For a completed run it will also giv
 
 In Great Britain, Microcosm scales a survey bill by the assigned authority's 2024--25 Band D charge divided by the expected Band D charge for the group from which it drew the area. If the survey gives the band but no gross bill, Microcosm uses the statutory charge for that band in the assigned authority. For copies with a drawn band, it calculates a statutory bill before adjusting it to the local rate \citep{fullbuild}.
 
-Microcosm adjusts Council Tax Reduction with the bill and caps the reduction at the bill. We use the resulting net charge on main residences only. We exclude council tax on second homes and empty homes.
+Microcosm adjusts Council Tax Reduction with the bill and caps the reduction at the bill. PolicyEngine UK then recalculates the reduction for families that reported one, where it models their scheme. This covers Scotland, Wales, pensioners in England and working-age schemes in a few English councils. Elsewhere it uses the reported amount. We use the resulting net charge on main residences only. We exclude council tax on second homes and empty homes.
 
 Microcosm compares each authority's modelled net total with its published net total where available. The survey covers main homes only, so for now the check for England and Wales restates the published totals for occupied homes. For Scotland it also compares the reductions separately \citep{collection,readings}. Section~\ref{sec:limitations} describes a gap in the Scottish reductions.
 
@@ -38,7 +38,21 @@ Microcosm also calculates two variants. The first multiplies the home's value by
 Renters and owners without a home value receive zero land under their main home. Outside England and Wales we retain the model's own estimates.
 
 \subsection{Other land}
+\label{sec:otherland}
 
 The tax base also includes other land that households own directly and land that companies own. We attribute company land to households through their shareholdings. We exclude land owned by government and by non-profit institutions serving households (NPISH). We report the value of each exclusion for each swap.
 
+Let homes and second homes do not use the stock table in Section~\ref{sec:land}, even in England and Wales. PolicyEngine UK multiplies their value, and that of households' other property, by \href{https://github.com/PolicyEngine/policyengine-uk/blob/3.11.1/policyengine_uk/parameters/household/wealth/land/intensity.yaml}{a land share for the region} where the owner lives. Main homes in Scotland use its share too. The shares for English regions compare MHCLG's appraisal estimates with average house prices \citep{mhclg2023}. Those for Scotland and Wales are interpolated from English regions with similar house prices. Plots of land that households own separately count at their full value.
+
 \todo{OPEN: We could allocate all company land to UK shareholders, including through pensions, or allocate only the UK-owned share.}
+
+\subsection{Prices and years}
+\label{sec:prices}
+
+Our results are for 2026--27, but the data are earlier. Home values and land from Microcosm are at 2024 prices, and council tax bills use 2024--25 charges. \href{https://github.com/PolicyEngine/policyengine-uk/blob/3.11.1/policyengine_uk/data/economic_assumptions.py}{PolicyEngine UK carries them forward}.
+
+It raises home values and the land under main homes by one UK house price index, using past growth and forecasts from the \href{https://obr.uk/efo/economic-and-fiscal-outlook-october-2026/}{OBR}. Each main home therefore keeps its land share, and the method leaves out regional differences in price growth since 2024. Let homes and second homes follow the same index. Other property and separately owned land grow with GDP per person. The national value of company land stays at its 2024 level.
+
+Each council tax bill grows with council tax revenue in its nation, less the growth in the model's number of households. Reported reductions grow at the same rate as the bill.
+
+\todo{OPEN: Confirm the PolicyEngine UK version. This describes version 3.11.1. In later versions, bills in Scotland grow with the average Band D charge.}

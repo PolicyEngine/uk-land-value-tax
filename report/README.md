@@ -49,7 +49,9 @@ The following numbers have a defined use in the report.
   reason for the annual gain or loss threshold, the land cap and two figures
   quoted from Microcosm's published build readings. A sourced figure needs its
   source in the reason and a citation in the text. Each entry covers one
-  occurrence and an unused entry fails the check.
+  occurrence and an unused entry fails the check. A figure quoted from one
+  Microcosm build is an object with a `reason` and the `microcosm_release` it
+  came from.
 
 This build leaves out the constituency map, so amounts in its legend do not
 count as hand-written figures. The release record below pins the map.
@@ -72,6 +74,10 @@ macros. The supplied PDF's extracted layout text must match that fresh
 build exactly, including whitespace and page breaks. Use the same engine
 and packages for both. This comparison leaves the supplied PDF untouched
 and does not compare graphics or PDF metadata.
+
+The final check compares each `microcosm_release` in `design_values.json` with
+the one in the results stamp and fails unless they are identical. When a new
+build is used, read the figures again and update the text and both fields.
 
 The final check also requires non-illustrative results, readable text, the
 report title and the full SHA256 of the current JSON in the printed stamp. It rejects
@@ -159,7 +165,16 @@ cannot add up to more than the total beyond rounding.
 
 Names ending in `RouteB` hold the headline results at the lower national level
 of land. The matching names without the ending use route (a), the central level
-for now.
+for now. `resLandHomesEWRouteB` is route (a)'s land in the stock table times
+the route (b) factor. The other `RouteB` results come from the simulation's
+`--home-land-factor` and are approximate.
+
+Names ending in `Sdlt` replace residential SDLT as well as council tax, and
+names ending in `Mhclg` use MHCLG's land pattern in England. The `resDeferral`
+names follow a proposed design that is not agreed. Three means are zero
+whatever the data: the national change under each swap, the change after
+capitalisation and the change in each phasing year. The report says so in
+words and has no slot for them.
 
 ## Tables and disclosure
 
@@ -190,7 +205,9 @@ nulls or explicit `not_modelled` cells. An estimate in them fails generation.
 
 In [make_macros.py](make_macros.py), `TABLES` fixes the outcomes and their
 order for each table. `COLUMNS` gives each outcome's unit and printed
-heading. The generator checks the input columns against these definitions
+heading. `cash_change` is tax paid less tax saved in year one of deferral, so
+its sign is the opposite of `average_change`: above zero means the household
+pays more. The generator checks the input columns against these definitions
 and writes the headings and rows together. Mean changes use pounds per
 year. Table shares use fractions, which the generator converts to
 percentages, including both interval bounds.

@@ -137,12 +137,33 @@ def test_both_land_levels_have_a_full_set_of_headline_results():
             k: v for k, v in lower.items() if k != "description"}
 
 
+def test_no_slot_is_zero_whatever_the_data():
+    # Each swap raises what it replaces, so these means are zero by design.
+    values = json.loads(STUB.read_text(encoding="utf-8"))["values"]
+    for name in ("resTabUK", "resTabUKRouteB"):
+        assert [column["id"] for column in values[name]["columns"]] == list(make_macros.SHARES)
+    assert not {"resSensCapAnnual", "resPhasePayment", "resPhaseNetChange"} & set(values)
+
+
+def test_other_tables_use_the_same_groups_as_the_main_ones():
+    values = json.loads(STUB.read_text(encoding="utf-8"))["values"]
+    for name, main in {
+        **{f"resTab{group}Sdlt": f"resTab{group}"
+           for group in ("Region", "IncomeDecile", "WealthDecile", "Tenure", "Age")},
+        "resTabRegionMhclg": "resTabRegion",
+        "resTabDeferralIncome": "resTabIncomeDecile",
+        "resTabDeferralWealth": "resTabWealthDecile",
+        "resTabAlternativeIncome": "resTabIncomeDecile",
+    }.items():
+        assert [r["label"] for r in values[name]["rows"]] == [r["label"] for r in values[main]["rows"]], name
+
+
 @draft_only
 def test_open_choices_are_marked():
     text = source_text()
     # The scope's open choices each carry an OPEN note with both options.
     assert len(TODO_OPEN_RE.findall(text)) >= 5
-    for topic in ("national level", "SDLT that companies pay", "Northern Ireland", "company land"):
+    for topic in ("national level", "SDLT that companies pay", "Northern Ireland", "company land", "deferral design", "alternative rates", "PolicyEngine UK version"):
         assert re.search(r"\\todo\{OPEN: [^}]*" + re.escape(topic), text, re.IGNORECASE), topic
 
 

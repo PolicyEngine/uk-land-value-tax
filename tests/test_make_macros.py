@@ -651,6 +651,18 @@ def test_table_shares_cannot_pass_the_total_beyond_rounding(gaining, losing, all
             build(data)
 
 
+def test_national_shares_include_households_seeing_no_change():
+    cell = {"tier": "reported", "value": 0.4, "lo": 0.4, "hi": 0.4}
+    table = {
+        "kind": "table", "columns": [{"id": key, "unit": "fraction"} for key in mm.SHARES],
+        "rows": [{"label": "Council tax", "values": [cell, cell, {**cell, "value": 0.2, "lo": 0.2}]}],
+    }
+    assert r"No change (\%)" in build(synthetic_final_results(resTabUK=table))
+    table["rows"][0]["values"][2] = cell
+    with pytest.raises(mm.ResultsError, match="more than one"):
+        build(synthetic_final_results(resTabUK=table))
+
+
 names = st.from_regex(r"res[A-Z][A-Za-z]{0,12}", fullmatch=True)
 scalar_values = st.one_of(
     st.none(),
@@ -711,7 +723,7 @@ def test_main_refuses_a_final_file_missing_a_macro_the_report_uses(tmp_path):
         if spec.get("kind") == "table":
             for row in spec["rows"]:
                 row["label"] = row["label"] or "row"
-                row["values"] = [{"tier": "reported", "value": 0.5, "lo": 0, "hi": 1}] * len(row["values"])
+                row["values"] = [{"tier": "reported", "value": 0.3, "lo": 0, "hi": 1}] * len(row["values"])
         else:
             spec["value"] = 1
         values[name] = spec

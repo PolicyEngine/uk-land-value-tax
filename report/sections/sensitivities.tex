@@ -1,18 +1,20 @@
 \section{Sensitivities}
 \label{sec:sensitivities}
 
-The main analysis taxes capital values and holds prices fixed. We plan two tests of those assumptions \citep{sensitivities}. We will also check how the national level of land and the rebuilding cost affect the result.
+The main analysis taxes capital values and holds prices fixed. We plan two tests of those assumptions \citep{sensitivities}. We will also check how the national level of land, its pattern across England and the rebuilding cost affect the result.
 
 \subsection{The national level of land}
 \label{sec:level}
 
 Table~\ref{tab:level} shows the headline results at the two national levels described in Section~\ref{sec:land}. Route (a) is the central level for now and route (b) is lower. We may revise this choice, so neither column is final.
 
-Each swap raises the same revenue at both levels, so less land means a higher rate. If all land changed by the same proportion, only the rate would change. The choice of route changes land under homes and leaves land owned by companies the same. It therefore also moves part of the tax between home owners and shareholders, and household results can differ between the columns.
+Each swap raises the same revenue at both levels, so less land means a higher rate. If all land changed by the same proportion, only the rate would change. Route (b) lowers land under homes. It leaves company land and separately owned plots the same. It therefore also moves part of the tax between home owners and shareholders, and household results can differ between the columns.
+
+For now, all the route (b) results below except the land total are approximate \citep{levelfactor}. The model applies one factor to the land under main homes and to the land under households' other property, some of which is not homes. It applies that factor after the cap on each home's land (Section~\ref{sec:model}). Route (b) would apply it before the cap, so the approximation takes too much land off homes at the cap.
 
 \begin{table}[htbp]
 \centering
-\caption{Headline results at two national levels of land}
+\caption{Headline results at two national levels of land. Only the land total is exact for route (b)}
 \label{tab:level}
 \begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.56\linewidth}rr@{}}
 \toprule
@@ -27,9 +29,18 @@ Constituencies where most households gain, council tax and residential SDLT repl
 \end{tabular}
 \end{table}
 
-{\small\resTabUKRouteB{Change in household net income in \nationalArea{} at the lower land level, route (b), 2026--27}}
+{\small\resTabUKRouteB{Households gaining and losing in \nationalArea{} at the lower land level, route (b), 2026--27, approximate}}
 
-The matching table for route (a) is in Section~\ref{sec:results}.
+The matching table for route (a) is Table~\ref{tab:uk}. The mean change is zero at both levels.
+
+\subsection{MHCLG's land pattern in England}
+\label{sec:mhclg}
+
+This test keeps the total value of land under homes in England and divides it among authorities using MHCLG's appraisal estimates (Section~\ref{sec:land}). Only the land under main homes in England moves. Let homes and second homes keep their regional shares, which already draw on MHCLG's estimates (Section~\ref{sec:otherland}).
+
+The rate that replaces council tax is \resCtRateMhclg. Most households gain in \resSeatsMostBetterMhclg constituencies. Ranking constituencies by mean change in net income, the correlation with the main results is \resMhclgSeatRankCorr. The mean absolute difference between the two is \resMhclgSeatShift a year.
+
+{\small\resTabRegionMhclg{Council tax replaced, MHCLG's land pattern in England: change in household net income by region. Scotland is provisional}}
 
 \subsection{Annual rental value or capital value}
 
@@ -41,7 +52,7 @@ We compare each household's change in net income under the two bases. The rank c
 
 Buyers may offer less for land if they expect to pay a recurring tax. We let prices fall by a share of the present value of future payments. As the tax base falls, we solve again for the rate that replaces the same revenue on the reduced base.
 
-We report the new rate (\resSensCapRate), the mean one-off change in land wealth (\resSensCapWealth) and the mean annual change in net income (\resSensCapAnnual) separately. The share of households gaining is \resSensCapShareBetter.
+The new rate is \resSensCapRate. It raises the same revenue from households, so the mean annual change in net income is still zero. Counting annual income alone, the share of households gaining is \resSensCapShareBetter and the share losing is \resSensCapShareWorse. The mean one-off change in land wealth is \resSensCapWealth. That figure covers the new tax only. It leaves out any rise in prices from the end of council tax and SDLT, so it does not show the net effect of a swap on land wealth.
 
 \todo{Choose regional yields, a discount rate and the share of future tax payments that affects prices.}
 
