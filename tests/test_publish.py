@@ -146,7 +146,7 @@ def test_no_withheld_figure_can_be_solved_for(seed):
     sizes = np.random.default_rng(seed).choice([4, 8, 12, 60, 200, 300], 6)
     results = made_up_results(sizes, seed=seed)
     frame, estimates = build_table(results, year=2026)
-    labels, _ = table_levels(results[0].arrays)
+    labels, nestings = table_levels(results[0].arrays)
     # Households in the same cell at every level are interchangeable.
     atoms = pd.DataFrame(labels).astype(str).drop_duplicates().reset_index(drop=True)
 
@@ -173,6 +173,16 @@ def test_no_withheld_figure_can_be_solved_for(seed):
                 stacked = np.vstack([known, vector(level, code)])
                 assert np.linalg.matrix_rank(stacked) == rank + 1, (level, code, outcome)
     assert checked
+
+    # A withheld figure never stands alone in a total, even one that passes the rules.
+    withheld = frame.assign(withheld=frame["tier"] == "withheld").set_index(
+        ["reform", "outcome", "level", "area_code"]
+    )["withheld"].sort_index()
+    for run in set(zip(frame["reform"], frame["outcome"])):
+        for child, parent in nestings:
+            for _, codes in atoms.groupby(parent)[child]:
+                each = withheld[*run, child].loc[codes.unique()]
+                assert len(each) == 1 or each.sum() != 1, (run, child)
 
     # Subtracting the swaps takes both averages, so a difference that breaks the
     # rules may be solvable from one swap's figures but not from both.
