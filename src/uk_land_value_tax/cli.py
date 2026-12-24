@@ -15,6 +15,17 @@ from .simulate import DEFAULT_NORTHERN_IRELAND, NORTHERN_IRELAND_OPTIONS
 from .swap import DEFAULT_LAND_VARIABLE, LVT_RATE_PARAMETERS, SCENARIOS
 
 
+def _add_sdlt_method(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--sdlt-method", choices=SDLT_METHODS, default=DEFAULT_SDLT_METHOD,
+        help=(
+            "How scenario B measures stamp duty on main homes. annualised charges each "
+            "owner the tax on their home times their yearly chance of buying it. drawn "
+            "charges the households marked as this year's buyers the whole tax."
+        ),
+    )
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Generate dashboard-ready land value tax results."
@@ -71,14 +82,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--scenario", choices=sorted(SCENARIOS), default="A",
         help="A replaces council tax. B also replaces residential stamp duty land tax.",
     )
-    constituencies.add_argument(
-        "--sdlt-method", choices=SDLT_METHODS, default=DEFAULT_SDLT_METHOD,
-        help=(
-            "How scenario B measures stamp duty on main homes. annualised charges each "
-            "owner the tax on their home times their yearly chance of buying it. drawn "
-            "charges the households marked as this year's buyers the whole tax."
-        ),
-    )
+    _add_sdlt_method(constituencies)
     constituencies.add_argument(
         "--output-dir", type=Path, default=Path(".internal/constituency"),
         help="Write the internal table inside .internal/.",
@@ -95,6 +99,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--home-land-factor", type=float, default=1.0,
         help="Scale land under property. 0.933 gives route (b) of the national land level.",
     )
+    _add_sdlt_method(publish)
     publish.add_argument(
         "--output-dir", type=Path, required=True,
         help="Where to write results.csv and results.meta.json.",
@@ -122,6 +127,7 @@ def run_publish(args: argparse.Namespace) -> int:
             public_dir=args.output_dir,
             internal_dir=args.internal_dir,
             home_land_factor=args.home_land_factor,
+            sdlt_method=args.sdlt_method,
             confirm_public=args.confirm_public,
         )
     except (ValueError, RuntimeError, ReleaseVerificationError, NotImplementedError) as error:

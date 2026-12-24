@@ -44,8 +44,9 @@ Definitions of the fields that need one:
   part of corporate SDLT.
 * ``baseline_net_income`` is the engine's. Under the ``annualised`` method,
   scenario B takes the drawn main-home charge out of it and the annualised one
-  off instead, so incomes before and after, and the relative change, are on one
-  basis. ``reform_net_income`` has neither charge.
+  off instead, so incomes before and after are on one basis.
+  ``reform_net_income`` has neither charge. ``publish`` divides both scenarios'
+  relative changes by the engine's income.
 * ``equivalised_net_income`` and ``income_tenth`` are always the engine's, so
   both scenarios put each household in the same tenth.
 * ``is_pension_age`` is true when any member of the household is of state

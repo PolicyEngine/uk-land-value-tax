@@ -164,6 +164,7 @@ def publish(
     internal_dir: Path = DEFAULT_OUTPUT_DIR,
     land_variable: str = DEFAULT_LAND_VARIABLE,
     home_land_factor: float = 1.0,
+    sdlt_method: str = DEFAULT_SDLT_METHOD,
     confirm_public: bool = False,
     engine: Engine | None = None,
     version_lookup: Callable[[str], str | None] | None = None,
@@ -193,6 +194,7 @@ def publish(
         engine=engine or default_engine(),
         land_variable=land_variable,
         home_land_factor=home_land_factor,
+        sdlt_method=sdlt_method,
     )
     support = {
         "internal": True,
@@ -201,6 +203,7 @@ def publish(
         "microcosm_release": manifest.release,
         "year": year,
         "home_land_factor": home_land_factor,
+        "sdlt_method": sdlt_method,
         "income_groups_within_constituencies": seat_group_support(results),
     }
     paths = write_table(
@@ -208,7 +211,9 @@ def publish(
         confirm_public=confirm_public, built_at=built_at,
     )
     internal_dir.mkdir(parents=True, exist_ok=True)
-    parts = [manifest.release, year, land_variable, f"homes-x{home_land_factor}"]
+    parts = [
+        manifest.release, year, land_variable, f"homes-x{home_land_factor}", f"sdlt-{sdlt_method}"
+    ]
     support_path = internal_dir / f"{_stem(*parts)}.support.json"
     support_path.write_text(json.dumps(support, indent=2) + "\n")
     return {**paths, "support": support_path}
