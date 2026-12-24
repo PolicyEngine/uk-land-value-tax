@@ -475,6 +475,10 @@ def test_comparison_summaries_are_consistent(pair, zero_band):
             forward.share_gain_to_loss + forward.share_loss_to_gain
         )
         assert forward.share_gain_to_loss == pytest.approx(backward.share_loss_to_gain)
+        assert forward.share_gaining_a == backward.share_gaining_b
+        assert forward.share_gaining_a == pytest.approx(
+            np.sum(w[a > zero_band + 1e-9]) / w.sum(), abs=1e-12
+        )
         assert forward.share_sign_flipped == pytest.approx(backward.share_sign_flipped)
         assert same_or_both_nan(forward.rank_correlation, backward.rank_correlation)
         np.testing.assert_array_equal(forward.shift, b - a)
@@ -608,14 +612,16 @@ def test_only_changes_outside_the_rounding_margin_count_as_flips(band):
 
 
 def test_rounding_near_the_contraction_limit_stays_inside_the_band():
-    # Exact arithmetic gives changes of +1 and -1, the edges of the unchanged
-    # band. The solver's modulus is 0.867 here, which magnifies rounding in the
+    # At rate 0.18 land falls to 1/6.5 and 1/7.6 of its value, so exact
+    # arithmetic gives changes of +1 and -1, the edges of the unchanged band.
+    # The solver's modulus is 0.868 here, which magnifies rounding in the
     # weighted totals beyond a count of the operations on each payment.
-    data = synthetic_review_households([223173.1, 770140.63475], 327.67)
-    data["land_value"] = np.array([6_200_000.0, 34_711_000.0])
+    data = synthetic_review_households([180_001, 719_999], 327.67)
+    data["land_value"] = np.array([6_500_000.0, 30_400_000.0])
     data["direct_land_value"] = data["land_value"]
     data["region"] = np.array(["B", "A"])
-    swap = capitalisation_swap(data, {"A": 0.99, "B": 0.82}, 0.027)
+    swap = capitalisation_swap(data, {"A": 0.99, "B": 0.825}, 0.027)
+    assert swap.rate == pytest.approx(0.18)
     np.testing.assert_allclose(swap.net_change, [1.0, -1.0], rtol=1e-6)
     comparison = compare_net_changes(
         swap.net_change, [-100.0, 100.0], data["weight"], replaced=swap.replaced
@@ -668,6 +674,13 @@ def test_mean_absolute_shift_uses_the_weights():
     assert comparison.mean_absolute_shift == pytest.approx(200.0)  # not 300
 
 
+def test_share_gaining_counts_gains_above_the_band():
+    before, after = [150.0, 100.0, -50.0, -200.0], [90.0, 101.0, 300.0, -491.0]
+    comparison = compare_net_changes(before, after, [1.0, 2.0, 1.0, 1.0], 100.0)
+    assert comparison.share_gaining_a == pytest.approx(0.2)
+    assert comparison.share_gaining_b == pytest.approx(0.6)
+
+
 def test_comparison_refuses_bad_inputs():
     with pytest.raises(SensitivityInputError):
         compare_net_changes([1.0, 2.0], [1.0], [1.0, 1.0])
@@ -684,72 +697,88 @@ def test_comparison_refuses_bad_inputs():
 # ---------------------------------------------------------------------------
 
 
-def closed_form_rate(tau0, theta_bar, r):
-    """Independent oracle: the non-negative root of
-    (1 - theta) tau^2 + (r - tau0) tau - tau0 r = 0, written to avoid
-    cancellation."""
-    if tau0 == 0:
-        return 0.0
-    b = r - tau0
-    a = 1.0 - theta_bar
-    root = math.hypot(b, 2.0 * math.sqrt(a * tau0 * r))
-    if b < 0:
-        # Within the contraction bound, b < 0 implies theta_bar < 1.
-        return (root - b) / (2.0 * a)
-    return 2.0 * tau0 * r / (b + root)
+def revenue_share(tau, thetas, shares, r):
+    """Revenue at ``tau`` as a share of land value before the tax."""
+    return sum(s * tau * r / (r + t * tau) for t, s in zip(thetas, shares, strict=True))
 
 
-def test_quadratic_root_when_the_static_rate_exceeds_the_discount_rate():
-    assert closed_form_rate(50.0, 0.0, 1e-8) == pytest.approx(50.0, rel=1e-14)
-    # A nonzero share in the same branch, within the contraction bound.
-    tau, _ = solve_capitalised_rate(50.0, 1e-10, 1e-8)
-    assert tau == pytest.approx(closed_form_rate(50.0, 1e-10, 1e-8), rel=1e-12)
+def bisected_rate(tau0, thetas, shares, r):
+    """Independent oracle: bisect the revenue, which rises with the rate."""
+    low, high = 0.0, 1.0
+    while revenue_share(high, thetas, shares, r) < tau0:
+        high *= 2.0
+    for _ in range(200):
+        middle = (low + high) / 2.0
+        if revenue_share(middle, thetas, shares, r) < tau0:
+            low = middle
+        else:
+            high = middle
+    return high
 
 
 @st.composite
 def solver_domain(draw):
     r = draw(st.floats(1e-3, 1.0, allow_nan=False))
-    theta_bar = draw(thetas)
+    n = draw(st.integers(1, 5))
+    theta = draw(st.lists(thetas, min_size=n, max_size=n))
+    shares = np.array(draw(st.lists(st.floats(0.01, 1.0), min_size=n, max_size=n)))
+    shares = shares / shares.sum()
     share_of_bound = draw(st.floats(0.0, 0.999, allow_nan=False))
+    theta_bar = float(np.dot(shares, theta))
     limit = MAX_CONTRACTION * r / theta_bar if theta_bar > 0 else 10.0
-    tau0 = min(10.0, share_of_bound * limit)
-    return tau0, theta_bar, r
+    return min(10.0, share_of_bound * limit), theta, shares, r
 
 
 @PROPERTY
 @given(solver_domain())
-def test_solver_finds_the_unique_root(domain):
-    tau0, theta_bar, r = domain
-    assume(capitalisation_contraction(tau0, theta_bar, r) <= MAX_CONTRACTION)
-    tau, iterations = solve_capitalised_rate(tau0, theta_bar, r)
-    assert tau >= tau0
-    assert tau == pytest.approx(closed_form_rate(tau0, theta_bar, r), rel=1e-9, abs=1e-15)
-    assert tau * (1.0 - theta_bar * tau / (r + tau)) == pytest.approx(tau0, rel=1e-10, abs=1e-15)
-    assert 1 <= iterations <= 2000
+def test_solver_finds_the_unique_root_within_its_bounds(domain):
+    tau0, theta, shares, r = domain
+    q = capitalisation_contraction(tau0, float(np.dot(shares, theta)), r)
+    assume(q <= MAX_CONTRACTION)
+    tau, iterations = solve_capitalised_rate(tau0, theta, r, land_shares=shares)
+    assert tau == pytest.approx(
+        bisected_rate(tau0, theta, shares, r), rel=1e-9, abs=1e-15
+    )
+    lowest = tau0 / (1.0 - capitalisation_contraction(tau0, min(theta), r))
+    assert tau0 <= lowest <= tau * (1.0 + 1e-11)
+    assert tau <= tau0 / (1.0 - q) * (1.0 + 1e-11)
+    assert 0 <= iterations <= 2000
 
 
 @PROPERTY
 @given(solver_domain(), st.floats(0.0, 1.0, allow_nan=False))
-def test_solved_rate_rises_with_theta(domain, other_theta):
-    tau0, theta_hi, r = domain
-    theta_lo = min(theta_hi, other_theta)
-    tau_lo, _ = solve_capitalised_rate(tau0, theta_lo, r)
-    tau_hi, _ = solve_capitalised_rate(tau0, theta_hi, r)
-    assert tau_hi >= tau_lo * (1.0 - 1e-12)
-    if theta_hi - theta_lo >= 0.01 and tau0 >= 1e-4:
-        assert tau_hi > tau_lo
+def test_solved_rate_rises_with_any_theta(domain, factor):
+    tau0, theta, shares, r = domain
+    lower = [theta[0] * factor, *theta[1:]]
+    tau_lo, _ = solve_capitalised_rate(tau0, lower, r, land_shares=shares)
+    tau_hi, _ = solve_capitalised_rate(tau0, theta, r, land_shares=shares)
+    assert tau_hi >= tau_lo * (1.0 - 1e-11)
+
+
+def test_the_rate_depends_on_the_spread_of_theta_and_not_just_its_mean():
+    even, _ = solve_capitalised_rate(0.01, 0.5, 0.05)
+    assert even == pytest.approx(0.01 / 0.9)
+    mixed, _ = solve_capitalised_rate(0.01, [0.0, 1.0], 0.05, land_shares=[1, 1])
+    # tau / 2 + 0.05 tau / (2 (0.05 + tau)) = 0.01.
+    assert mixed == pytest.approx((-0.08 + math.sqrt(0.0104)) / 2)
+    assert mixed < even
 
 
 def test_solver_returns_the_static_rate_exactly_at_theta_zero():
-    assert solve_capitalised_rate(0.0123, 0.0, 0.05) == (0.0123, 1)
-    assert solve_capitalised_rate(0.0, 1.0, 0.05) == (0.0, 1)
+    assert solve_capitalised_rate(0.0123, 0.0, 0.05) == (0.0123, 0)
+    assert solve_capitalised_rate(0.0, 1.0, 0.05) == (0.0, 0)
 
 
 def test_solver_converges_at_household_precision():
-    # The original update cycled between adjacent floats on this synthetic case.
-    args = (0.14483179149931588, 0.5330358335170134, 0.08790958359554701)
-    rate, _ = solve_capitalised_rate(*args, tol=math.ulp(1.0))
-    assert rate == pytest.approx(closed_form_rate(*args), rel=1e-14)
+    rng = np.random.default_rng(0)
+    for _ in range(500):
+        r, theta, shares = rng.uniform(1e-3, 1), rng.uniform(size=6), rng.random(6)
+        shares /= shares.sum()
+        tau0 = MAX_CONTRACTION * r / np.dot(theta, shares) * rng.uniform(0.9, 0.999)
+        rate, _ = solve_capitalised_rate(
+            tau0, theta, r, land_shares=shares, tol=math.ulp(1.0)
+        )
+        assert revenue_share(rate, theta, shares, r) == pytest.approx(tau0, rel=1e-14)
 
 
 def test_full_capitalisation_matches_the_textbook_price_fall():
@@ -844,10 +873,9 @@ def test_capitalisation_is_revenue_neutral_and_never_raises_land(
         assert np.all(result.land_wealth_change <= 0.0)
         assert result.rate >= result.static_rate
         direct = data["direct_land_value"]
-        fall = result.rate / (r + result.rate)
-        expected_after = direct * (1.0 - result.theta * fall) + (
+        expected_after = direct * r / (r + result.theta * result.rate) + (
             result.land_before - direct
-        ) * (1.0 - 0.5 * fall)
+        ) * r / (r + 0.5 * result.rate)
         np.testing.assert_allclose(result.land_after, expected_after, rtol=1e-10)
 
 
@@ -862,7 +890,7 @@ def test_uniform_theta_leaves_annual_payments_unchanged(households, theta, r, sc
         np.testing.assert_array_equal(result.net_change, static.net_change)
         np.testing.assert_allclose(
             result.land_wealth_change,
-            -theta * result.rate / (r + result.rate) * households["land_value"],
+            -theta * static.rate / r * households["land_value"],
             rtol=1e-9,
             atol=POUNDS_ATOL,
         )
@@ -1003,6 +1031,55 @@ def test_two_owner_occupiers_by_hand():
     assert capital_basis_swap(data).price_effects == "none"
 
 
+@pytest.mark.parametrize("r", [0.05, 0.035, 0.015])
+def test_one_owner_whose_tax_does_not_change_keeps_their_land_value(r):
+    data = {
+        "weight": np.array([1.0]),
+        "land_value": np.array([100_000.0]),
+        "council_tax": np.array([1_000.0]),
+        "tenure": np.array(["owner_outright"]),
+    }
+    result = capitalisation_swap(data, 0.5, r, relief_share=0.5)
+    assert result.tax[0] == pytest.approx(1_000.0)
+    assert result.land_wealth_change[0] == pytest.approx(0.0, abs=POUNDS_ATOL)
+
+
+equal_share_rates = st.one_of(
+    st.sampled_from([0.015, 0.035, 0.05, 0.1]), st.floats(0.01, 1.0)
+)
+
+
+@PROPERTY
+@given(synthetic_households(), st.floats(0.0, 0.0085), thetas, equal_share_rates)
+def test_equal_shares_and_an_unchanged_tax_leave_land_unchanged(
+    households, tax_rate, share, r
+):
+    # Council tax in proportion to land: the swap changes nobody's tax.
+    data = dict(
+        households,
+        council_tax=tax_rate * households["land_value"],
+        tenure=np.full(households["weight"].size, "owner_outright"),
+    )
+    result = capitalisation_swap(data, share, r, relief_share=share)
+    np.testing.assert_allclose(result.net_change, 0.0, atol=POUNDS_ATOL)
+    np.testing.assert_allclose(result.land_wealth_change, 0.0, atol=POUNDS_ATOL)
+
+
+@PROPERTY
+@given(capitalisable_households, thetas, thetas, discount_rates)
+def test_land_changes_by_the_shares_of_present_values(
+    households, theta, relief_share, r
+):
+    data = dict(households, tenure=np.full(households["weight"].size, "owner_outright"))
+    result = capitalisation_swap(data, theta, r, relief_share=relief_share)
+    np.testing.assert_allclose(
+        result.land_wealth_change,
+        (relief_share * data["council_tax"] - theta * result.tax) / r,
+        rtol=1e-9,
+        atol=POUNDS_ATOL,
+    )
+
+
 def test_price_falls_across_discount_rates_match_the_readme():
     data = two_owner_occupiers()
     runs = capitalisation_scenarios(data, [1.0], [0.05, 0.035, 0.015])
@@ -1015,43 +1092,91 @@ def test_price_falls_across_discount_rates_match_the_readme():
 def test_relief_on_a_rented_home_is_reported_and_not_given_to_the_tenant():
     data = two_owner_occupiers()
     data["tenure"] = np.array(["private_rent", "owner_outright"])
-    with pytest.raises(SensitivityInputError, match="unallocated_in_base"):
-        capitalisation_swap(data, 1.0, 0.05, relief_share=1.0)
+    # Total land is as if both owned, so the rate is 1 per cent again.
+    result = capitalisation_swap(data, 1.0, 0.05, relief_share=1.0)
+    assert result.rate == pytest.approx(0.01)
+    np.testing.assert_allclose(result.relief_uplift, [0.0, 40_000.0])
+    np.testing.assert_allclose(result.land_wealth_change, [-100_000 / 6, -100_000 / 6])
+    assert result.unallocated_relief == pytest.approx(2_000.0)
+    assert result.unallocated_tax == pytest.approx(1_000 / 3)
+    assert result.tax.sum() + result.unallocated_tax == pytest.approx(4_000.0)
+    assert result.price_effects == (
+        "land value tax and part of the relief from the abolished taxes"
+    )
+    # Households lose on average, but only because the landlord's gain is left out.
+    change = result.land_change
+    assert change.households == pytest.approx(-100_000 / 3)
+    assert change.other_homes == change.unallocated == pytest.approx(100_000 / 3)
+    assert change.total == pytest.approx(0.0, abs=POUNDS_ATOL)
 
-    # Taxed: total land is as if both owned, so the rate is 1 per cent again.
+
+def test_only_relief_on_social_housing_can_stay_outside_the_base():
+    data = two_owner_occupiers()
+    data["tenure"] = np.array(["social_rent", "owner_outright"])
+    with pytest.raises(SensitivityInputError, match="social_housing_in_base"):
+        capitalisation_swap(data, 1.0, 0.05, relief_share=1.0)
     taxed = capitalisation_swap(
-        data, 1.0, 0.05, relief_share=1.0, unallocated_in_base=True
+        data, 1.0, 0.05, relief_share=1.0, social_housing_in_base=True
     )
     assert taxed.rate == pytest.approx(0.01)
-    np.testing.assert_allclose(taxed.relief_uplift, [0.0, 40_000.0])
-    np.testing.assert_allclose(taxed.land_wealth_change, [-100_000 / 6, -100_000 / 6])
-    assert taxed.unallocated_relief == pytest.approx(2_000.0)
-    assert taxed.unallocated_land_change == pytest.approx(40_000 * 5 / 6)
+    assert taxed.land_change.social_housing == pytest.approx(100_000 / 3)
     assert taxed.unallocated_tax == pytest.approx(1_000 / 3)
-    assert taxed.tax.sum() + taxed.unallocated_tax == pytest.approx(4_000.0)
 
     # Untaxed: 4,000 from land of 440,000. The rate is t r / (r - t) with
     # t = 1 / 110, and households pay all of it.
     untaxed = capitalisation_swap(
-        data, 1.0, 0.05, relief_share=1.0, unallocated_in_base=False
+        data, 1.0, 0.05, relief_share=1.0, social_housing_in_base=False
     )
     start = 4_000 / 440_000
     assert untaxed.rate == pytest.approx(start * 0.05 / (0.05 - start))
-    assert untaxed.unallocated_land_change == pytest.approx(40_000.0)
+    assert untaxed.land_change.social_housing == pytest.approx(40_000.0)
     assert untaxed.unallocated_tax == 0.0
     assert untaxed.tax.sum() == pytest.approx(4_000.0)
+    assert untaxed.land_change.total == pytest.approx(0.0, abs=POUNDS_ATOL)
+
+    # The switch leaves relief on every other kind of home alone.
+    for tenure in ("private_rent", "other"):
+        data["tenure"] = np.array([tenure, "owner_outright"])
+        runs = [
+            capitalisation_swap(
+                data, 1.0, 0.05, relief_share=1.0, social_housing_in_base=choice
+            )
+            for choice in (None, True, False)
+        ]
+        assert [run.rate for run in runs] == [runs[0].rate] * 3
+        assert not any(run.social_housing_in_base for run in runs)
 
 
 def test_stamp_duty_relief_is_unallocated_even_for_owner_occupiers():
     data = two_owner_occupiers()
     data["sdlt_annualised"] = np.array([500.0, 0.0])
     data["residential_corporate_sdlt"] = np.array([0.0, 300.0])
-    result = capitalisation_swap(
-        data, 0.0, 0.05, "B", relief_share=0.5, unallocated_in_base=False
-    )
+    result = capitalisation_swap(data, 0.0, 0.05, "B", relief_share=0.5)
     np.testing.assert_allclose(result.relief_uplift, [20_000.0, 20_000.0])
     assert result.unallocated_relief == pytest.approx(400.0)
-    assert result.unallocated_land_change == pytest.approx(8_000.0)
+    assert result.land_change.stamp_duty == pytest.approx(8_000.0)
+    assert result.land_change.unallocated == pytest.approx(8_000.0)
+    # The rise is taxed: 4,800 from land of 400,000 + 40,000 + 8,000.
+    assert result.rate == pytest.approx(4_800 / 448_000)
+
+
+def test_the_label_says_when_relief_reached_no_household():
+    data = two_owner_occupiers()
+    data["council_tax"] = np.zeros(2)
+    data["sdlt_annualised"] = np.array([500.0, 0.0])
+    data["residential_corporate_sdlt"] = np.zeros(2)
+
+    def label(theta, share):
+        run = capitalisation_swap(data, theta, 0.05, "B", relief_share=share)
+        return run.price_effects
+
+    assert label(1.0, 1.0) == "land value tax only; relief reached no household"
+    assert label(0.0, 1.0) == "none; relief reached no household"
+    assert label(1.0, 0.0) == "land value tax only"
+    # A household that stands for nobody doesn't count.
+    data["council_tax"] = np.array([0.0, 1_000.0])
+    data["weight"] = np.array([1.0, 0.0])
+    assert label(1.0, 1.0) == "land value tax only; relief reached no household"
 
 
 def test_negative_council_tax_is_not_a_price_fall():
@@ -1061,6 +1186,9 @@ def test_negative_council_tax_is_not_a_price_fall():
     np.testing.assert_allclose(result.relief_uplift, [0.0, 40_000.0])
     assert result.negative_council_tax_left_out == pytest.approx(300.0)
     assert result.revenue == pytest.approx(1_700.0)
+    # So equal shares raise total land value by the credit's present value.
+    equal = capitalisation_swap(data, 1.0, 0.05, relief_share=1.0)
+    assert equal.land_change.total == pytest.approx(300 / 0.05)
 
 
 def test_relief_needs_known_tenures_and_a_valid_share():
@@ -1102,14 +1230,21 @@ def test_tax_with_relief_raises_the_revenue(
         scenario,
         company_theta=0.5,
         relief_share=share,
-        unallocated_in_base=in_base,
+        social_housing_in_base=in_base,
     )
     raised = weighted_total(data["weight"], result.tax) + result.unallocated_tax
     assert raised == pytest.approx(result.revenue, rel=REVENUE_RTOL, abs=POUNDS_ATOL)
+    # Land changes by the capitalised relief less the capitalised tax. With equal
+    # shares they cancel, apart from credits that count as no relief.
+    equal = capitalisation_swap(
+        data, share, r, scenario, relief_share=share, social_housing_in_base=in_base
+    )
+    scale = weighted_total(data["weight"], data["land_value"])
+    assert equal.land_change.total == pytest.approx(0.0, abs=1e-9 * scale)
     # With one theta, relief only adds to the base, so it can't raise the rate.
     alone = capitalisation_swap(data, 0.5, r, scenario)
     relieved = capitalisation_swap(
-        data, 0.5, r, scenario, relief_share=share, unallocated_in_base=in_base
+        data, 0.5, r, scenario, relief_share=share, social_housing_in_base=in_base
     )
     assert relieved.static_rate == alone.static_rate
     assert relieved.rate <= alone.rate * (1 + 1e-12)
@@ -1165,7 +1300,7 @@ def test_arrays_shaped_like_the_simulations_run_every_sensitivity():
         "B",
         company_theta=0.6,
         relief_share=[0.0, 0.5],
-        unallocated_in_base=True,
+        social_housing_in_base=True,
     )
     assert len(runs) == 8
     for run in runs:
@@ -1190,7 +1325,7 @@ def test_only_boolean_true_opts_in_to_illustrative_parameters(loader, opt_in):
 def test_parameters_accept_real_numpy_scalars():
     assert solve_capitalised_rate(0.01, np.int64(0), 0.05)[0] == 0.01
     rate, _ = solve_capitalised_rate(np.float32(0.01), np.float32(0.5), np.int64(1))
-    assert rate == pytest.approx(closed_form_rate(0.01, 0.5, 1.0))
+    assert rate == pytest.approx(0.01 / 0.995)
     data = two_region_synthetic_households()
     yields = {"NORTH_EAST": np.int64(1), "LONDON": np.float32(0.05)}
     rental_basis_swap(data, yields)

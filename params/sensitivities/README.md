@@ -13,10 +13,14 @@ A real run would replace this file with regional yields built from official stat
 ## `capitalisation.illustrative.json`
 
 - `discount_rate_grid`: annual fractions, real and net of the growth expected in land values.
-- `theta_grid`: shares, each in [0, 1], of the price fall that full capitalisation of the new tax would bring.
-- `relief_share_grid`: shares, each in [0, 1], of the present value of the abolished taxes that raises land prices. 0 leaves this effect out, and results then show the land value tax alone.
+- `theta_grid`: shares, each in [0, 1], of the present value of the new tax's future payments that comes off land prices.
+- `relief_share_grid`: shares, each in [0, 1], of the present value of the abolished taxes that raises land prices. 0 leaves this effect out, and results then show the land value tax alone. This is the same kind of share as theta: when the two are equal, an owner-occupier whose annual tax doesn't change keeps their land value.
 
 Every value is a placeholder.
+
+Relief on social housing, on other homes that aren't owner-occupied and from stamp duty belongs to owners the data can't identify, so no household's figures include it. Report `land_change.total`, which counts it, rather than the average change per household, which mostly shows what was left out. Relief on social housing needs a choice, `social_housing_in_base`, about whether the rise in its land value is taxed. The other rises are always taxed.
+
+The mean annual change is zero by construction, or equals the tax on land outside the household figures. The share of households gaining more than a set amount (`share_gaining_b`, with `zero_band` as the amount) says more.
 
 The discount rate is net of growth because a tax on land value grows with the value. Price changes depend heavily on it, so report a range. For example, a tax that raises 1% of today's land value cuts prices under full capitalisation, with no relief, by 20% at a rate of 5%, 29% at 3.5% and 67% at 1.5%.
 
@@ -26,7 +30,7 @@ A real run would start from a stated real rate, such as index-linked government 
 
 ## Format
 
-Both files are JSON objects with a boolean `illustrative` field. Yields and discount rates must lie in (0, 1]. Each theta and relief share must lie in [0, 1]. Results carry the `illustrative` flag when the caller passes it on. The capitalisation solver also refuses settings where the land-weighted mean theta × starting rate ÷ discount rate exceeds 0.9. The starting rate is the revenue replaced divided by the tax base after any relief and before the new tax lowers it (see `solve_capitalised_rate`).
+Both files are JSON objects with a boolean `illustrative` field. Yields and discount rates must lie in (0, 1]. Each theta and relief share must lie in [0, 1]. Results carry the `illustrative` flag when the caller passes it on. The capitalisation solver also refuses settings where the land-weighted mean theta × starting rate ÷ discount rate exceeds 0.9. At that limit the solved rate can be ten times the starting rate. The starting rate is the revenue replaced divided by the tax base after any relief and before the new tax lowers it (see `solve_capitalised_rate`).
 
 For this limit, rank ties and both edges of the unchanged band, the rounding margin is `1e-12 + 1e-12 * abs(threshold)`. An absolute difference within the margin counts as a tie. Each rank group uses its smallest value as its threshold. Ties at either band edge count as unchanged.
 
