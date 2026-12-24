@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { first } from "./fixtures/illustrativeResults";
+import { getMeasure } from "../src/lib/constituency/measures.js";
 import { normaliseName, searchConstituencies } from "../src/lib/constituency/search.js";
 import { nextSortState, sortRows } from "../src/lib/constituency/sortRows.js";
 
@@ -67,6 +68,15 @@ describe("search by constituency name", () => {
 });
 
 describe("sortable table", () => {
+  test("rows that show the same figure sort by name, whatever the file's figures", () => {
+    const seats = [["Bravo", 331], ["Alpha", 334], ["Delta", -300], ["Charlie", 326]]
+      .map(([name, value]) => ({ code: name, name, average_change: { tier: "reported", value } }));
+    const { round } = getMeasure("average_change");
+    const names = (direction) => sortRows(seats, "average_change", direction, round).map(({ name }) => name);
+    expect(names("asc")).toEqual(["Delta", "Alpha", "Bravo", "Charlie"]);
+    expect(names("desc")).toEqual(["Alpha", "Bravo", "Charlie", "Delta"]);
+  });
+
   const rows = [
     { code: "1", name: "Charlie", average_change: { tier: "reported", value: 300 } },
     { code: "2", name: "alpha", average_change: { tier: "reported", value: 100 } },

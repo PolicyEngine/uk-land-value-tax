@@ -42,7 +42,7 @@ export function illustrativeMeta(results_sha256) {
     home_land_factor: 1,
     company_land_share: 0.11,
     supplied_home_land_share: 0.55,
-    disclosure: { min_sources: 10, max_top_share: 0.5, min_rest_share: 0.1, noise: false, interval: 0.9 },
+    disclosure: { min_sources: 10, max_top_share: 0.5, min_rest_share: 0.1, noise: false, interval: 0.9, change_tolerance: 1 },
     scenarios: SCENARIOS,
   };
 }

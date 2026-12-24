@@ -5,7 +5,7 @@ import { NO_MATCH_MESSAGE, searchConstituencies } from "../../lib/constituency/s
 
 // A combobox: type part of a constituency name, then pick a match with the
 // mouse or the arrow keys and Enter.
-export default function ConstituencySearch({ items, query, onQueryChange, onSelect, showNoMatch }) {
+export default function ConstituencySearch({ items, query, onQueryChange, onSelect, showNoMatch, inputRef }) {
   const id = useId();
   const listboxId = `${id}-listbox`;
   const [open, setOpen] = useState(false);
@@ -46,6 +46,7 @@ export default function ConstituencySearch({ items, query, onQueryChange, onSele
         Search constituencies by name
       </label>
       <input
+        ref={inputRef}
         id={`${id}-input`}
         type="search"
         role="combobox"

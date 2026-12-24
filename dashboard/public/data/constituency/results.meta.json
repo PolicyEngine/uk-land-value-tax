@@ -20,7 +20,8 @@
     "max_top_share": 0.5,
     "min_rest_share": 0.1,
     "noise": false,
-    "interval": 0.9
+    "interval": 0.9,
+    "change_tolerance": 1
   },
   "scenarios": [
     {

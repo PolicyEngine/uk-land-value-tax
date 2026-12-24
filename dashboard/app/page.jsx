@@ -123,7 +123,7 @@ function Dashboard() {
         {activeTab === "constituencies" ? (
           <ConstituencyTab
             searchParams={searchParams}
-            onNavigate={(url) => router.replace(url, { scroll: false })}
+            onNavigate={(url, { replace = false } = {}) => router[replace ? "replace" : "push"](url, { scroll: false })}
           />
         ) : (
           <>

@@ -343,7 +343,7 @@
      covers a seat. */
   .constituency-map-panels {
     display: grid;
-    align-items: end;
+    align-items: start;
   }
 
   .constituency-map-main {
@@ -359,7 +359,7 @@
 
   @media (min-width: 640px) {
     .constituency-map-panels {
-      grid-template-columns: minmax(0, 1fr) minmax(220px, 38%);
+      grid-template-columns: minmax(0, 1fr) minmax(220px, 45%);
     }
 
     .constituency-map-main {
@@ -367,7 +367,7 @@
     }
 
     .constituency-inset {
-      margin: 0 10px 10px;
+      margin: 10px;
       border: 1px solid var(--pe-color-border-light);
       border-radius: 12px;
     }

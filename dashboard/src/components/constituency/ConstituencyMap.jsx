@@ -447,7 +447,9 @@ export default function ConstituencyMap({
           viewBox={viewBox.join(" ")}
           preserveAspectRatio="xMidYMid meet"
           className="constituency-map-main"
-          style={{ touchAction: zoomed ? "none" : "auto", cursor: zoomed ? "grab" : "default" }}
+          // One finger moving up or down scrolls the page, even over a zoomed map.
+          // Moving sideways first drags the map.
+          style={{ touchAction: zoomed ? "pan-y" : "auto", cursor: zoomed ? "grab" : "default" }}
           role="group"
           aria-label={`Map of ${features.length} Westminster constituencies coloured by ${measure.label.toLowerCase()}. Tab into the map, then use the arrow keys to move between constituencies in alphabetical order and Enter to select one.`}
           onPointerDown={handlePointerDown}

@@ -1,7 +1,7 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { readResults } from "../src/lib/constituency/contract";
+import { ReleaseError, readResults } from "../src/lib/constituency/contract";
 import { readCsv } from "../src/lib/constituency/csv";
 import { illustrativeCsv, illustrativeMeta } from "../scripts/make_illustrative_constituency_fixture";
 import { csvPath, first, geojson, meta, results } from "./fixtures/illustrativeResults";
@@ -101,11 +101,15 @@ describe("published reader", () => {
     }
   });
 
-  test("rejects a table cut short at any line", async () => {
-    for (let end = 1; end < lines.length; end++) {
-      await expect(readResults(meta, small, lines.slice(0, end))).rejects.toThrow(/Incomplete results|Recoverable withheld share/);
+  // Cut points through the whole table: every one near the start, then every
+  // 13th, which falls at each place in the runs of five measures and two swaps.
+  const cuts = (table) => table.map((_, end) => end).filter((end) => end > 0 && (end < 12 || end % 13 === 0));
+
+  test("rejects a table cut short", async () => {
+    for (const end of [...cuts(lines), lines.length - 1]) {
+      await expect(readResults(meta, small, lines.slice(0, end))).rejects.toThrow(/Incomplete results|gives away the third/);
     }
-  }, 30000); // Reads the table once per line, so it is slow on a busy machine.
+  });
 
   const only = (...outcomes) => lines.filter((line, i) => !i || outcomes.some((outcome) => line.includes(`,${outcome},`)));
 
@@ -120,13 +124,13 @@ describe("published reader", () => {
 
   test("still needs every remaining measure everywhere, and won't let one be worked out", async () => {
     const losing = only("share_losing");
-    for (let end = 1; end < losing.length; end++) {
+    for (const end of [...cuts(losing), losing.length - 1]) {
       await expect(readResults(meta, small, losing.slice(0, end))).rejects.toThrow("Incomplete results");
     }
     // One stray row makes that measure incomplete, so nothing is drawn.
     await expect(readResults(meta, small, [...losing, lines[1]])).rejects.toThrow("Incomplete results");
-    await expect(readResults(meta, small, only("share_losing", "share_gaining"))).rejects.toThrow(/withheld share/);
-    await expect(readResults(meta, small, only("relative_change", "share_losing"))).rejects.toThrow(/withheld average/);
+    await expect(readResults(meta, small, only("share_losing", "share_gaining"))).rejects.toThrow(/gives away the third/);
+    await expect(readResults(meta, small, only("relative_change", "share_losing"))).rejects.toThrow(/needs the average change beside it/);
   });
 
   test("accepts households whose tenure is not recorded as one of the main four", async () => {
@@ -164,6 +168,9 @@ describe("published reader", () => {
     ["unknown replacement", { scenarios: [{ ...meta.scenarios[0], replaces: ["unknown"] }] }],
     ["the parts of each change", { scenarios: [{ ...meta.scenarios[0], components: ["council_tax_swap.other"] }] }],
     ["the wrong taxes replaced", { scenarios: [{ ...meta.scenarios[0], replaces: ["council_tax", "stamp_duty_land_tax"] }] }],
+    ["a swap that isn't revenue neutral", { scenarios: [{ ...meta.scenarios[0], revenue_neutral: false }] }],
+    ["no threshold for a gain or loss", { disclosure: { ...meta.disclosure, change_tolerance: undefined } }],
+    ["a zero threshold for a gain or loss", { disclosure: { ...meta.disclosure, change_tolerance: 0 } }],
     ["no revenue-neutral flag", { scenarios: [{ ...meta.scenarios[0], revenue_neutral: undefined }] }],
     ["Northern Ireland included", { northern_ireland: "replace_domestic_rates" }],
     ["no home land factor", { home_land_factor: undefined }],
@@ -197,8 +204,7 @@ describe("published reader", () => {
     ["inverted interval", change({ lo: 999, hi: -999 })],
     ["share above one", change({ hi: "1.1" }, 3)],
     ["shares that do not add to one", change({ value: "0.12" }, 3)],
-    ["conflicting labels across scenarios", lines.map((line) => line.includes("council_tax_sdlt_swap")
-      ? line.replace("Aldershot", "Elsewhere") : line)],
+    ["no area name", lines.map((line) => line.replace(",Aldershot", ","))],
     ["direction on share", change({ direction: "gain" }, 3)],
     ["a group on a constituency", change({ area_code: "E14001063|lower" })],
     ["unknown group", change({ area_code: "E12000001|top" }, lines.findIndex((line) => line.includes("|lower")))],
@@ -221,7 +227,7 @@ describe("published reader", () => {
           input[index] = changedLine(index, hidden);
         }
         const parsed = readResults(meta, small, input);
-        if (["011", "101", "110"].includes(pattern)) await expect(parsed).rejects.toThrow(/withheld share/);
+        if (["011", "101", "110"].includes(pattern)) await expect(parsed).rejects.toThrow(/gives away the third/);
         else await expect(parsed).resolves.toBeDefined();
       }
     });
@@ -233,31 +239,71 @@ describe("published reader", () => {
     ["region_by_wealth", "N92000002|middle", "Northern Ireland"],
     ["national", "K02000001", "United Kingdom"],
     ["national_by_income", "K02000001|1", "United Kingdom"],
-    ["national", "K03000001", "United Kingdom"],
   ])("refuses %s results for %s labelled %s", async (level, area_code, area_name) => {
     const belfast = { properties: { code: "N05000001", name: "Belfast East" } };
     const boundaries = { features: [...small.features, belfast] };
     const extra = changedLine(1, { level, area_code, area_name });
-    await expect(readResults(meta, boundaries, [...lines, extra])).rejects.toThrow(/Unknown area|national name/);
+    await expect(readResults(meta, boundaries, [...lines, extra])).rejects.toThrow(/Unknown area/);
   });
 
-  test("rejects a consistent CSV rename even when both scenarios agree", async () => {
-    const renamed = lines.map((line) => line.replace("Aldershot", "Elsewhere"));
-    await expect(readResults(meta, small, renamed)).rejects.toThrow(/constituency name/);
+  test("matches areas by code and only warns about a different name", async () => {
+    const renamed = lines.map((line) => line.startsWith("region,E12000007,")
+      ? line.replace("London", "Greater London") : line.replace("Aldershot", "Elsewhere"));
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const { byReform } = await readResults(meta, small, renamed);
+      expect(byReform.get("council_tax_swap").constituency.get("E14001063").name).toBe("Aldershot");
+      expect(byReform.get("council_tax_swap").region.get("E12000007").name).toBe("London");
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0][1]).toEqual([
+        { code: "E14001063", name: "Aldershot", area_name: "Elsewhere" },
+        { code: "E12000007", name: "London", area_name: "Greater London" },
+      ]);
+    } finally {
+      warn.mockRestore();
+    }
   });
 
-  test("rejects another region's name, but accepts a different case", async () => {
-    const rename = (name) => lines.map((line) => line.startsWith("region,E12000007,") ? line.replace("London", name) : line);
-    expect(rename("Wales")).not.toEqual(lines);
-    await expect(readResults(meta, small, rename("Wales"))).rejects.toThrow(/region name/);
-    await expect(readResults(meta, small, rename("LONDON"))).resolves.toBeDefined();
+  test("Unicode forms, apostrophes, spaces and case don't count as a different name", async () => {
+    const properties = { code: "E14001063", name: "Queen's Môn" };
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      for (const name of ["Queen’s Môn", "QUEEN'S  MO\u0302N", " queen‘s môn "]) {
+        await readResults(meta, { features: [{ properties }] }, lines.map((line) => line.replace("Aldershot", name)));
+      }
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  test("an error says which record or area is at fault", async () => {
+    const error = await readResults(meta, small, change({ tier: "hidden" }, 3)).catch((e) => e);
+    expect(error).toBeInstanceOf(ReleaseError);
+    expect(error.detail.record).toBe(4);
+    const area = await readResults(meta, small, lines.filter((line, i) => i !== 1)).catch((e) => e);
+    expect(area.detail).toEqual({ reform: "council_tax_swap", level: "constituency", code: "E14001063" });
+  });
+
+  test("accepts a stamp duty method on the wider swap, and ignores other new fields", async () => {
+    const [first, second] = meta.scenarios;
+    const read = (one, two) => readResults({
+      ...meta, added_later: 1, scenarios: [{ ...first, ...one }, { ...second, ...two }],
+    }, small, lines);
+    for (const sdlt_method of ["annualised", "drawn"]) {
+      expect((await read({ sdlt_method: null }, { sdlt_method })).meta.scenarios[1].sdlt_method).toBe(sdlt_method);
+    }
+    await expect(read({}, { note: "new" })).resolves.toBeDefined();
+    for (const [one, two] of [[{ sdlt_method: "drawn" }, {}], [{}, { sdlt_method: null }], [{}, { sdlt_method: "other" }]]) {
+      await expect(read(one, two)).rejects.toThrow("Unknown stamp duty method");
+    }
   });
 
   test("rejects a relative change beside a withheld average, but not the reverse", async () => {
     const hidden = { tier: "withheld", reason: "disclosure_control", support_band: "", value: "", lo: "", hi: "", direction: "" };
     const hide = (outcome) => lines.map((line, i) =>
       line.startsWith("region,E12000007,") && line.includes(`,${outcome},`) ? changedLine(i, hidden) : line);
-    await expect(readResults(meta, small, hide("average_change"))).rejects.toThrow(/withheld average/);
+    await expect(readResults(meta, small, hide("average_change"))).rejects.toThrow(/where the average change is withheld/);
     await expect(readResults(meta, small, hide("relative_change"))).resolves.toBeDefined();
   });
 

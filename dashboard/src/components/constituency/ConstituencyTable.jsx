@@ -23,7 +23,10 @@ function SortButton({ column, sort, onSort }) {
 
 export default function ConstituencyTable({ rows, columns, selectedCode, onShowOnMap }) {
   const [sort, setSort] = useState({ key: "name", direction: "asc" });
-  const sorted = useMemo(() => sortRows(rows, sort.key, sort.direction), [rows, sort]);
+  const sorted = useMemo(() => {
+    const column = columns.find(({ id }) => id === sort.key);
+    return sortRows(rows, sort.key, sort.direction, column?.round);
+  }, [rows, columns, sort]);
 
   // Return to the first column when the selected measure changes. Explicit
   // roles preserve table semantics when narrow screens stack cells with grid.

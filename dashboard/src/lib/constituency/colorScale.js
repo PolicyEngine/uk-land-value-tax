@@ -36,7 +36,9 @@ export const NOT_MODELLED_FILL = `url(#${NOT_MODELLED_PATTERN_ID})`;
 export const NOT_MODELLED_STRIPES = { background: colors.white, stroke: gray[500], tilePx: 5, strokePx: 1.5 };
 
 // Which class a figure falls in, counting from the first colour. Classes use
-// the rounded figure, so a seat's colour always matches the number shown.
+// the rounded figure on screen, not the file's own, so a seat's colour always
+// matches the number beside it. A figure on a cut-off joins the class further
+// from zero.
 export function classOf(value, { cuts, palette, round }) {
   const rounded = round(value);
   const passed = cuts.filter((cut) => Math.abs(rounded) >= cut).length;
