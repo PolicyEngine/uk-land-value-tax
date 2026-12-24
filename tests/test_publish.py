@@ -514,6 +514,65 @@ def test_one_buyer_cannot_be_found_by_subtracting_the_swaps():
     assert set(tiers["spread"].values()) == {"reported"}
 
 
+def test_a_region_where_everyone_loses_does_not_give_its_thin_seat():
+    # Both Welsh seats lose throughout, and one has six households.
+    results = made_up_results(sizes=(90, 90, 90, 90, 90, 40))
+    seat = results[0].arrays["constituency"].copy()
+    wales = results[0].arrays["region"] == "W92000004"
+    seat[np.flatnonzero(wales)[:6]] = "W07000002"
+    results = made_up_results(
+        sizes=(90, 90, 90, 90, 90, 40), constituency=seat,
+        land_value=np.where(wales, 3e6, 1e5), sdlt_annualised=np.zeros(len(seat)),
+    )
+    swap = results[0].swap.scenario.id
+    change = results[0].arrays["reform_net_income"] - results[0].arrays["baseline_net_income"]
+    assert (change[wales] < -1).all()
+    frame = build_table(results, year=2026)[0]
+    shares = frame.loc[
+        (frame["reform"] == swap) & frame["outcome"].isin(["share_gaining", "share_losing"])
+    ].set_index(["area_code", "outcome"])
+    for outcome in ("share_gaining", "share_losing"):
+        for code in ("W07000002", "W92000004"):
+            assert shares.loc[(code, outcome), "tier"] == "withheld"
+    # A place where everyone is alike is fine when no thin area sits inside it.
+    wales = np.repeat([False, True], [450, 200])
+    everyone = made_up_results(
+        sizes=(90, 90, 90, 90, 90, 200), land_value=np.where(wales, 3e6, 1e5)
+    )
+    frame = build_table(everyone, year=2026)[0]
+    losing = frame.loc[
+        (frame["reform"] == swap) & (frame["area_code"] == "W92000004")
+        & (frame["outcome"] == "share_losing")
+    ]
+    assert losing["value"].tolist() == [1.0]
+
+
+def test_a_thin_seat_where_nothing_changes_is_withheld():
+    results = made_up_results()
+    idle = results[0].arrays["constituency"] == "E14000001"
+    results = made_up_results(
+        land_value=np.where(idle, 0.0, results[0].arrays["land_value"]),
+        council_tax=np.where(idle, 0.0, results[0].arrays["council_tax"]),
+        sdlt_annualised=np.zeros(len(idle)),
+        residential_corporate_sdlt=np.zeros(len(idle)),
+    )
+    frame = build_table(results, year=2026)[0]
+    assert (frame.loc[frame["area_code"] == "E14000001", "tier"] == "withheld").all()
+
+
+@pytest.mark.parametrize("name", ["constituency", "tenure"])
+def test_households_with_no_weight_do_not_stop_the_table(name):
+    results = made_up_results()
+    column = results[0].arrays[name]
+    weight = np.where(column == column[0], 0.0, results[0].arrays["weight"])
+    ranks = {
+        f"{axis}_tenth": results[0].arrays[f"{axis}_tenth"] for axis in ("income", "wealth")
+    }
+    results = made_up_results(weight=weight, **ranks)
+    frame = build_table(results, year=2026)[0]
+    assert not frame["area_code"].str.contains(column[0], regex=False).any()
+
+
 def test_clones_of_one_survey_household_count_once():
     results = made_up_results()
     frame, _ = build_table(results, year=2026)

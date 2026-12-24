@@ -208,6 +208,22 @@ def _region_numbers(cells, withheld, regions_known, choice):
     return np.array(numbers)
 
 
+def _areas_around_thin_ones(labels, sources, floor):
+    """At each level, the areas that hold all of one with few survey households.
+
+    An area with few survey households holds itself.
+    """
+    found = {level: set() for level in labels}
+    for small in labels.values():
+        rows = pd.DataFrame({"small": small, "source": sources})
+        counts = rows.groupby("small")["source"].nunique()
+        rows = rows.loc[rows["small"].isin(counts.index[counts < floor])]
+        for level, codes in labels.items():
+            around = pd.Series(codes)[rows.index].groupby(rows["small"]).unique()
+            found[level] |= {each[0] for each in around if len(each) == 1}
+    return {level: sorted(codes) for level, codes in found.items()}
+
+
 class _Checks:
     """Holds back figures until no withheld one can be worked out.
 
@@ -236,6 +252,7 @@ class _Checks:
         self.differences = differences or {}
         self.hidden = set()
         self.tiers = {}  # Of the sums already checked.
+        self.around_thin = None
         for levels, release in self.releases:
             for estimate in estimates:
                 if estimate.level in levels:
@@ -318,6 +335,28 @@ class _Checks:
                         shown = [c for c in codes if (level, c, *run, family) not in self.hidden]
                         if shown and len(shown) == len(codes) - 1:
                             yield self.smallest(level, shown, *run, family)
+
+    def for_uniform_areas(self, sources, uniform):
+        """A figure that says the same of every household, over a thin area.
+
+        If everyone in a region loses, so does everyone in each of its
+        constituencies. The other checks allow a side with no households, so
+        they miss this. ``uniform`` holds, for each figure as (reform, family),
+        a function that says whether some households are all alike.
+        """
+        if self.around_thin is None:
+            self.around_thin = _areas_around_thin_ones(
+                self.labels, sources, self.settings.min_sources
+            )
+        for level, *run in self.by_run:
+            reform, year = run
+            for family in self.families:
+                for code in self.around_thin[level]:
+                    cell = (level, code, reform, year, family)
+                    if cell not in self.hidden and uniform[reform, family](
+                        self.labels[level] == code
+                    ):
+                        yield cell
 
     def known(self, level, code, reform, year, family) -> bool:
         """Whether a reader knows this figure."""
@@ -540,6 +579,8 @@ def build_table(
         arrays["baseline_net_income"], arrays["weight"],
         *labels.values(), arrays["source_household_id"],
     ))
+    # Households that stand for nobody add nothing to any figure.
+    order = order[arrays["weight"][order] > 0]
     labels = {level: np.asarray(codes)[order].astype(str) for level, codes in labels.items()}
     settings = (settings or DisclosureSettings()).revalidated()
     weights = arrays["weight"][order]
@@ -572,15 +613,26 @@ def build_table(
         ((each, FAMILY_LOSING), (each, FAMILY_GAINING), (changes[each] == 0).astype(float))
         for each in ids
     ]
-    # Each share must pass on both sides, as a single one does.
-    own = [
-        ((each, family), (each, family), side.astype(float))
+    in_share = {
+        (each, family): inside
         for each in ids
         for family, inside in ((FAMILY_GAINING, changes[each] > 0),
                                (FAMILY_LOSING, changes[each] < 0))
+    }
+    # Each share must pass on both sides, as a single one does.
+    own = [
+        (key, key, side.astype(float))
+        for key, inside in in_share.items()
         for side in (inside, ~inside)
     ]
-    shares.settle(lambda: shares.for_sums(weights, sources, [*unchanged, *own]))
+    same_side = {
+        key: lambda area, inside=inside: inside[area].all() or not inside[area].any()
+        for key, inside in in_share.items()
+    }
+    shares.settle(lambda: [
+        *shares.for_sums(weights, sources, [*unchanged, *own]),
+        *shares.for_uniform_areas(sources, same_side),
+    ])
     differences = {}
     for first, second in combinations(results, 2):
         pair = first.swap.scenario.id, second.swap.scenario.id
@@ -619,7 +671,14 @@ def build_table(
         ((first, FAMILY_CHANGE), (second, FAMILY_CHANGE), changes[name])
         for name, (first, second) in {**{each: (each, each) for each in ids}, **differences}.items()
     ]
-    averages.settle(lambda: averages.for_sums(weights, sources, pairs))
+    no_change = {
+        (name, FAMILY_CHANGE): lambda area, amounts=amounts: not amounts[area].any()
+        for name, amounts in changes.items()
+    }
+    averages.settle(lambda: [
+        *averages.for_sums(weights, sources, pairs),
+        *averages.for_uniform_areas(sources, no_change),
+    ])
 
     share_rows, average_rows = shares.rows(), averages.rows()
     is_average = share_rows["outcome"].isin(CHANGE_OUTCOMES)
