@@ -1,0 +1,798 @@
+"""Write the published table: both swaps, through policyengine's disclosure layer.
+
+The table stays small so that one rule protects it. The shared layer withholds
+any figure resting on fewer than ten survey households, on either side of a
+share, or mostly on one household. It then checks which withheld figures a
+reader could work out by adding or subtracting published ones.
+
+* Constituencies get the overall result only, with no breakdown.
+* Regions and Great Britain also get income and wealth groups.
+* Great Britain also gets income and wealth tenths, tenure and age.
+
+Withheld figures can still add up to something a reader can work out. Within a
+total, that is the total less the published areas. Withheld totals can be known
+together too, as Great Britain less the published ones. Groups within regions
+add up both by region and by group, so there a reader can combine several
+totals. Every such sum must pass the same rules as a single figure, on both
+sides of a share. The share seeing no change is checked the same way, because
+it is what gaining and losing leave.
+
+Each swap is revenue neutral, so everyone knows that Great Britain's average
+change is zero. The checks count that figure as known. Otherwise the layer
+would withhold it, since gains and losses cancel out, and then withhold region
+and constituency averages to protect it. So averages and shares are checked
+separately, and only the check on shares holds Great Britain's row.
+
+A reader can also combine the two swaps' averages. Subtracting them leaves the
+stamp duty relief less the difference in land value tax. Weighting them by the
+published tax rates cancels the land value tax, which leaves council tax less a
+share of stamp duty. Both can rest mostly on a few buyers, so both must pass the
+same rules. Where one fails, the second swap's average is withheld.
+
+The parts of each change (council tax, stamp duty, land value tax) aren't
+published. They add up to the change, which would let readers solve for a
+withheld one.
+"""
+
+from __future__ import annotations
+
+import json
+from collections import defaultdict
+from collections.abc import Mapping, Sequence
+from datetime import UTC, datetime
+from itertools import combinations, product
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import numpy as np
+import pandas as pd
+from policyengine.disclosure import (
+    AreaWeights,
+    DisclosureError,
+    DisclosureSettings,
+    Release,
+    estimate_change,
+    validate_public,
+)
+from policyengine.disclosure.schema import (
+    AVERAGE_CHANGE,
+    CHANGE_OUTCOMES,
+    FAMILIES,
+    FAMILY_CHANGE,
+    FAMILY_GAINING,
+    FAMILY_LOSING,
+    RECOVERABLE_PARENT,
+    RECOVERABLE_REMAINDER,
+    TOTAL_CHANGE,
+    UNCHECKED_OVERLAP,
+    WITHHELD,
+)
+from policyengine.disclosure.support import cell_tier, family_supports
+
+from .constituency import (
+    CHANGE_THRESHOLD_GBP,
+    GREAT_BRITAIN_CODE,
+    NATION_CODES,
+    NATIONAL_NAMES,
+    REGION_NAMES,
+    nation_of,
+    validate_table_arrays,
+)
+from .release import ReleaseManifest, sha256_of
+from .simulate import SimulationResult
+
+SCHEMA_VERSION = "3"
+AXES = ("income", "wealth")
+GROUPS = ("lower", "middle", "upper")
+AGE_BANDS = ("under_35", "35_to_49", "50_to_64", "65_to_74", "75_and_over")
+AGE_STARTS = (35, 50, 65, 75)
+# Counts to compare on the first real run (issue 20).
+FLOORS_COMPARED = (10, 3)
+
+
+def income_or_wealth_groups(tenths) -> np.ndarray:
+    """Tenths 1 to 3, 4 to 7 and 8 to 10."""
+    return np.array(GROUPS)[np.searchsorted([3, 7], tenths)]
+
+
+def table_levels(arrays: Mapping[str, np.ndarray]):
+    """Each household's area code at every level, and which levels tile which."""
+    count = len(arrays["weight"])
+
+    def split(areas, groups):
+        return np.array([f"{area}|{group}" for area, group in zip(areas, groups)])
+
+    national = np.full(count, GREAT_BRITAIN_CODE)
+    labels = {
+        "constituency": arrays["constituency"],
+        "region": arrays["region"],
+        "national": national,
+        "national_by_tenure": split(national, arrays["tenure"]),
+        "national_by_age": split(
+            national,
+            np.array(AGE_BANDS)[np.searchsorted(AGE_STARTS, arrays["head_age"], side="right")],
+        ),
+    }
+    nestings = [
+        ("constituency", "region"),
+        ("region", "national"),
+        ("national_by_tenure", "national"),
+        ("national_by_age", "national"),
+    ]
+    for axis in AXES:
+        tenths = arrays[f"{axis}_tenth"]
+        groups = income_or_wealth_groups(tenths)
+        region, tenth = f"region_by_{axis}", f"national_by_{axis}"
+        group = f"{tenth}_group"
+        labels[region] = split(arrays["region"], groups)
+        labels[tenth] = split(national, tenths)
+        labels[group] = split(national, groups)
+        nestings += [(region, "region"), (region, group), (tenth, group), (group, "national")]
+    return labels, nestings
+
+
+def _checked_arrays(results: Sequence[SimulationResult]) -> dict[str, np.ndarray]:
+    """The household arrays every scenario shares."""
+    if not results:
+        raise ValueError("nothing to publish")
+    names = [result.swap.scenario.id for result in results]
+    if len(set(names)) != len(names):
+        raise ValueError("each scenario can be published once")
+    first = results[0]
+    common = {**first.arrays, **validate_table_arrays(first.arrays)}
+    shared = (
+        "source_household_id", "weight", "constituency", "region", "baseline_net_income",
+        "income_tenth", "wealth_tenth", "tenure", "head_age",
+    )
+    for result in results[1:]:
+        validate_table_arrays(result.arrays)
+        for name in shared:
+            if not np.array_equal(first.arrays[name], result.arrays[name]):
+                raise ValueError(f"the scenarios differ in '{name}'")
+        for setting in ("land_variable", "northern_ireland", "home_land_factor"):
+            if getattr(first, setting) != getattr(result, setting):
+                raise ValueError(f"the scenarios differ in '{setting}'")
+    for result in results:
+        if not result.swap.scenario_block(0)["revenue_neutral"]:
+            raise ValueError("the published table needs revenue-neutral swaps")
+    if (common["region"] == NATION_CODES["N"]).any():
+        raise ValueError("the published table covers Great Britain, without Northern Ireland")
+    return common
+
+
+# Which of a region's three groups are in a sum, smallest first.
+PATTERNS = np.array(sorted(product([False, True], repeat=len(GROUPS)), key=sum))
+
+
+def _ways_to_add_up(withheld, either, regions_known, groups_known, total_known):
+    """How one figure's known totals can add up to withheld cells.
+
+    Gives, for each choice of what to multiply the groups by, whether each
+    region can then have each of the ``PATTERNS``, and the choice itself. Each
+    cell a reader doesn't know has to come out as in the pattern. Three groups
+    never need a number beyond 3 either way.
+    """
+    choices = np.array(sorted(
+        product(range(-3, 4), repeat=len(GROUPS)), key=lambda each: (sum(map(abs, each)), each)
+    ))
+    unknown = choices[:, ~np.array(groups_known)]
+    if unknown.shape[1]:
+        same = (unknown == unknown[:, :1]).all(axis=1)
+        choices = choices[same if total_known else (unknown == 0).all(axis=1)]
+    # What the region's number would have to be, for each cell.
+    needed = PATTERNS.astype(int)[None, None] - choices[:, None, None]
+    cells = withheld[None, :, None]
+    low = np.where(cells, needed, 99).min(axis=3)
+    high = np.where(cells, needed, -99).max(axis=3)
+    fits = low >= high
+    zero = (~cells | (needed == 0)).all(axis=3)
+    allowed = np.where(regions_known[None, :, None], fits, zero)
+    # Cells known in every figure can be taken away, so leave them out.
+    allowed &= ~(PATTERNS[None] & ~either[:, None]).any(axis=2)[None]
+    # Keep the simplest choice for each result, simplest first.
+    first = np.sort(np.unique(allowed, axis=0, return_index=True)[1])
+    return allowed[first], choices[first]
+
+
+def _region_numbers(cells, withheld, regions_known, choice):
+    """What each region is multiplied by, using as few published cells as it can."""
+    needed = cells.astype(int) - choice
+    numbers = []
+    for row, hidden, free in zip(needed, withheld, regions_known):
+        if not free:
+            numbers.append(0)
+        elif hidden.any():
+            numbers.append(row[hidden][0])
+        else:
+            numbers.append(max(sorted(set(row), key=abs), key=list(row).count))
+    return np.array(numbers)
+
+
+def _areas_around_thin_ones(labels, sources, floor):
+    """At each level, the areas that hold all of one with few survey households.
+
+    An area with few survey households holds itself.
+    """
+    found = {level: set() for level in labels}
+    for small in labels.values():
+        rows = pd.DataFrame({"small": small, "source": sources})
+        counts = rows.groupby("small")["source"].nunique()
+        rows = rows.loc[rows["small"].isin(counts.index[counts < floor])]
+        for level, codes in labels.items():
+            around = pd.Series(codes)[rows.index].groupby(rows["small"]).unique()
+            found[level] |= {each[0] for each in around if len(each) == 1}
+    return {level: sorted(codes) for level, codes in found.items()}
+
+
+class _Checks:
+    """Holds back figures until no withheld one can be worked out.
+
+    ``families`` are the kinds of figure to publish. The others are withheld
+    throughout. Each set of levels in ``cuts`` is checked as one release, and
+    a figure withheld in one is withheld in all.
+
+    ``differences`` maps the id of each combination of two reforms to the ids
+    of the first and second. Its estimates come after theirs. A reader needs
+    both figures to work it out, so protecting a combination withholds the
+    second reform's figure, and the first never changes.
+    """
+
+    def __init__(self, estimates, labels, nestings, families, settings, cuts, differences=None):
+        # Within a release, pairs with no tiling between them, such as
+        # constituencies and income groups, are different cuts of one total.
+        # The layer reports them without checking every partial overlap.
+        self.releases = [
+            (levels, Release(settings, acknowledge=[UNCHECKED_OVERLAP])) for levels in cuts
+        ]
+        self.settings = settings
+        self.families = families
+        self.labels = labels
+        self.by_run = {(e.level, e.reform, e.year): e for e in estimates}
+        self.children = {}
+        self.differences = differences or {}
+        self.hidden = set()
+        self.tiers = {}  # Of the sums already checked.
+        self.around_thin = None
+        for levels, release in self.releases:
+            for estimate in estimates:
+                if estimate.level in levels:
+                    release.add(estimate)
+            for child, parent in nestings:
+                if {child, parent} <= levels:
+                    release.add_nesting(child, parent)
+        for child, parent in nestings:
+            groups = defaultdict(list)
+            for above, code in sorted(set(zip(labels[parent], labels[child]))):
+                groups[above].append(code)
+            self.children[child, parent] = groups
+        for (level, *run), estimate in self.by_run.items():
+            for family in FAMILIES:
+                tiers = estimate.family_tiers(family)
+                off = family not in families
+                broken = {
+                    (level, code, *run, family) for code, tier in tiers.items() if tier == WITHHELD
+                }
+                self.withhold({(level, code, *run, family) for code in tiers} if off else broken)
+
+    def withhold(self, cells) -> bool:
+        """Withhold these figures. False if they all were already."""
+        linked = defaultdict(set)
+        for name, (_, second) in self.differences.items():
+            linked[second] |= {second, name}
+        for name, (_, second) in self.differences.items():
+            linked[name] = linked[second]
+        cells = {
+            (level, code, each, year, family)
+            for level, code, reform, year, family in cells
+            for each in linked.get(reform, {reform})
+        } - self.hidden
+        for level, code, reform, year, family in sorted(cells):
+            for levels, release in self.releases:
+                if level in levels:
+                    release.withhold(
+                        level=level, area_code=code, reform=reform, year=year,
+                        outcome=AVERAGE_CHANGE if family == FAMILY_CHANGE else family,
+                    )
+        self.hidden |= cells
+        return bool(cells)
+
+    def smallest(self, level, codes, reform, year, family):
+        """Of these areas, the one with the fewest survey households."""
+        sources = self.by_run[level, reform, year].family_sources(family)
+        return (level, min(codes, key=lambda code: (sources[code], code)), reform, year, family)
+
+    def for_findings(self, findings):
+        """Another figure to withhold for each problem the layer finds."""
+        for finding in findings:
+            run = (finding.reform, finding.year, finding.family)
+            if finding.code == RECOVERABLE_PARENT:
+                # The layer also checks areas that happen to sit inside another
+                # level's, such as groups in a region with one constituency.
+                within = self.labels[finding.group_level] == finding.group
+                outside = set(self.labels[finding.level][~within])
+                inside = set(self.labels[finding.level][within]) - outside
+                yield self.smallest(finding.level, inside, *run)
+            elif finding.code != RECOVERABLE_REMAINDER:
+                raise DisclosureError(f"unexpected disclosure finding: {finding.code}")
+            elif finding.suggested is None:
+                yield (finding.group_level, finding.group, *run)
+            else:
+                yield (finding.level, finding.suggested, *run)
+
+    def for_lone_figures(self):
+        """A second figure wherever one stands alone in a total.
+
+        The layer withholds one side of a split between gaining and losing
+        when few households see no change, but doesn't check that side
+        against the total it adds up to.
+        """
+        for (level, _), groups in self.children.items():
+            for run_level, *run in self.by_run:
+                if run_level != level:
+                    continue
+                for family in self.families:
+                    for codes in groups.values():
+                        shown = [c for c in codes if (level, c, *run, family) not in self.hidden]
+                        if shown and len(shown) == len(codes) - 1:
+                            yield self.smallest(level, shown, *run, family)
+
+    def for_uniform_areas(self, sources, uniform):
+        """A figure that says the same of every household, over a thin area.
+
+        If everyone in a region loses, so does everyone in each of its
+        constituencies. The other checks allow a side with no households, so
+        they miss this. ``uniform`` holds, for each figure as (reform, family),
+        a function that says whether some households are all alike.
+        """
+        if self.around_thin is None:
+            self.around_thin = _areas_around_thin_ones(
+                self.labels, sources, self.settings.min_sources
+            )
+        for level, *run in self.by_run:
+            reform, year = run
+            for family in self.families:
+                for code in self.around_thin[level]:
+                    cell = (level, code, reform, year, family)
+                    if cell not in self.hidden and uniform[reform, family](
+                        self.labels[level] == code
+                    ):
+                        yield cell
+
+    def known(self, level, code, reform, year, family) -> bool:
+        """Whether a reader knows this figure."""
+        # Everyone knows Great Britain's average: it is zero.
+        return (level, family) == ("national", FAMILY_CHANGE) or (
+            level, code, reform, year, family
+        ) not in self.hidden
+
+    def for_sums(self, weights, sources, pairs):
+        """Another figure wherever withheld areas add up to a sum that breaks the rules.
+
+        Each pair has two published figures, as (reform, family), and what
+        each household adds to a combination of them. A figure paired with
+        itself gives its own sum.
+        """
+        for year in sorted({year for _, _, year in self.by_run}):
+            for number, (first, second, amounts) in enumerate(pairs):
+                def known(level, code, key):
+                    return self.known(level, code, key[0], year, key[1])
+
+                keys = list(dict.fromkeys((first, second)))
+                for level, part, used in [
+                    *self.sums_in_totals(known, keys), *self.sums_across_groups(known, keys)
+                ]:
+                    sum_id = (number, year, level, frozenset(part))
+                    if sum_id not in self.tiers:
+                        inside = np.isin(self.labels[level], sorted(part))
+                        self.tiers[sum_id], _ = cell_tier(
+                            family_supports(
+                                weights[inside], amounts[inside], sources[inside], FAMILY_CHANGE
+                            ),
+                            self.settings, one_area_per_record=True, noise=False,
+                        )
+                    if self.tiers[sum_id] != WITHHELD:
+                        continue
+                    # If none of those is published, one of the totals has to go.
+                    choices = [(level, used)] + [
+                        (parent, [total for total, codes in groups.items() if part & {*codes}])
+                        for (child, parent), groups in self.children.items() if child == level
+                    ]
+                    for at, codes in choices:
+                        codes = [
+                            code for code in codes
+                            if (at, code, second[0], year, second[1]) not in self.hidden
+                        ]
+                        if codes:
+                            yield self.smallest(at, codes, second[0], year, second[1])
+                            break
+
+    def sums_in_totals(self, known, keys):
+        """Withheld areas whose sum a reader can get from known totals.
+
+        A known total less its known areas gives the rest of it. Withheld
+        totals can be known together, as Great Britain less the known ones.
+        So each figure splits its withheld areas into blocks, and is known
+        only over whole blocks. A combination of two figures needs both, so
+        blocks that share an area join up.
+
+        Yields each level, those areas, and the ones to choose from to protect
+        them.
+        """
+        for (level, parent), groups in self.children.items():
+            if level.startswith("region_by_"):
+                continue  # Two totals each: see sums_across_groups.
+            above = {code: total for total, codes in groups.items() for code in codes}
+            blocks = []
+            for key in keys:
+                rest = set()
+                for total, codes in groups.items():
+                    block = {code for code in codes if not known(level, code, key)}
+                    if known(parent, total, key):
+                        blocks.append((block, True))
+                    else:
+                        rest |= block
+                top = parent != "national" and known("national", GREAT_BRITAIN_CODE, key)
+                blocks.append((rest, top))
+            joined = []
+            for block, usable in blocks:
+                if not block:
+                    continue
+                for other in [other for other in joined if other[0] & block]:
+                    joined.remove(other)
+                    block, usable = block | other[0], usable and other[1]
+                joined.append((block, usable))
+            for block, usable in joined:
+                codes = [code for total in {above[c] for c in block} for code in groups[total]]
+                # Whole totals are checked as areas of the level above.
+                if usable and len(block) < len(codes):
+                    yield level, block, codes
+
+    def sums_across_groups(self, known, keys):
+        """The same for region groups, which add up by region and by group.
+
+        A reader can multiply each known region and group total by any number,
+        and add them up. The published cells can be taken away, so what counts
+        is that the withheld cells in the sum each end up in it once or not at
+        all. The withheld regions share one number, because only their sum is
+        known, and so do the withheld groups. Adding the same number to every
+        region and taking it from every group changes nothing, so the withheld
+        regions' number can be 0.
+        """
+        for axis in AXES:
+            level, group_level = f"region_by_{axis}", f"national_by_{axis}_group"
+            if level not in self.labels:
+                continue
+            present = set(self.labels[level])
+            regions = sorted({code.split("|")[0] for code in present})
+            codes = [[f"{region}|{group}" for group in GROUPS] for region in regions]
+            tenths = self.children[f"national_by_{axis}", group_level]
+
+            def group_known(group, key):
+                code = f"{GREAT_BRITAIN_CODE}|{group}"
+                return code not in tenths or known(group_level, code, key) or (
+                    bool(tenths[code])
+                    and all(known(f"national_by_{axis}", tenth, key) for tenth in tenths[code])
+                )
+
+            withheld = [
+                np.array([
+                    [code in present and not known(level, code, key) for code in row]
+                    for row in codes
+                ])
+                for key in keys
+            ]
+            either = np.logical_or.reduce(withheld)
+            if not either.any():
+                continue
+            free = [np.array([known("region", region, key) for region in regions]) for key in keys]
+            ways = [
+                _ways_to_add_up(
+                    cells, either, regions_known,
+                    [group_known(group, key) for group in GROUPS],
+                    known("national", GREAT_BRITAIN_CODE, key),
+                )
+                for cells, regions_known, key in zip(withheld, free, keys)
+            ]
+            # For each choice, the patterns that every figure allows, by region.
+            allowed, numbers = ways[-1]
+            if len(ways) == 2:
+                both = ways[0][0][:, None] & allowed[None]
+                _, last = np.indices(both.shape[:2])
+                allowed, numbers = both.reshape(-1, *allowed.shape[1:]), numbers[last.ravel()]
+            possible = allowed.any(axis=2).all(axis=1)
+            allowed, numbers = allowed[possible], numbers[possible]
+            # The smallest pattern in each region. They come smallest first.
+            sums = PATTERNS[allowed.argmax(axis=2)]
+            # That can be none at all, so add each region's own sums. The first
+            # choice leaves the groups out.
+            alone = [
+                np.where(np.arange(len(regions))[:, None] == region, PATTERNS[pattern], False)
+                for region, pattern in zip(*np.nonzero(allowed[0]))
+            ]
+            sums = np.concatenate([sums, alone])
+            numbers = np.concatenate([numbers, np.zeros((len(alone), len(GROUPS)), int)])
+            sums, first = np.unique(sums, axis=0, return_index=True)
+            size = sums.sum(axis=(1, 2))
+            smallest = []
+            for i in np.argsort(size, kind="stable"):
+                cells = sums[i]
+                # A sum that holds a smaller one is that one plus the rest.
+                if not size[i] or any((cells >= other).all() for other in smallest):
+                    continue
+                smallest.append(cells)
+                # Whole regions or groups are checked at their own level.
+                rows, columns = cells.any(axis=1), cells.any(axis=0)
+                there = np.isin(codes, sorted(present))
+                if (cells == there)[rows].all() or (cells == there)[:, columns].all():
+                    continue
+                times = _region_numbers(cells, withheld[-1], free[-1], numbers[first[i]])
+                used = (times[:, None] + numbers[first[i]] != cells) & there & ~withheld[-1]
+                yield (
+                    level, set(np.array(codes)[cells & there]), sorted(np.array(codes)[used])
+                )
+
+    def settle(self, extra=lambda: ()) -> None:
+        while True:
+            findings = [
+                finding for _, release in self.releases for finding in release.check()
+                if finding.blocking
+            ]
+            if findings:
+                if not self.withhold(self.for_findings(findings)):
+                    raise DisclosureError(f"can't resolve: {findings[0].message}")
+            elif not self.withhold([*self.for_lone_figures(), *extra()]):
+                return
+
+    def rows(self) -> pd.DataFrame:
+        frames = [release.to_public().to_frame() for _, release in self.releases]
+        return pd.concat(frames).drop_duplicates(["level", "area_code", "reform", "outcome"])
+
+
+def build_table(
+    results: Sequence[SimulationResult],
+    *,
+    year: int,
+    constituency_names: Mapping[str, str] | None = None,
+    settings: DisclosureSettings | None = None,
+) -> tuple[pd.DataFrame, dict]:
+    """The public rows, and the layer's estimates by level and scenario.
+
+    The estimates hold unrounded figures. Never write them to a public file.
+    """
+    arrays = _checked_arrays(results)
+    names = {
+        code: name for code, name in (constituency_names or {}).items()
+        if nation_of(code) != NATION_CODES["N"]
+    }
+    if names:
+        present = set(arrays["constituency"][arrays["weight"] > 0])
+        if missing := len(set(names) - present):
+            raise ValueError(f"{missing} named constituencies have no households")
+        if unknown := len(present - set(names)):
+            raise ValueError(f"{unknown} constituencies missing from the names lookup")
+
+    labels, nestings = table_levels(arrays)
+    # The layer's intervals draw survey households in the order it meets them.
+    # Sort every column, so that the order of the input makes no difference.
+    order = np.lexsort((
+        *(result.arrays["reform_net_income"] for result in results),
+        arrays["baseline_net_income"], arrays["weight"],
+        *labels.values(), arrays["source_household_id"],
+    ))
+    # Households that stand for nobody add nothing to any figure.
+    order = order[arrays["weight"][order] > 0]
+    labels = {level: np.asarray(codes)[order].astype(str) for level, codes in labels.items()}
+    settings = (settings or DisclosureSettings()).revalidated()
+    weights = arrays["weight"][order]
+    sources = np.unique(arrays["source_household_id"][order].astype(str), return_inverse=True)[1]
+    estimates, changes = [], {}
+    for result in results:
+        change = (result.arrays["reform_net_income"] - arrays["baseline_net_income"])[order]
+        changes[result.swap.scenario.id] = np.where(
+            np.abs(change) > settings.change_tolerance, change, 0.0
+        )
+    for level, codes in labels.items():
+        areas = AreaWeights.from_labels(codes, weights)
+        for result in results:
+            estimates.append(estimate_change(
+                level=level,
+                reform=result.swap.scenario.id,
+                year=year,
+                areas=areas,
+                source_ids=arrays["source_household_id"][order],
+                baseline=arrays["baseline_net_income"][order],
+                reformed=result.arrays["reform_net_income"][order],
+                settings=settings,
+            ))
+
+    share_families = tuple(family for family in FAMILIES if family != FAMILY_CHANGE)
+    ids = [result.swap.scenario.id for result in results]
+    shares = _Checks(estimates, labels, nestings, share_families, settings, [set(labels)])
+    # Gaining and losing together give the share that sees no change.
+    unchanged = [
+        ((each, FAMILY_LOSING), (each, FAMILY_GAINING), (changes[each] == 0).astype(float))
+        for each in ids
+    ]
+    in_share = {
+        (each, family): inside
+        for each in ids
+        for family, inside in ((FAMILY_GAINING, changes[each] > 0),
+                               (FAMILY_LOSING, changes[each] < 0))
+    }
+    # Each share must pass on both sides, as a single one does.
+    own = [
+        (key, key, side.astype(float))
+        for key, inside in in_share.items()
+        for side in (inside, ~inside)
+    ]
+    same_side = {
+        key: lambda area, inside=inside: inside[area].all() or not inside[area].any()
+        for key, inside in in_share.items()
+    }
+    shares.settle(lambda: [
+        *shares.for_sums(weights, sources, [*unchanged, *own]),
+        *shares.for_uniform_areas(sources, same_side),
+    ])
+    differences = {}
+    for first, second in combinations(results, 2):
+        pair = first.swap.scenario.id, second.swap.scenario.id
+        before, after = (each.arrays["reform_net_income"][order] for each in (first, second))
+        base = arrays["baseline_net_income"][order]
+        combined = {f"{pair[1]}.less.{pair[0]}": after - before}
+        rates = first.swap.rate, second.swap.rate
+        if rates[0] != rates[1]:
+            # The rates are published, so a reader can cancel the land value tax.
+            combined[f"{pair[1]}.without_land.{pair[0]}"] = (
+                rates[1] * (before - base) - rates[0] * (after - base)
+            ) / (rates[1] - rates[0])
+        for name, amounts in combined.items():
+            differences[name] = pair
+            changes[name] = np.where(np.abs(amounts) > settings.change_tolerance, amounts, 0.0)
+            for level, codes in labels.items():
+                estimates.append(estimate_change(
+                    level=level,
+                    reform=name,
+                    year=year,
+                    areas=AreaWeights.from_labels(codes, weights),
+                    source_ids=arrays["source_household_id"][order],
+                    baseline=base,
+                    reformed=base + amounts,
+                    settings=settings,
+                ))
+    local = [estimate for estimate in estimates if estimate.level != "national"]
+    # Check averages one total at a time. All constituencies less one wealth
+    # tenth, say, is another sum that nearly cancels, and the layer would
+    # withhold a constituency for it. The checks on each total cover it.
+    cuts = [
+        {child} if parent == "national" else {child, parent} for child, parent in nestings
+    ]
+    averages = _Checks(local, labels, nestings, (FAMILY_CHANGE,), settings, cuts, differences)
+    pairs = [
+        ((first, FAMILY_CHANGE), (second, FAMILY_CHANGE), changes[name])
+        for name, (first, second) in {**{each: (each, each) for each in ids}, **differences}.items()
+    ]
+    no_change = {
+        (name, FAMILY_CHANGE): lambda area, amounts=amounts: not amounts[area].any()
+        for name, amounts in changes.items()
+    }
+    averages.settle(lambda: [
+        *averages.for_sums(weights, sources, pairs),
+        *averages.for_uniform_areas(sources, no_change),
+    ])
+
+    share_rows, average_rows = shares.rows(), averages.rows()
+    is_average = share_rows["outcome"].isin(CHANGE_OUTCOMES)
+    frame = pd.concat([
+        share_rows.loc[~is_average | (share_rows["level"] == "national")],
+        average_rows.loc[
+            average_rows["outcome"].isin(CHANGE_OUTCOMES)
+            & ~average_rows["reform"].isin(differences)
+        ],
+    ])
+    frame = frame.sort_values(["level", "area_code", "reform", "outcome"])
+    # A total would let readers divide by the average to get weighted counts.
+    frame = frame.loc[frame["outcome"] != TOTAL_CHANGE].reset_index(drop=True)
+    lookup = {**names, **REGION_NAMES, **NATIONAL_NAMES}
+    areas = frame["area_code"].str.partition("|")[0]
+    frame["area_name"] = areas.map(lookup).fillna(areas)
+    return frame, {(e.level, e.reform): e for e in estimates}
+
+
+def seat_group_support(results: Sequence[SimulationResult]) -> list[dict]:
+    """How many income groups within seats would clear a floor of 10 or of 3.
+
+    Issue 20 asks for this before deciding whether to publish them. It counts
+    cells by the layer's count rule alone, and holds no result for any area.
+    """
+    arrays = _checked_arrays(results)
+    keys = pd.DataFrame({
+        "seat": arrays["constituency"],
+        "group": income_or_wealth_groups(arrays["income_tenth"]),
+        "source": arrays["source_household_id"],
+    })
+    held = arrays["weight"] > 0
+    cells = keys.loc[held].groupby(["seat", "group"]).ngroups
+
+    def sources(mask):
+        counted = keys.loc[held & mask].groupby(["seat", "group"])["source"].nunique()
+        return counted.reindex(index, fill_value=0).to_numpy()
+
+    index = keys.loc[held].groupby(["seat", "group"]).size().index
+    rows = []
+    for result in results:
+        change = result.arrays["reform_net_income"] - arrays["baseline_net_income"]
+        gains, loses = change > CHANGE_THRESHOLD_GBP, change < -CHANGE_THRESHOLD_GBP
+        measures = {
+            "average_change": [gains | loses],
+            "share_gaining": [gains, ~gains],
+            "share_losing": [loses, ~loses],
+        }
+        for measure, sides in measures.items():
+            counts = [sources(side) for side in sides]
+            row = {"scenario": result.swap.scenario.id, "measure": measure, "cells": cells}
+            for floor in FLOORS_COMPARED:
+                clear = np.logical_and.reduce([(n == 0) | (n >= floor) for n in counts])
+                row[f"clear_{floor}"] = int(clear.sum())
+            rows.append(row)
+    return rows
+
+
+def write_table(
+    results: Sequence[SimulationResult],
+    manifest: ReleaseManifest,
+    *,
+    year: int,
+    output_dir: Path,
+    constituency_names: Mapping[str, str] | None = None,
+    confirm_public: bool = False,
+    built_at: str | None = None,
+) -> dict[str, Path]:
+    """Write results.csv and results.meta.json once both pass every check."""
+    if not manifest.illustrative and not confirm_public:
+        raise ValueError("real results need --confirm-public")
+    settings = DisclosureSettings()
+    frame, _ = build_table(
+        results, year=year, constituency_names=constituency_names, settings=settings
+    )
+    first = results[0]
+    metadata = {
+        "schema_version": SCHEMA_VERSION,
+        "illustrative": manifest.illustrative,
+        **manifest.provenance(built_at or datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")),
+        "northern_ireland": first.northern_ireland,
+        "land_variable": first.land_variable,
+        "home_land_factor": first.home_land_factor,
+        "company_land_share": first.company_land_share,
+        "supplied_home_land_share": first.supplied_home_land_share,
+        "disclosure": settings.model_dump(
+            include={
+                "min_sources", "max_top_share", "min_rest_share", "noise", "interval",
+                "change_tolerance",
+            }
+        ),
+        "scenarios": [
+            {
+                "reform": block["id"],
+                "label": block["label"],
+                "lvt_rate": block["lvt_rate"],
+                "replaces": block["replaces"],
+                "revenue_neutral": block["revenue_neutral"],
+                "year": year,
+            }
+            for block in (result.swap.scenario_block(year) for result in results)
+        ],
+    }
+    output_dir = Path(output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=output_dir) as staging:
+        table = Path(staging) / "results.csv"
+        frame.to_csv(table, index=False)
+        if problems := validate_public(table):
+            raise DisclosureError("invalid public table: " + "; ".join(problems))
+        metadata["results_sha256"] = sha256_of(table)
+        meta = Path(staging) / "results.meta.json"
+        meta.write_text(json.dumps(metadata, indent=2, allow_nan=False) + "\n")
+        return {
+            "results": table.replace(output_dir / table.name),
+            "meta": meta.replace(output_dir / meta.name),
+        }

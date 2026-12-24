@@ -39,6 +39,7 @@ The comparison figures in this repo should come from two sources only: upstream 
 │   ├── simulate.py     # Baseline and reform runs
 │   ├── sdlt.py         # Residential household and corporate stamp duty
 │   ├── constituency.py # Internal constituency, region and national checks
+│   ├── publish.py     # Public table, through policyengine's disclosure layer
 │   ├── constituency_pipeline.py  # verify -> simulate -> tables -> .internal/
 │   └── cli.py          # CLI entrypoint
 ├── tests/
@@ -118,6 +119,36 @@ A household's change is the sum of the taxes and benefits the swap moves, added 
 #### Income and wealth tenths
 
 The baseline ranks all UK households once by `equiv_household_net_income` and by gross `total_wealth`, before exclusions. Each tied value goes to the tenth containing the midpoint of its combined household weight. A boundary goes to the higher tenth. The scale of the weights makes no difference. The internal table doesn't use the tenths.
+
+### The published table
+
+The `publish` command runs both swaps and writes `results.csv` and `results.meta.json`:
+
+```bash
+uk-land-value-tax-build publish --manifest manifest.json --data-dir data/ --output-dir out/
+```
+
+It has the average and relative change, and the shares gaining, losing and seeing no change (£1 a year or less):
+
+| Area | Overall | Income and wealth groups | Income and wealth tenths, tenure, age |
+|---|---|---|---|
+| Constituency | yes | no | no |
+| Region | yes | yes | no |
+| Great Britain | yes | yes | yes |
+
+One rule protects it: `policyengine.disclosure` withholds a figure that rests on fewer than ten survey households, or mostly on one. Both sides of a share must clear the floor. The layer then checks whether a withheld figure can be worked out from the published ones, and more are withheld until none can. The command also checks sums. A reader who subtracts the published areas from their total gets the sum of the withheld ones, and that sum must pass the same rules as a single figure. So must sums across several withheld totals, such as the withheld constituencies in all the withheld regions. Income and wealth groups within regions add up two ways, so there it checks every sum a reader could reach by combining regions with groups. The share seeing no change is checked the same way. A withheld figure also never stands alone in a total. The floor can't be lowered here.
+
+The layer also withholds an average when large gains and losses nearly cancel out, however many households it covers. That always applies to Great Britain's average change, which is zero because each swap is revenue neutral. The checks treat that zero as known to every reader, and the metadata records `revenue_neutral` for each scenario.
+
+The parts of each change (council tax, stamp duty, land value tax) aren't published, because they add up to the change. Income groups within constituencies aren't either. The command counts how many of those would clear a floor of 10 and of 3, and writes the counts to `.internal/`, for the decision in issue 20.
+
+The checks assume a reader doesn't already know survey households' weights and locations. A reader who did could sometimes narrow down a withheld share from the share for its region. The income and wealth groups are two different cuts of the same region, and the checks don't cover every sum that mixes them. The metadata gives both tax rates in full, so a reader who knows the council tax total can work out Great Britain's stamp duty total in the second swap.
+
+A figure is also withheld when it says the same of every household and covers a whole area with few survey households. If everyone in a region loses, for example, that would give the share for each of its constituencies.
+
+A reader can also combine the two swaps' averages. Subtracting them leaves the stamp duty relief less the difference in land value tax. Weighting them by the published tax rates cancels the land value tax, which leaves council tax less a share of stamp duty. Both can rest mostly on a few buyers, so both must pass the same rules, and the second swap's average is withheld where one fails. The first swap's figures don't change. This covers averages only: the difference between the two swaps' shares isn't checked. A reader who also knew an area's average council tax in this data could still work out its average stamp duty.
+
+Real data needs `--confirm-public`.
 
 ## Deployment
 

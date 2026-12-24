@@ -74,7 +74,53 @@ def build_parser() -> argparse.ArgumentParser:
         "--output-dir", type=Path, default=Path(".internal/constituency"),
         help="Write the internal table inside .internal/.",
     )
+
+    publish = subparsers.add_parser(
+        "publish",
+        help="Run both swaps and write the public table through policyengine's disclosure checks.",
+    )
+    publish.add_argument("--manifest", type=Path, required=True)
+    publish.add_argument("--data-dir", type=Path, required=True)
+    publish.add_argument("--year", type=int, default=argparse.SUPPRESS)
+    publish.add_argument(
+        "--home-land-factor", type=float, default=1.0,
+        help="Scale land under property. 0.933 gives route (b) of the national land level.",
+    )
+    publish.add_argument(
+        "--output-dir", type=Path, required=True,
+        help="Where to write results.csv and results.meta.json.",
+    )
+    publish.add_argument(
+        "--internal-dir", type=Path, default=Path(".internal/constituency"),
+        help="Where to write the private support counts, inside .internal/.",
+    )
+    publish.add_argument(
+        "--confirm-public", action="store_true",
+        help="Required for real data: confirms the table may be published.",
+    )
     return parser
+
+
+def run_publish(args: argparse.Namespace) -> int:
+    from .constituency_pipeline import publish
+    from .release import ReleaseVerificationError
+
+    try:
+        paths = publish(
+            args.manifest,
+            args.data_dir,
+            year=args.year,
+            public_dir=args.output_dir,
+            internal_dir=args.internal_dir,
+            home_land_factor=args.home_land_factor,
+            confirm_public=args.confirm_public,
+        )
+    except (ValueError, RuntimeError, ReleaseVerificationError, NotImplementedError) as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 2
+    print(f"Public table written to {paths['results']}")
+    print(f"Private support counts written to {paths['support']}")
+    return 0
 
 
 def run_constituencies(args: argparse.Namespace) -> int:
@@ -104,6 +150,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.command == "constituencies":
         return run_constituencies(args)
+    if args.command == "publish":
+        return run_publish(args)
     results = generate_results_file(
         year=args.year,
         output_path=args.output,

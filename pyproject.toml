@@ -17,7 +17,7 @@ dependencies = [
 
 [project.optional-dependencies]
 simulation = [
-  "policyengine",
+  "policyengine>=6.6.0",
   "policyengine-uk>=3.11.0",
 ]
 dev = [
