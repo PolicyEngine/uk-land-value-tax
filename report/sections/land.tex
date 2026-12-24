@@ -25,7 +25,7 @@ We assume that depreciation rises in a straight line with age up to a limit. We 
 
 We calculate the national level of land in two ways. For route (a) we apply one multiplier, $\kappa$, to all rebuilding costs. Microcosm sets the building total to the net value of UK dwellings at the end of 2024 (\href{https://www.ons.gov.uk/economy/grossdomesticproductgdp/timeseries/e46y/nbs}{\seriesid{E46Y}}) times England and Wales's share of UK dwellings \citep{ons2025,stockcells}. We estimate that share using Valuation Office counts, Scottish council tax dwelling counts and Northern Ireland's housing stock from Land \& Property Services.
 
-For route (b) we set the land share of property value to the historical UK ratio. We divide the value of land under UK dwellings at the end of 2021 by the sum of that land and \seriesid{E46Y} for the same date \citep{onsland,ons2025}.
+For route (b) we set the land share of property value to the UK ratio in the national accounts, with both parts on a 2024 basis. We divide the value of land under UK dwellings at the end of 2024 by the sum of that land and \seriesid{E46Y} for the same date. The published estimate of this land stops at the end of 2021, so we carry it forward by the growth in households' land (\seriesid{E44N}) \citep{onsland,ons2025,readings}. We then multiply the land in every cell by one factor to reach that share, so the pattern across cells stays as in route (a).
 
 Route (a) is our central level for now. Route (b) gives a lower value of land, and we show the headline results for both (Section~\ref{sec:level}). This choice is provisional and may change.
 
@@ -41,9 +41,9 @@ We sum the private and social cells for each authority. We divide private cells 
 
 \subsection{Checks against UK totals}
 
-The Office for National Statistics (ONS) says it holds no separate estimates of residential land for small areas such as local authority districts in the national balance sheet \citep{onsareas}. Table~\ref{tab:landons} compares our estimates with broader UK totals. Both end-2024 land series include other uses such as farmland \citep{ons2025}.
+The Office for National Statistics (ONS) says it holds no separate estimates of residential land for small areas such as local authority districts in the national balance sheet \citep{onsareas}. Table~\ref{tab:landons} compares our estimates with broader UK totals. The last three rows set land in England and Wales against totals that also cover Scotland and Northern Ireland, so like-for-like percentages would be higher. Both end-2024 land series include other uses such as farmland \citep{ons2025}.
 
-For the last comparison we update the end-2021 estimate of land under UK dwellings \citep[figure~1]{onsland}. We multiply it by the UK House Price Index for all dwellings averaged over 2024 and divide by the December 2021 index \citep{stockcells}. This gives our own estimate at 2024 prices. The historical ratio above uses the original values.
+For the last comparison we update the end-2021 estimate of land under UK dwellings \citep[figure~1]{onsland}. We multiply it by the UK House Price Index for all dwellings averaged over 2024 and divide by the December 2021 index \citep{stockcells}. This gives our own estimate at 2024 prices. Route (b) carries the same estimate to the end of 2024 in a different way, by the growth in \seriesid{E44N}.
 
 The first two rows compare households' land under homes with England and Wales's share of \seriesid{E44N}, at one date and price basis. We count owner-occupied land and the part of privately rented land that belongs to household landlords. \seriesid{E44N} also includes farmland and business land, so it should be an upper limit. In Microcosm's December 2026 comparison, households' land exceeded it under both routes \citep{readings}. This is a further reason to treat the national level as provisional.
 
@@ -58,9 +58,9 @@ Comparison & Estimate \\
 Households' land under homes as a percentage of \seriesid{E44N}, England and Wales, route (a) & \resLandHouseholdPctSector \\
 Households' land under homes as a percentage of \seriesid{E44N}, England and Wales, route (b) & \resLandHouseholdPctSectorRouteB \\
 \midrule
-Owner-occupied land as a share of all UK household land (\seriesid{E44N}) & \resLandOwnerPctHouseholdSector \\
-Land under all homes as a share of all UK land (\seriesid{E44R}) & \resLandHomesPctAllLand \\
-Percentage above or below our updated UK dwelling land estimate & \resLandHomesGapOnsDwellings \\
+Owner-occupied land in England and Wales as a share of all UK household land (\seriesid{E44N}) & \resLandOwnerPctHouseholdSector \\
+Land under all homes in England and Wales as a share of all UK land (\seriesid{E44R}) & \resLandHomesPctAllLand \\
+Land under all homes in England and Wales, percentage above or below our updated UK dwelling land estimate & \resLandHomesGapOnsDwellings \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -77,6 +77,6 @@ We use MHCLG's estimates for comparison and as a sensitivity test. We will repea
 
 \subsection{Scotland and Northern Ireland}
 
-Price Paid covers England and Wales. For Scotland we plan to subtract a modelled rebuilding cost from each owner's home value. We would estimate floor area from the type of home and number of bedrooms using evidence from England and Wales \citep{landplan}. Section~\ref{sec:scenarios} sets out the options for Northern Ireland.
+Price Paid covers England and Wales. For Scotland we plan to subtract a modelled rebuilding cost from each owner's home value. We would estimate floor area from the type of home and number of bedrooms using evidence from England and Wales \citep{landplan}. Until then, Scottish homes take the regional land share described in Section~\ref{sec:otherland}. Section~\ref{sec:scenarios} sets out the options for Northern Ireland.
 
 \todo{Attribution lines for the land data to add.}
