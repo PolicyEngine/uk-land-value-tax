@@ -1030,7 +1030,8 @@ def regions_not_covered(households: Mapping[str, Any]) -> list[str]:
     """Regions where no owner-occupier has a main-home land value to defer tax on."""
     regions = np.asarray(households["region"]).astype(str)
     _, covered = _covered_owners(households)
-    return sorted(set(regions) - set(regions[covered]))
+    held = np.asarray(households["weight"]) > 0
+    return sorted(set(regions[held]) - set(regions[covered]))
 
 
 def deferral_support(households: Mapping[str, Any], params: DeferralParams) -> list[dict]:

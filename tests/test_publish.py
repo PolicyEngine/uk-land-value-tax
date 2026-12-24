@@ -535,6 +535,65 @@ def test_one_buyer_cannot_be_found_by_subtracting_the_swaps():
     assert set(tiers["spread"].values()) == {"reported"}
 
 
+def test_a_region_where_everyone_loses_does_not_give_its_thin_seat():
+    # Both Welsh seats lose throughout, and one has six households.
+    results = made_up_results(sizes=(90, 90, 90, 90, 90, 40))
+    seat = results[0].arrays["constituency"].copy()
+    wales = results[0].arrays["region"] == "W92000004"
+    seat[np.flatnonzero(wales)[:6]] = "W07000002"
+    results = made_up_results(
+        sizes=(90, 90, 90, 90, 90, 40), constituency=seat,
+        land_value=np.where(wales, 3e6, 1e5), sdlt_annualised=np.zeros(len(seat)),
+    )
+    swap = results[0].swap.scenario.id
+    change = results[0].arrays["reform_net_income"] - results[0].arrays["baseline_net_income"]
+    assert (change[wales] < -1).all()
+    frame = build_table(results, year=2026)[0]
+    shares = frame.loc[
+        (frame["reform"] == swap) & frame["outcome"].isin(["share_gaining", "share_losing"])
+    ].set_index(["area_code", "outcome"])
+    for outcome in ("share_gaining", "share_losing"):
+        for code in ("W07000002", "W92000004"):
+            assert shares.loc[(code, outcome), "tier"] == "withheld"
+    # A place where everyone is alike is fine when no thin area sits inside it.
+    wales = np.repeat([False, True], [450, 200])
+    everyone = made_up_results(
+        sizes=(90, 90, 90, 90, 90, 200), land_value=np.where(wales, 3e6, 1e5)
+    )
+    frame = build_table(everyone, year=2026)[0]
+    losing = frame.loc[
+        (frame["reform"] == swap) & (frame["area_code"] == "W92000004")
+        & (frame["outcome"] == "share_losing")
+    ]
+    assert losing["value"].tolist() == [1.0]
+
+
+def test_a_thin_seat_where_nothing_changes_is_withheld():
+    results = made_up_results()
+    idle = results[0].arrays["constituency"] == "E14000001"
+    results = made_up_results(
+        land_value=np.where(idle, 0.0, results[0].arrays["land_value"]),
+        council_tax=np.where(idle, 0.0, results[0].arrays["council_tax"]),
+        sdlt_annualised=np.zeros(len(idle)),
+        residential_corporate_sdlt=np.zeros(len(idle)),
+    )
+    frame = build_table(results, year=2026)[0]
+    assert (frame.loc[frame["area_code"] == "E14000001", "tier"] == "withheld").all()
+
+
+@pytest.mark.parametrize("name", ["constituency", "tenure"])
+def test_households_with_no_weight_do_not_stop_the_table(name):
+    results = made_up_results()
+    column = results[0].arrays[name]
+    weight = np.where(column == column[0], 0.0, results[0].arrays["weight"])
+    ranks = {
+        f"{axis}_tenth": results[0].arrays[f"{axis}_tenth"] for axis in ("income", "wealth")
+    }
+    results = made_up_results(weight=weight, **ranks)
+    frame = build_table(results, year=2026)[0]
+    assert not frame["area_code"].str.contains(column[0], regex=False).any()
+
+
 def deferral_design(eligibility=(), amount=None, **others):
     """The deferral file with some tests changed, to choose who defers.
 
@@ -881,6 +940,60 @@ def test_where_nobody_defers_a_reader_knows_the_static_figure():
     assert [known(code, "swap.deferral.amount") for code in checks.labels["region"]] == [
         False, True, True
     ]
+
+
+@pytest.mark.parametrize("thin", [True, False])
+def test_a_region_where_nobody_defers_does_not_give_its_thin_seat(thin):
+    """Its zero, shown or left over from Great Britain's total, holds for each seat."""
+    sizes = (300, 300, 300, 300, 300, 300)
+    regions = np.repeat(["E12000007", "E12000008", "W92000004"], [600, 600, 600])
+    seat = np.repeat(["E14000001", "E14000004", "W07000001"], [600, 600, 600])
+    if thin:
+        seat[-6:] = "W07000002"
+    results = made_up_results(
+        sizes, constituency=seat, region=regions, tenure=np.full(1_800, "owner_outright"),
+        is_pension_age=(regions != "W92000004") & (np.arange(1_800) % 2 == 0),
+        # Dearer land in the first region, so that no average is close to zero.
+        land_value=np.random.default_rng(0).uniform(0.8, 1.2, 1_800)
+        * np.repeat([3e5, 1e5, 1.2e5], 600),
+    )
+    static, _ = build_table(results, year=2026)
+    design = deferral_design(**DEFERRAL_VARIANTS["pension age, all the tax"])
+    frame, _ = build_transitions(results, design, static.assign(tier="reported"), year=2026)
+    for outcome in ("average_change", "share_losing"):
+        rows = frame.loc[(frame["level"] == "region") & (frame["outcome"] == outcome)]
+        shown = set(rows.loc[rows["tier"] != "withheld", "area_code"])
+        # With one region alone withheld, the total would still give it away.
+        assert ("W92000004" in shown) is not thin
+        assert len(shown) == (1 if thin else 3)
+
+
+def test_a_tenure_that_cannot_defer_is_still_shown():
+    """Everyone knows its zero, even with a thin seat of social renters inside it."""
+    seat = np.repeat(list(SEATS), 300)
+    seat[:6] = "E14000009"
+    tenure = np.where(np.arange(1_800) % 3 == 0, "social_rent", "owner_outright")
+    tenure[:6] = "social_rent"
+    results = made_up_results(
+        (300,) * 6, constituency=seat, tenure=tenure,
+        land_value=np.random.default_rng(0).uniform(1e5, 3e5, 1_800),
+    )
+    static, _ = build_table(results, year=2026)
+    design = deferral_design(**DEFERRAL_VARIANTS["pension age, all the tax"])
+    frame, _ = build_transitions(results, design, static.assign(tier="reported"), year=2026)
+    rows = frame.loc[frame["area_code"] == "K03000001|social_rent"]
+    assert len(rows) == 3 and (rows["tier"] != "withheld").all()
+
+
+@pytest.mark.parametrize("name", ["region", "tenure"])
+def test_households_with_no_weight_do_not_stop_deferral(name, published):
+    arrays = published[0][0].arrays
+    weight = np.where(arrays[name] == arrays[name][-1], 0.0, arrays["weight"])
+    ranks = {f"{axis}_tenth": arrays[f"{axis}_tenth"] for axis in ("income", "wealth")}
+    results = made_up_results(weight=weight, **ranks)
+    static, _ = build_table(results, year=2026)
+    frame, _ = build_transitions(results, load_deferral(PARAMS), static, year=2026)
+    assert not frame["area_code"].str.contains(arrays[name][-1], regex=False).any()
 
 
 def test_the_order_of_households_makes_no_difference_to_deferral(deferred, published):

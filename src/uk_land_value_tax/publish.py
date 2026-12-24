@@ -94,7 +94,7 @@ from .constituency import (
 )
 from .release import ReleaseManifest, sha256_of
 from .simulate import SimulationResult
-from .transition import DeferralFile, regions_not_covered
+from .transition import OWNER_OCCUPIER_TENURES, DeferralFile, regions_not_covered
 
 SCHEMA_VERSION = "3"
 AXES = ("income", "wealth")
@@ -208,6 +208,8 @@ def _sorted_levels(arrays, results, *others):
         arrays["baseline_net_income"], arrays["weight"],
         *labels.values(), arrays["source_household_id"],
     ))
+    # Households that stand for nobody add nothing to any figure.
+    order = order[arrays["weight"][order] > 0]
     labels = {level: np.asarray(codes)[order].astype(str) for level, codes in labels.items()}
     return labels, nestings, order
 
@@ -279,6 +281,22 @@ def _region_numbers(cells, withheld, regions_known, choice):
     return np.array(numbers)
 
 
+def _areas_around_thin_ones(labels, sources, floor):
+    """At each level, the areas that hold all of one with few survey households.
+
+    An area with few survey households holds itself.
+    """
+    found = {level: set() for level in labels}
+    for small in labels.values():
+        rows = pd.DataFrame({"small": small, "source": sources})
+        counts = rows.groupby("small")["source"].nunique()
+        rows = rows.loc[rows["small"].isin(counts.index[counts < floor])]
+        for level, codes in labels.items():
+            around = pd.Series(codes)[rows.index].groupby(rows["small"]).unique()
+            found[level] |= {each[0] for each in around if len(each) == 1}
+    return {level: sorted(codes) for level, codes in found.items()}
+
+
 class _Checks:
     """Holds back figures until no withheld one can be worked out.
 
@@ -307,6 +325,7 @@ class _Checks:
         self.differences = differences or {}
         self.hidden = set()
         self.tiers = {}  # Of the sums already checked.
+        self.around_thin = None
         for levels, release in self.releases:
             for estimate in estimates:
                 if estimate.level in levels:
@@ -389,6 +408,28 @@ class _Checks:
                         shown = [c for c in codes if (level, c, *run, family) not in self.hidden]
                         if shown and len(shown) == len(codes) - 1:
                             yield self.smallest(level, shown, *run, family)
+
+    def for_uniform_areas(self, sources, uniform):
+        """A figure that says the same of every household, over a thin area.
+
+        If everyone in a region loses, so does everyone in each of its
+        constituencies. The other checks allow a side with no households, so
+        they miss this. ``uniform`` holds, for each figure as (reform, family),
+        a function that says whether some households are all alike.
+        """
+        if self.around_thin is None:
+            self.around_thin = _areas_around_thin_ones(
+                self.labels, sources, self.settings.min_sources
+            )
+        for level, *run in self.by_run:
+            reform, year = run
+            for family in self.families:
+                for code in self.around_thin[level]:
+                    cell = (level, code, reform, year, family)
+                    if cell not in self.hidden and uniform[reform, family](
+                        self.labels[level] == code
+                    ):
+                        yield cell
 
     def known(self, level, code, reform, year, family) -> bool:
         """Whether a reader knows this figure."""
@@ -619,6 +660,7 @@ class _DeferralChecks(_Checks):
         and so does zero wherever nobody defers, such as a tenure that can't.
         """
         [family], [year] = self.families, {year for *_, year in self.by_run}
+        yield from self.for_lone_zeros(year, family)
         broken = {
             (level, code) for (level, *_), estimate in self.by_run.items()
             for code, tier in estimate.family_tiers(family).items() if tier == WITHHELD
@@ -646,6 +688,24 @@ class _DeferralChecks(_Checks):
                 }
                 yield (*min(used, key=lambda each: (sources[each[0]][each[1]], each)), *run)
                 return
+
+
+    def for_lone_zeros(self, year, family):
+        """Another figure wherever a total gives away that nobody defers in a thin area.
+
+        A total less its published areas leaves the withheld ones. Nobody can
+        defer less than zero, so if that is zero, it is zero in each of them.
+        """
+        for (level, _), groups in self.children.items():
+            defer = set(self.labels[level][self.differs])
+            for codes in groups.values():
+                shown = {
+                    code for code in codes
+                    if (level, code, self.difference, year, family) not in self.hidden
+                }
+                left = set(codes) - shown
+                if left & {*self.around_thin[level]} and not left & defer and shown & defer:
+                    yield self.smallest(level, shown & defer, self.difference, year, family)
 
 
 def build_table(
@@ -692,15 +752,26 @@ def build_table(
         ((each, FAMILY_LOSING), (each, FAMILY_GAINING), (changes[each] == 0).astype(float))
         for each in ids
     ]
-    # Each share must pass on both sides, as a single one does.
-    own = [
-        ((each, family), (each, family), side.astype(float))
+    in_share = {
+        (each, family): inside
         for each in ids
         for family, inside in ((FAMILY_GAINING, changes[each] > 0),
                                (FAMILY_LOSING, changes[each] < 0))
+    }
+    # Each share must pass on both sides, as a single one does.
+    own = [
+        (key, key, side.astype(float))
+        for key, inside in in_share.items()
         for side in (inside, ~inside)
     ]
-    shares.settle(lambda: shares.for_sums(weights, sources, [*unchanged, *own]))
+    same_side = {
+        key: lambda area, inside=inside: inside[area].all() or not inside[area].any()
+        for key, inside in in_share.items()
+    }
+    shares.settle(lambda: [
+        *shares.for_sums(weights, sources, [*unchanged, *own]),
+        *shares.for_uniform_areas(sources, same_side),
+    ])
     differences = {}
     for first, second in combinations(results, 2):
         pair = first.swap.scenario.id, second.swap.scenario.id
@@ -734,7 +805,14 @@ def build_table(
         ((first, FAMILY_CHANGE), (second, FAMILY_CHANGE), changes[name])
         for name, (first, second) in {**{each: (each, each) for each in ids}, **differences}.items()
     ]
-    averages.settle(lambda: averages.for_sums(weights, sources, pairs))
+    no_change = {
+        (name, FAMILY_CHANGE): lambda area, amounts=amounts: not amounts[area].any()
+        for name, amounts in changes.items()
+    }
+    averages.settle(lambda: [
+        *averages.for_sums(weights, sources, pairs),
+        *averages.for_uniform_areas(sources, no_change),
+    ])
 
     share_rows, average_rows = shares.rows(), averages.rows()
     is_average = share_rows["outcome"].isin(CHANGE_OUTCOMES)
@@ -773,7 +851,7 @@ def build_transitions(
     if design.swap.rate != result.swap.rate:
         raise ValueError("deferral must use the static swap's rate")
     not_covered = regions_not_covered(result.arrays)
-    if set(not_covered) == set(arrays["region"]):
+    if set(not_covered) == set(arrays["region"][arrays["weight"] > 0]):
         raise ValueError("no main home has a land value, so nobody can defer")
     reform = f"{scenario}.deferral"
     before = result.arrays["reform_net_income"]
@@ -787,6 +865,20 @@ def build_transitions(
         ),
     }
     labels, nestings, order = _sorted_levels(arrays, results, after)
+    weights = arrays["weight"][order]
+    sources = np.unique(arrays["source_household_id"][order].astype(str), return_inverse=True)[1]
+    around_thin = _areas_around_thin_ones(labels, sources, settings.min_sources)
+    # Everyone knows that nobody can defer in a region that isn't covered, or in
+    # a tenure the rule leaves out.
+    around_thin = {
+        level: [code for code in codes if code.partition("|")[0] not in not_covered]
+        for level, codes in around_thin.items()
+    }
+    if deferral.params.eligibility.owner_occupier:
+        around_thin["national_by_tenure"] = [
+            code for code in around_thin["national_by_tenure"]
+            if code.partition("|")[2] in OWNER_OCCUPIER_TENURES
+        ]
     # Never by constituency.
     del labels["constituency"]
     nestings = [pair for pair in nestings if "constituency" not in pair]
@@ -808,8 +900,6 @@ def build_transitions(
         },
         year, settings,
     )
-    weights = arrays["weight"][order]
-    sources = np.unique(arrays["source_household_id"][order].astype(str), return_inverse=True)[1]
     change = (after - baseline)[order]
     change = np.where(np.abs(change) > settings.change_tolerance, change, 0)
     frames = []
@@ -821,7 +911,7 @@ def build_transitions(
         ),
     ):
         amounts = (differences[difference] - baseline)[order]
-        differs = (np.abs(amounts) > settings.change_tolerance) & (weights > 0)
+        differs = np.abs(amounts) > settings.change_tolerance
         checks = _DeferralChecks(
             difference, differs, [e for e in estimates if e.reform in (reform, difference)],
             labels, nestings, (family,), settings, [set(labels)],
@@ -832,6 +922,7 @@ def build_transitions(
             # Everyone knows Great Britain's static average: it is zero.
             if row.level in labels and (row.level, family) != ("national", FAMILY_CHANGE)
         }
+        checks.around_thin = around_thin
         checks.unseen = {(level, code) for level, code, each in unseen if each == scenario}
         checks.withhold((*cell, reform, year, family) for cell in checks.unseen)
         # What each household adds to a sum: to the difference from the static
@@ -854,7 +945,17 @@ def build_transitions(
             )
             each = np.where(np.abs(each) > settings.change_tolerance, each, 0)[order]
             pairs.append(((other, family), (reform, family), each))
-        checks.settle(lambda: checks.for_sums(weights, sources, pairs))
+        # Whether everyone in an area is alike: nobody defers, say, or all lose.
+        alike = {
+            (difference, family): lambda area, differs=differs: not differs[area].any(),
+            (reform, family): lambda area, sides=sides: any(
+                not side[area].any() for side in sides
+            ),
+        }
+        checks.settle(lambda: [
+            *checks.for_sums(weights, sources, pairs),
+            *checks.for_uniform_areas(sources, alike),
+        ])
         rows = checks.rows()
         frames.append(rows.loc[(rows["reform"] == reform) & rows["outcome"].isin(outcomes)])
     frame = pd.concat(frames)

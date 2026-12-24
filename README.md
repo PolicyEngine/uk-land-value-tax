@@ -143,7 +143,9 @@ The layer also withholds an average when large gains and losses nearly cancel ou
 
 The parts of each change (council tax, stamp duty, land value tax) aren't published, because they add up to the change. Income groups within constituencies aren't either. The command counts how many of those would clear a floor of 10 and of 3, and writes the counts to `.internal/`, for the decision in issue 20.
 
-The checks assume a reader doesn't already know survey households' weights and locations. A reader who did could sometimes narrow down a withheld share from the share for its region.
+The checks assume a reader doesn't already know survey households' weights and locations. A reader who did could sometimes narrow down a withheld share from the share for its region. The income and wealth groups are two different cuts of the same region, and the checks don't cover every sum that mixes them. The metadata gives both tax rates in full, so a reader who knows the council tax total can work out Great Britain's stamp duty total in the second swap.
+
+A figure is also withheld when it says the same of every household and covers a whole area with few survey households. If everyone in a region loses, for example, that would give the share for each of its constituencies.
 
 A reader can also combine the two swaps' averages. Subtracting them leaves the stamp duty relief less the difference in land value tax. Weighting them by the published tax rates cancels the land value tax, which leaves council tax less a share of stamp duty. Both can rest mostly on a few buyers, so both must pass the same rules, and the second swap's average is withheld where one fails. The first swap's figures don't change. This covers averages only: the difference between the two swaps' shares isn't checked. A reader who also knew an area's average council tax in this data could still work out its average stamp duty.
 
@@ -160,6 +162,8 @@ Owner-occupiers may defer the part of the tax on their main home above 10% of ho
 - **Homes without a supplied land value can't defer.** Nothing is estimated for them. The file leaves out any region where no owner-occupier has a supplied value, which is expected to be Scotland, and the metadata lists those regions. Great Britain's figures still include their households, as deferring nothing, so they understate deferral.
 
 The amount deferred must pass the same rule as any other figure, because a reader can get it by subtracting the static table. So must the share of households that deferral stops from losing. The command checks that no failing one can be solved for from the two files together, alone or as a sum over several areas. Sums of withheld deferral figures must pass too. A figure appears only where `results.csv` shows the static one, except Great Britain's average, whose static value is known to be zero. Protection only ever withholds deferral figures: `results.csv` is settled first.
+
+A figure showing that nobody defers in an area says the same of every smaller area inside it. So it is withheld where one of those, constituencies included, has fewer than ten survey households. A second figure goes with it if the total would give it away. Tenures that can't defer are exempt, because the rule is public. So are regions that aren't covered.
 
 - The share gaining is left out. With it, a reader could work out how many households deferral moves in or out of no change, often very few.
 - `results.csv` also has the second swap. A household that defers owes the amount deferred plus 10% of its income as tax on its home. So where most households defer, a reader can cancel council tax and land value tax between the two swaps, which leaves mostly stamp duty. That must pass the rule too, and the deferral figure is withheld where it fails. As in `results.csv`, the shares aren't compared across the two swaps.
