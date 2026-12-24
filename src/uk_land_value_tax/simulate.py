@@ -346,6 +346,9 @@ class SimulationResult:
     data_year: int | None = None
     # How stamp duty on main homes was measured. None if the swap keeps the tax.
     sdlt_method: str | None = None
+    # Weighted main-home stamp duty on both methods, when annualised. Internal
+    # only: the drawn total can rest on few buyers.
+    main_home_sdlt_totals: dict[str, float] | None = None
 
     @property
     def supplied_home_land_share(self) -> float:
@@ -621,12 +624,13 @@ def simulate(
     northern_ireland: str = DEFAULT_NORTHERN_IRELAND,
     home_land_factor: float = 1.0,
     sdlt_method: str = DEFAULT_SDLT_METHOD,
+    allow_sdlt_gap: bool = False,
 ) -> SimulationResult:
     """Run one scenario against a verified release. Tested on synthetic data only."""
     return simulate_scenarios(
         release, (scenario,), year=year, engine=engine, land_variable=land_variable,
         northern_ireland=northern_ireland, home_land_factor=home_land_factor,
-        sdlt_method=sdlt_method,
+        sdlt_method=sdlt_method, allow_sdlt_gap=allow_sdlt_gap,
     )[0]
 
 
@@ -640,6 +644,7 @@ def simulate_scenarios(
     northern_ireland: str = DEFAULT_NORTHERN_IRELAND,
     home_land_factor: float = 1.0,
     sdlt_method: str = DEFAULT_SDLT_METHOD,
+    allow_sdlt_gap: bool = False,
 ) -> list[SimulationResult]:
     """Use one UK baseline for every reform and restrict both sides of each swap.
 
@@ -647,6 +652,7 @@ def simulate_scenarios(
     land and policyengine-uk's regional shares. Land owned separately and
     company land stay as they are. ``sdlt_method`` sets how a swap that replaces
     stamp duty measures it on main homes, and has no effect on other swaps.
+    ``allow_sdlt_gap`` accepts annualised and drawn totals that are far apart.
     """
     if sdlt_method not in SDLT_METHODS:
         raise ValueError(f"unknown stamp duty method {sdlt_method!r}; choose from {SDLT_METHODS}")
@@ -671,8 +677,11 @@ def simulate_scenarios(
         STAMP_DUTY_LAND_TAX in scenario.replaces for scenario in scenarios
     )
     if annualise:
-        owners = included & np.isin(uk["tenure"], OWNER_TENURES)
-        drawn, annualised = (part[included] for part in main_home_sdlt(baseline, owners))
+        owners = np.isin(uk["tenure"], OWNER_TENURES)
+        main_homes = main_home_sdlt(
+            baseline, owners, included, uk["weight"], allow_gap=allow_sdlt_gap
+        )
+        drawn, annualised = main_homes.drawn[included], main_homes.annualised[included]
     # Free each run, this one included, before the next one starts. The engine's
     # simulations sit in reference cycles, so dropping the name isn't enough.
     baseline = _SavedRun(baseline)
@@ -720,6 +729,8 @@ def simulate_scenarios(
             arrays, swap, gap, land_variable, northern_ireland, home_land_factor,
             baseline.data_year,
             sdlt_method if STAMP_DUTY_LAND_TAX in scenario.replaces else None,
+            main_homes.totals
+            if annualise and STAMP_DUTY_LAND_TAX in scenario.replaces else None,
         ))
         del reformed
         gc.collect()

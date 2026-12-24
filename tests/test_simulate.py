@@ -822,12 +822,16 @@ def test_annualised_sdlt_replaces_the_drawn_charge_in_income_and_in_the_target(t
         simulate(release, SCENARIOS["B"], year=2026, engine=engine, sdlt_method=method)
         for method in ("drawn", "annualised")
     ]
-    # 0.05 x (0.25 x half the tax + 0.75 x the tax), on taxes of £8,000 and £500.
-    charge = [350.0, 21.875, 0, 0, 0, 0]
+    # 0.8 x (0.25 x half the tax + 0.75 x the tax), on taxes of £8,000 and £500.
+    charge = [5_600.0, 350.0, 0, 0, 0, 0]
+    assert annualised.main_home_sdlt_totals == pytest.approx(
+        {"annualised": 10 * 5_950, "drawn": 10 * 8_000}
+    )
+    assert drawn.main_home_sdlt_totals is None
     np.testing.assert_allclose(annualised.arrays["sdlt_annualised"], charge)
     np.testing.assert_allclose(
         annualised.arrays["baseline_net_income"] - drawn.arrays["baseline_net_income"],
-        [8_000 - 350, -21.875, 0, 0, 0, 0],
+        [8_000 - 5_600, -350, 0, 0, 0, 0],
     )
     weight, land = annualised.arrays["weight"], annualised.arrays["land_value"]
     replaced = council_tax_removed(engine.households).to_numpy() + charge
@@ -856,20 +860,78 @@ PURCHASE_INPUTS = ("main_residence_purchase_probability", "main_residence_first_
 
 @pytest.mark.parametrize("column", PURCHASE_INPUTS)
 def test_annualised_sdlt_needs_both_purchase_inputs(tmp_path, column):
-    missing, zero = SyntheticEngine(), SyntheticEngine()
+    engine, release = SyntheticEngine(), synthetic_release(tmp_path)
     # A synthetic run answers None for a column the dataset lacks.
-    missing.households = missing.households.drop(columns=column)
-    # Only an owner outside the area stamp duty covers has a value.
-    zero.households[column] = [0.0, 0.0, 0.5, 0.0, 0.0, 0.0]
-    zero.households.loc[2, "tenure_type"] = "OWNED_OUTRIGHT"
+    engine.households = engine.households.drop(columns=column)
+    with pytest.raises(ValueError, match=f"{column}.*dataset lacks.*'drawn'"):
+        simulate(release, SCENARIOS["B"], year=2026, engine=engine)
+    assert len(engine.calls) == 1
+    assert simulate(
+        release, SCENARIOS["B"], year=2026, engine=engine, sdlt_method="drawn"
+    ).sdlt_method == "drawn"
+
+
+def test_most_owners_need_a_chance_even_if_the_totals_match(tmp_path):
+    engine = SyntheticEngine()
+    engine.households.loc[1, ["household_weight", "stamp_duty_land_tax"]] = [40.0, 0.0]
+    # An owner outside the area stamp duty covers doesn't count.
+    engine.households.loc[2, "tenure_type"] = "OWNED_OUTRIGHT"
+    engine.households["main_residence_purchase_probability"] = [1.0, 0.0, 0.5, 0.0, 0.0, 0.0]
+    with pytest.raises(ValueError, match="only 20.0% of owners.*at least 50%.*'drawn'"):
+        simulate(synthetic_release(tmp_path), SCENARIOS["B"], year=2026, engine=engine)
+
+
+def test_no_first_time_buyers_is_a_valid_share(tmp_path):
+    engine = SyntheticEngine()
+    engine.households["main_residence_first_purchase_share"] = 0.0
+    result = simulate(synthetic_release(tmp_path), SCENARIOS["B"], year=2026, engine=engine)
+    np.testing.assert_allclose(result.arrays["sdlt_annualised"], [400, 400, 0, 0, 0, 0])
+
+
+def test_annualised_sdlt_needs_an_owner_where_it_applies(tmp_path):
+    engine = SyntheticEngine()
+    engine.households.loc[[0, 1], "region"] = "WALES"
+    with pytest.raises(ValueError, match="no owner in the swap lives where stamp duty applies"):
+        simulate(synthetic_release(tmp_path), SCENARIOS["B"], year=2026, engine=engine)
+
+
+@pytest.mark.parametrize("chance, ratio", [(0.05, "0.044"), (0.8, "3.5")])
+def test_annualised_and_drawn_totals_must_be_close(tmp_path, chance, ratio):
+    engine = SyntheticEngine()
+    engine.households["main_residence_purchase_probability"] = [chance, chance, 0, 0, 0, 0]
+    if chance > 0.5:
+        # The one buyer drawn stands for few households.
+        engine.households.loc[1, ["household_weight", "stamp_duty_land_tax"]] = [40.0, 0.0]
     release = synthetic_release(tmp_path)
-    for engine, message in ((missing, "dataset lacks"), (zero, "zero for every owner")):
-        with pytest.raises(ValueError, match=f"{column}.*{message}.*'drawn'"):
-            simulate(release, SCENARIOS["B"], year=2026, engine=engine)
-        assert len(engine.calls) == 1
-        assert simulate(
-            release, SCENARIOS["B"], year=2026, engine=engine, sdlt_method="drawn"
-        ).sdlt_method == "drawn"
+    with pytest.raises(ValueError, match=f"is {ratio} times the drawn charge, outside 0.5 to 2.0"):
+        simulate(release, SCENARIOS["B"], year=2026, engine=engine)
+    result = simulate(
+        release, SCENARIOS["B"], year=2026, engine=engine, allow_sdlt_gap=True
+    )
+    totals = result.main_home_sdlt_totals
+    assert totals["annualised"] / totals["drawn"] == pytest.approx(float(ratio), rel=0.02)
+
+
+def test_a_draw_without_buyers_only_warns(tmp_path):
+    engine = SyntheticEngine()
+    engine.households["stamp_duty_land_tax"] = 0.0
+    with pytest.warns(UserWarning, match="no owner was drawn"):
+        result = simulate(synthetic_release(tmp_path), SCENARIOS["B"], year=2026, engine=engine)
+    assert result.main_home_sdlt_totals == pytest.approx({"annualised": 7_000, "drawn": 0})
+
+
+def test_a_tenant_with_a_chance_is_not_charged(tmp_path):
+    engine = SyntheticEngine()
+    engine.households.loc[4, "main_residence_purchase_probability"] = 0.8
+    result = simulate(synthetic_release(tmp_path), SCENARIOS["B"], year=2026, engine=engine)
+    np.testing.assert_allclose(result.arrays["sdlt_annualised"], [350, 350, 0, 0, 0, 0])
+
+
+def test_a_tenant_drawn_as_a_buyer_stops_the_run(tmp_path):
+    engine = SyntheticEngine()
+    engine.households.loc[4, "stamp_duty_land_tax"] = 100.0
+    with pytest.raises(ValueError, match="isn't an owner"):
+        simulate(synthetic_release(tmp_path), SCENARIOS["B"], year=2026, engine=engine)
 
 
 def test_owners_left_out_with_northern_ireland_cannot_supply_the_inputs(tmp_path):
@@ -878,7 +940,7 @@ def test_owners_left_out_with_northern_ireland_cannot_supply_the_inputs(tmp_path
         "NORTHERN_IRELAND", "N05000001"
     ]
     engine.households.loc[1, "main_residence_purchase_probability"] = 0.0
-    with pytest.raises(ValueError, match="zero for every owner"):
+    with pytest.raises(ValueError, match="only 0.0% of owners"):
         simulate(synthetic_release(tmp_path), SCENARIOS["B"], year=2026, engine=engine)
 
 

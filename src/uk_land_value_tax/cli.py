@@ -80,6 +80,10 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     constituencies.add_argument(
+        "--allow-sdlt-gap", action="store_true",
+        help="Accept annualised stamp duty far above or below the drawn total.",
+    )
+    constituencies.add_argument(
         "--output-dir", type=Path, default=Path(".internal/constituency"),
         help="Write the internal table inside .internal/.",
     )
@@ -101,6 +105,7 @@ def run_constituencies(args: argparse.Namespace) -> int:
             northern_ireland=args.northern_ireland,
             home_land_factor=args.home_land_factor,
             sdlt_method=args.sdlt_method,
+            allow_sdlt_gap=args.allow_sdlt_gap,
         )
     except (ValueError, ReleaseVerificationError, NotImplementedError) as error:
         print(f"error: {error}", file=sys.stderr)

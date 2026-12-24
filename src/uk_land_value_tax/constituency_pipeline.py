@@ -92,6 +92,7 @@ def run(
     northern_ireland: str = DEFAULT_NORTHERN_IRELAND,
     home_land_factor: float = 1.0,
     sdlt_method: str = DEFAULT_SDLT_METHOD,
+    allow_sdlt_gap: bool = False,
     engine: Engine | None = None,
     version_lookup: Callable[[str], str | None] | None = None,
     built_at: str | None = None,
@@ -116,6 +117,7 @@ def run(
         northern_ireland=northern_ireland,
         home_land_factor=home_land_factor,
         sdlt_method=sdlt_method,
+        allow_sdlt_gap=allow_sdlt_gap,
     )
     rows = build_internal_table(result.arrays, constituency_names=names)
 
@@ -137,6 +139,8 @@ def run(
     }
     if result.sdlt_method:
         header["sdlt_method"] = result.sdlt_method
+    if result.main_home_sdlt_totals:
+        header["main_home_sdlt_totals_gbp"] = result.main_home_sdlt_totals
     output_dir.mkdir(parents=True, exist_ok=True)
     parts = [manifest.release, swap_scenario.id, year, land_variable]
     if home_land_factor != 1:

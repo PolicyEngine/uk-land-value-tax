@@ -83,8 +83,9 @@ def synthetic_microcosm_households() -> tuple[pd.DataFrame, pd.DataFrame]:
                     "stamp_duty_land_tax": sdlt,
                     "non_residential_sdlt": 0.0,
                     "corporate_sdlt": 0.0,
-                    # Only the owner may buy: a 1 in 20 chance, a quarter first-time.
-                    "main_residence_purchase_probability": 0.05 if source_id == 1 else 0.0,
+                    # Only the owner may buy, a quarter first-time. Both its clones are
+                    # drawn as buyers, so the chance is high enough to match.
+                    "main_residence_purchase_probability": 0.8 if source_id == 1 else 0.0,
                     "main_residence_first_purchase_share": 0.25 if source_id == 1 else 0.0,
                     "household_land_value": land,
                     # The first household's home land is supplied by the dataset.
@@ -148,6 +149,8 @@ class SyntheticRun:
             return self.households["stamp_duty_land_tax"].to_numpy()
         if variable == "main_residential_property_purchased":
             return (self.households["stamp_duty_land_tax"] > 0).to_numpy(float)
+        if variable == "main_residence_value":
+            return np.ones(len(self.households))
         if variable in (
             "main_residential_property_purchased_is_first_home",
             "additional_residential_property_purchased",
