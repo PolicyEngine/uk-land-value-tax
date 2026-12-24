@@ -60,6 +60,37 @@ METADATA_FILE = "metadata.json"
 LOWER_LEVEL_COLUMN = "land_value_lower_level_gbp"
 COMPARISON_COLUMN = "mhclg_pattern_land_value_gbp"
 
+STATUS = "draft"
+# The text proposed in docs/land-dataset-methods.md. A test keeps the two equal.
+ATTRIBUTION = (
+    "Contains HM Land Registry data © Crown copyright and database right 2026. "
+    "This data is licensed under the Open Government Licence v3.0.\n\n"
+    "Source: Office for National Statistics licensed under the Open Government "
+    "Licence v.3.0.\n"
+    "Contains OS data © Crown copyright and database right 2026.\n"
+    "Contains Royal Mail data © Royal Mail copyright and database right 2026.\n\n"
+    "Contains public sector information licensed under the Open Government Licence "
+    "v3.0, from: HM Revenue & Customs (Valuation Office), Council Tax: stock of "
+    "properties 2026; the Ministry of Housing, Communities and Local Government, "
+    "Land value estimates for policy appraisal 2023, Market Value Survey 2024 and "
+    "energy performance certificate tables; the Scottish Government; and the "
+    "Department of Finance (Northern Ireland).\n\n"
+    "Uses Chi, B., Dennett, A., Oléron-Evans, T. and Morphet, R. (2025), House Price "
+    "Per Square Metre in England and Wales, 1995-2023, UK Data Service ReShare, DOI "
+    "10.5255/UKDA-SN-856542, licensed under CC BY 4.0. Combined with other sources "
+    "and aggregated.\n\n"
+    "Uses building costs from Tax Policy Associates' land value tax model, copyright "
+    "(c) 2026 Tax Policy Associates Limited, MIT License.\n\n"
+    "These estimates are PolicyEngine's. None of the organisations above has "
+    "produced or endorsed them."
+)
+# Change this together with STATUS, once the text is confirmed.
+ATTRIBUTION_STATUS = "Proposed text, awaiting legal confirmation."
+
+# The source's flag for an authority that has a newer code, and the newer codes.
+OLD_CODE_FLAG = "code_alias"
+CURRENT_CODES = {"E08000016": "E08000038", "E08000019": "E08000039"}
+
 _SHARE_DESCRIPTION = (
     "Land value divided by home value, from the unrounded numbers. "
     "0 where home value is 0."
@@ -309,8 +340,13 @@ def _ratio(
     return ratio
 
 
-def _share(land: np.ndarray, value: np.ndarray) -> np.ndarray:
-    return _ratio(land, value, if_zero=0.0, what="A land share")
+def _share(
+    land: np.ndarray, value: np.ndarray, decimals: int | None = None
+) -> np.ndarray:
+    share = _ratio(land, value, if_zero=0.0, what="A land share")
+    if decimals is None:
+        return share
+    return np.array([round(number, decimals) for number in share.tolist()])
 
 
 def _pounds(values: np.ndarray, round_gbp: int | None) -> pd.Series:
@@ -331,12 +367,22 @@ def main_table(
     source: LandSource,
     *,
     lower_level: str | None = None,
+    lower_level_factor: float | None = None,
     round_gbp: int | None = None,
+    round_share: int | None = None,
+    round_per_dwelling_gbp: int | None = None,
     include_comparison: bool = False,
 ) -> pd.DataFrame:
     """One row per authority, in the source's order."""
     land, value = source.land[CENTRAL], source.value[CENTRAL]
     shown_land, shown_value = _pounds(land, round_gbp), _pounds(value, round_gbp)
+    land_per_dwelling = _ratio(
+        # From the land shown, so it can't give back the unrounded land.
+        shown_land.to_numpy(dtype=float),
+        source.dwellings,
+        if_zero=np.nan,
+        what="Land per dwelling",
+    )
     table = pd.DataFrame(
         {
             "local_authority_code": source.codes,
@@ -348,26 +394,26 @@ def main_table(
             "home_value_gbp": shown_value,
             "land_value_gbp": shown_land,
             "building_value_gbp": shown_value - shown_land,
-            "land_share": _share(land, value),
-            "land_per_dwelling_gbp": _ratio(
-                # From the land shown, so it can't give back the unrounded land.
-                shown_land.to_numpy(dtype=float),
-                source.dwellings,
-                if_zero=np.nan,
-                what="Land per dwelling",
-            ),
+            "land_share": _share(land, value, round_share),
+            "land_per_dwelling_gbp": _pounds(land_per_dwelling, round_per_dwelling_gbp),
             "source_flags": [FLAG_SEPARATOR.join(flags) for flags in source.flags],
         }
     )
     if lower_level is not None:
         table[LOWER_LEVEL_COLUMN] = _pounds(source.land[lower_level], round_gbp)
+    if lower_level_factor is not None:
+        table[LOWER_LEVEL_COLUMN] = _pounds(land * lower_level_factor, round_gbp)
     if include_comparison:
         table[COMPARISON_COLUMN] = _pounds(source.mhclg_central, round_gbp)
     return table
 
 
 def alternatives_table(
-    source: LandSource, settings: Sequence[str], *, round_gbp: int | None = None
+    source: LandSource,
+    settings: Sequence[str],
+    *,
+    round_gbp: int | None = None,
+    round_share: int | None = None,
 ) -> pd.DataFrame:
     """One row per setting and authority, in the source's order."""
     return pd.concat(
@@ -378,13 +424,64 @@ def alternatives_table(
                     "setting": name,
                     "land_value_gbp": _pounds(source.land[name], round_gbp),
                     "home_value_gbp": _pounds(source.value[name], round_gbp),
-                    "land_share": _share(source.land[name], source.value[name]),
+                    "land_share": _share(
+                        source.land[name], source.value[name], round_share
+                    ),
                 }
             )
             for name in settings
         ],
         ignore_index=True,
     )
+
+
+def _attribution(pinned: bool) -> dict[str, str | None]:
+    if not pinned:
+        return {
+            "attribution": None,
+            "attribution_status": (
+                "Left out: the text is written for the pinned source file, and this "
+                "isn't it."
+            ),
+        }
+    return {"attribution": ATTRIBUTION, "attribution_status": ATTRIBUTION_STATUS}
+
+
+def _source_notes(source: LandSource) -> dict[str, Any]:
+    """What the source's own flags and settings show, worked out from its rows."""
+    common = [
+        flag
+        for flag in dict.fromkeys(source.flags[0])
+        if all(flag in flags for flags in source.flags)
+    ]
+    same = [
+        name
+        for name in source.land
+        if name != CENTRAL
+        and np.array_equal(source.land[name], source.land[CENTRAL])
+        and np.array_equal(source.value[name], source.value[CENTRAL])
+    ]
+    return {
+        "flags_on_every_row": common,
+        "flags_on_every_row_note": (
+            "Flags that every authority has, so they don't tell authorities apart."
+        ),
+        "settings_same_as_central": same,
+        "settings_same_as_central_note": (
+            "Settings whose land and home values equal the central setting's for "
+            "every authority."
+        ),
+        "superseded_codes": {
+            code: CURRENT_CODES.get(code)
+            for code, flags in zip(source.codes, source.flags, strict=True)
+            if OLD_CODE_FLAG in flags
+        },
+        "superseded_codes_note": (
+            f"Codes in the files that the source flags {OLD_CODE_FLAG}, each with the "
+            "current code. Map them before joining to data on current codes. null "
+            "means the exporter doesn't know the current code."
+        ),
+    }
 
 
 def _metadata(
@@ -394,13 +491,23 @@ def _metadata(
     pinned: bool,
     settings: Sequence[str],
     lower_level: str | None,
+    lower_level_factor: float | None,
     round_gbp: int | None,
+    round_share: int | None,
+    round_per_dwelling_gbp: int | None,
     include_comparison: bool,
 ) -> dict[str, Any]:
     main_columns = dict(MAIN_COLUMNS)
+    alternatives_columns = dict(ALTERNATIVES_COLUMNS)
     if lower_level is not None:
         main_columns[LOWER_LEVEL_COLUMN] = (
             f"Value of the land under homes in the setting {lower_level}."
+        )
+    if lower_level_factor is not None:
+        main_columns[LOWER_LEVEL_COLUMN] = (
+            f"The central land value times {lower_level_factor}, the same factor for "
+            "every authority. It isn't one of the source's settings. Home value is "
+            "unchanged, so buildings at this level are home value less this column."
         )
     if include_comparison:
         main_columns[COMPARISON_COLUMN] = (
@@ -417,8 +524,26 @@ def _metadata(
             "one multiple, or minus two if the multiple is £1. Land per dwelling "
             "uses the rounded land. Shares use the unrounded values."
         )
+    if round_gbp is None and (round_share or round_per_dwelling_gbp):
+        rounding = "Land and home values are as in the source."
+    if round_share is not None:
+        places = f"{round_share} decimal place{'s' if round_share > 1 else ''}"
+        rounding += f" The shares themselves are rounded to {places}."
+        rounded_share = f"{_SHARE_DESCRIPTION} Rounded to {places}."
+        main_columns["land_share"] = rounded_share
+        alternatives_columns["land_share"] = rounded_share
+    if round_per_dwelling_gbp is not None:
+        rounding += (
+            " Land per dwelling is rounded to the nearest "
+            f"£{round_per_dwelling_gbp:,}, with ties to the even multiple."
+        )
+        main_columns["land_per_dwelling_gbp"] = (
+            "Land value as shown in this file, divided by dwellings, then rounded to "
+            f"the nearest £{round_per_dwelling_gbp:,}. Empty where dwellings is 0."
+        )
     return {
-        "status": "draft",
+        "status": STATUS,
+        **_attribution(pinned),
         "source": {
             # An unpinned file's origin is unknown, so don't claim the pinned one.
             "repository": SOURCE_REPOSITORY if pinned else None,
@@ -437,9 +562,13 @@ def _metadata(
             "building costs."
         ),
         "settings_in_alternatives": list(settings),
+        **_source_notes(source),
         "lower_level_setting": lower_level,
+        "lower_level_factor": lower_level_factor,
         "includes_mhclg_comparison": include_comparison,
         "round_gbp": round_gbp,
+        "round_share": round_share,
+        "round_per_dwelling_gbp": round_per_dwelling_gbp,
         "rounding": rounding,
         "rows_by_nation": {
             nation: sum(code[0] == nation for code in source.codes)
@@ -451,7 +580,7 @@ def _metadata(
         ),
         "columns": {
             MAIN_FILE: main_columns,
-            ALTERNATIVES_FILE: dict(ALTERNATIVES_COLUMNS),
+            ALTERNATIVES_FILE: alternatives_columns,
         },
     }
 
@@ -462,7 +591,10 @@ def build_files(
     allow_unpinned: bool = False,
     settings: Sequence[str] | None = None,
     lower_level: str | None = None,
+    lower_level_factor: float | None = None,
     round_gbp: int | None = None,
+    round_share: int | None = None,
+    round_per_dwelling_gbp: int | None = None,
     include_comparison: bool = False,
 ) -> dict[str, bytes]:
     """Every output file's name and content. Writes nothing."""
@@ -477,8 +609,18 @@ def build_files(
             )
     if settings is not None and not settings:
         raise LandDatasetError("No settings were picked.")
-    if round_gbp is not None and round_gbp < 1:
-        raise LandDatasetError("Rounding must be to a whole number of pounds, 1 or more.")
+    if lower_level is not None and lower_level_factor is not None:
+        raise LandDatasetError("Pick a lower-level setting or a factor, not both.")
+    # Written so that NaN is refused too.
+    if lower_level_factor is not None and not 0 < lower_level_factor < 1:
+        raise LandDatasetError("The lower-level factor must be above 0 and below 1.")
+    for pounds in (round_gbp, round_per_dwelling_gbp):
+        if pounds is not None and pounds < 1:
+            raise LandDatasetError(
+                "Rounding must be to a whole number of pounds, 1 or more."
+            )
+    if round_share is not None and round_share < 1:
+        raise LandDatasetError("Shares must be rounded to 1 or more decimal places.")
     if include_comparison and source.mhclg_central is None:
         raise LandDatasetError("The source has no central MHCLG pattern.")
     # The source's order, so the order they were picked in changes nothing.
@@ -490,16 +632,24 @@ def build_files(
         pinned=pinned,
         settings=chosen,
         lower_level=lower_level,
+        lower_level_factor=lower_level_factor,
         round_gbp=round_gbp,
+        round_share=round_share,
+        round_per_dwelling_gbp=round_per_dwelling_gbp,
         include_comparison=include_comparison,
     )
     main = main_table(
         source,
         lower_level=lower_level,
+        lower_level_factor=lower_level_factor,
         round_gbp=round_gbp,
+        round_share=round_share,
+        round_per_dwelling_gbp=round_per_dwelling_gbp,
         include_comparison=include_comparison,
     )
-    alternatives = alternatives_table(source, chosen, round_gbp=round_gbp)
+    alternatives = alternatives_table(
+        source, chosen, round_gbp=round_gbp, round_share=round_share
+    )
     return {
         MAIN_FILE: _csv(main),
         ALTERNATIVES_FILE: _csv(alternatives),
@@ -557,16 +707,42 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="NAME",
         help="Settings to put in the alternatives file. All of them if not given.",
     )
-    parser.add_argument(
+    lower = parser.add_mutually_exclusive_group()
+    lower.add_argument(
         "--lower-level",
         metavar="NAME",
         help=f"Setting to add to the main file as {LOWER_LEVEL_COLUMN}.",
+    )
+    lower.add_argument(
+        "--lower-level-factor",
+        type=float,
+        metavar="FACTOR",
+        help=(
+            "Fill that column with central land times this factor instead. "
+            "Above 0 and below 1."
+        ),
     )
     parser.add_argument(
         "--round-gbp",
         type=int,
         metavar="POUNDS",
-        help="Round land and home values to this multiple. Unrounded if not given.",
+        help=(
+            "Round land and home values to this multiple. Unrounded if not given. "
+            "Shares stay unrounded, and can give back the unrounded values, unless "
+            "--round-share is given too."
+        ),
+    )
+    parser.add_argument(
+        "--round-share",
+        type=int,
+        metavar="DECIMALS",
+        help="Round land shares to this many decimal places.",
+    )
+    parser.add_argument(
+        "--round-per-dwelling-gbp",
+        type=int,
+        metavar="POUNDS",
+        help="Round land per dwelling to this multiple.",
     )
     parser.add_argument(
         "--include-comparison",
@@ -585,7 +761,10 @@ def main(argv: list[str] | None = None) -> int:
             allow_unpinned=args.allow_unpinned,
             settings=args.settings,
             lower_level=args.lower_level,
+            lower_level_factor=args.lower_level_factor,
             round_gbp=args.round_gbp,
+            round_share=args.round_share,
+            round_per_dwelling_gbp=args.round_per_dwelling_gbp,
             include_comparison=args.include_comparison,
         )
         # Everything has passed by now, so a refusal never leaves files behind.
