@@ -13,7 +13,14 @@ import SelectedDetails, { AboutData } from "./SelectedDetails";
 import { BOUNDARY_ATTRIBUTION, BOUNDARY_DESCRIPTION } from "../../lib/constituency/attribution";
 import { classifyRow } from "../../lib/constituency/colorScale";
 import { coverageFor } from "../../lib/constituency/coverage";
-import { getMeasure, LAND_MEASURE, MAP_MEASURES, NOT_MODELLED_MESSAGE, thresholdLabel } from "../../lib/constituency/measures";
+import {
+  ESTIMATES_NOTE,
+  getMeasure,
+  LAND_MEASURE,
+  MAP_MEASURES,
+  NOT_MODELLED_MESSAGE,
+  thresholdLabel,
+} from "../../lib/constituency/measures";
 import { isNorthernIreland } from "../../lib/constituency/regions";
 import { searchConstituencies } from "../../lib/constituency/search";
 
@@ -189,6 +196,7 @@ export default function ConstituencyView({
           </div>
         </div>
 
+        {preview ? null : <p className="mb-4 text-sm font-medium text-slate-800">{ESTIMATES_NOTE}</p>}
         {view === "map" ? (
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
             <div className="constituency-map-frame">
@@ -223,13 +231,13 @@ export default function ConstituencyView({
                     )}
                     {!preview ? (
                       <a className="mt-2 inline-block text-sm" href="#constituency-details">
-                        {selectedRow.notModelled ? "Why is this not modelled?" : "Compare figures and see results for the region"}
+                        {selectedRow.notModelled ? "Why is this not modelled?" : "Compare bands and see results for the region"}
                       </a>
                     ) : null}
                   </>
                 ) : (
                   <p className="text-sm leading-6 text-slate-600">
-                    Select a constituency or search by name to see its figures.
+                    Select a constituency or search by name to see its {preview ? "value" : "band"}.
                   </p>
                 )}
               </div>

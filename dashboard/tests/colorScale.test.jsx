@@ -2,8 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { DIVERGING_GRAY_TEAL } from "@policyengine/ui-kit/charts";
 import { renderToStaticMarkup } from "react-dom/server";
 import MapLegend from "../src/components/constituency/MapLegend.jsx";
-import { LondonInset, MapPatterns } from "../src/components/constituency/ConstituencyMap.jsx";
+import { describeRow, LondonInset, MapPatterns } from "../src/components/constituency/ConstituencyMap.jsx";
 import {
+  bandFor,
   classesFor,
   classifyRow,
   classOf,
@@ -21,7 +22,14 @@ import {
   WITHHELD_PATTERN_ID,
 } from "../src/lib/constituency/colorScale.js";
 import { FALLBACK_MAP_HEIGHT_PX, unitsPerPixel } from "../src/lib/constituency/geometry.js";
-import { getMeasure, LAND_MEASURE, MAP_MEASURES } from "../src/lib/constituency/measures.js";
+import {
+  figureParts,
+  getMeasure,
+  LAND_MEASURE,
+  MAP_MEASURES,
+  NOT_MODELLED_MESSAGE,
+  WITHHELD_MESSAGE,
+} from "../src/lib/constituency/measures.js";
 import { closestPair, colorDistance, VISIONS } from "./colorDistance.js";
 
 const average = getMeasure("average_change");
@@ -75,19 +83,22 @@ describe("classes", () => {
   test("changes are neutral around zero and symmetric, with open ends", () => {
     const { change } = PALETTES;
     for (const [value, index] of [
-      [-99999, 0], [-1000, 0], [-994, 1], [-500, 1], [-200, 2], [-50, 3], [-44, 4],
-      [0, 4], [44, 4], [50, 5], [200, 6], [500, 7], [994, 7], [1000, 8], [99999, 8],
+      [-99999, 0], [-1000, 0], [-999, 1], [-500, 1], [-200, 2], [-50, 3], [-49, 4],
+      [0, 4], [49, 4], [50, 5], [200, 6], [500, 7], [999, 7], [1000, 8], [99999, 8],
     ]) {
       expect(classOf(value, average)).toBe(index);
       expect(colorFor(value, average)).toBe(change[index]);
     }
   });
 
-  test("the colour follows the rounded figure on screen", () => {
-    expect(average.format(-46)).toBe("−£50");
-    expect(classesFor(average)[classOf(-46, average)].label).toBe("Lose £50 to £200");
-    expect(losing.format(0.248)).toBe("25%");
-    expect(classesFor(losing)[classOf(0.248, losing)].label).toBe("25% to 50%");
+  test("the band matches the colour and uses the file's own figure", () => {
+    expect(bandFor(-49.9, average)).toBe("Change of less than £50");
+    expect(bandFor(-50, average)).toBe("Lose £50 to £200");
+    expect(bandFor(0.249, losing)).toBe("10% to 25%");
+    for (const value of [-333, 49.9, 1234]) {
+      const [{ color }] = classesFor(average).filter(({ label }) => label === bandFor(value, average));
+      expect(colorFor(value, average)).toBe(color);
+    }
   });
 
   test("shares run from pale to dark", () => {
@@ -112,18 +123,22 @@ describe("classes", () => {
 
   test.each([...MAP_MEASURES, LAND_MEASURE])("$id has a colour for every class", (measure) => {
     expect(PALETTES[measure.palette]).toHaveLength(measure.cuts.length * (measure.palette === "change" ? 2 : 1) + 1);
-    // Every cut-off survives the rounding, so its label is exact.
-    for (const cut of measure.cuts) expect(measure.round(cut)).toBe(cut);
   });
 });
 
-describe("rounding on screen", () => {
-  test.each([
-    ["average_change", [-333, "−£330"], [355, "+£360"], [-355, "−£360"], [4, "£0"], [-4, "£0"], [12345, "+£12,350"]],
-    ["relative_change", [-0.0355, "−3.6%"], [0.0333, "+3.3%"], [-0.0004, "0%"]],
-    ["share_losing", [0.554, "55%"], [0.005, "1%"], [1, "100%"]],
-  ])("%s", (id, ...cases) => {
-    for (const [value, text] of cases) expect(getMeasure(id).format(value)).toBe(text);
+describe("areas without a figure", () => {
+  test("never get a band, whatever else the row holds", () => {
+    for (const measure of MAP_MEASURES) {
+      const bands = classesFor(measure).map(({ label }) => label);
+      const withheld = figureParts({ tier: "withheld", value: 300, direction: "gain" }, measure);
+      expect(withheld).toEqual([WITHHELD_MESSAGE]);
+      for (const figure of [undefined, {}, { tier: "reported", value: null }, { tier: "reported", value: Number.NaN }]) {
+        expect(figureParts(figure, measure)).toEqual(["No data"]);
+      }
+      for (const text of [WITHHELD_MESSAGE, "No data"]) expect(bands).not.toContain(text);
+      const outside = { [measure.id]: { tier: "reported", value: 300 }, notModelled: true };
+      expect(describeRow(outside, measure)).toBe(NOT_MODELLED_MESSAGE);
+    }
   });
 });
 
