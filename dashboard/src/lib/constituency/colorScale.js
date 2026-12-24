@@ -35,12 +35,11 @@ export const NOT_MODELLED_PATTERN_ID = "constituency-not-modelled-stripes";
 export const NOT_MODELLED_FILL = `url(#${NOT_MODELLED_PATTERN_ID})`;
 export const NOT_MODELLED_STRIPES = { background: colors.white, stroke: gray[500], tilePx: 5, strokePx: 1.5 };
 
-// Which class a figure falls in, counting from the first colour. Classes use
-// the rounded figure, so a seat's colour always matches the number shown.
-export function classOf(value, { cuts, palette, round }) {
-  const rounded = round(value);
-  const passed = cuts.filter((cut) => Math.abs(rounded) >= cut).length;
-  return palette === "change" ? cuts.length + Math.sign(rounded) * passed : passed;
+// Which band a figure falls in, counting from the first colour. Bands use
+// the file's own figure, before any rounding.
+export function classOf(value, { cuts, palette }) {
+  const passed = cuts.filter((cut) => Math.abs(value) >= cut).length;
+  return palette === "change" ? cuts.length + Math.sign(value) * passed : passed;
 }
 
 // Every measure's classes are fixed, whatever the file holds, so a colour
@@ -56,6 +55,10 @@ export function classesFor({ cuts, palette, formatCut }) {
       ]
     : [`Under ${labels[0]}`, ...cuts.map((_, i) => range(i))];
   return names.map((label, i) => ({ label, color: PALETTES[palette][i] }));
+}
+
+export function bandFor(value, measure) {
+  return classesFor(measure)[classOf(value, measure)].label;
 }
 
 export function colorFor(value, measure) {

@@ -1,27 +1,14 @@
 import { formatCompactCurrency, formatCurrency } from "../formatters";
+import { bandFor } from "./colorScale";
 
-// Round half away from zero, so a loss and a gain of the same size match.
-function rounder(perUnit, step = 1) {
-  return (value) => (Math.sign(value) * Math.round((Math.abs(value) * perUnit) / step) * step) / perUnit || 0;
+function percentage(maximumFractionDigits) {
+  const format = new Intl.NumberFormat("en-GB", { style: "percent", maximumFractionDigits });
+  return (value) => format.format(value);
 }
-
-// Show no more detail than the survey supports: £10, a whole percentage point
-// for shares of households and a tenth of one for changes in income. The
-// download keeps the file's own figures.
-const toTenPounds = rounder(1, 10);
-const toPercent = rounder(100);
-const toTenthOfPercent = rounder(1000);
-
-function formatter(round, options) {
-  const format = new Intl.NumberFormat("en-GB", options);
-  return (value) => format.format(round(value)).replace("-", "−");
-}
-
-const formatShare = formatter(toPercent, { style: "percent" });
-const formatShareOfIncome = { style: "percent", maximumFractionDigits: 1 };
 
 // Fixed cut-offs, chosen to be round and easy to read rather than to fit any
-// data. Both swaps use the same ones. The last class has no upper limit.
+// data. Both swaps use the same ones. The last band has no upper limit. The
+// page shows an area's band and never its figure.
 const SHARE_CUTS = [0.1, 0.25, 0.5, 0.75];
 
 export const MAP_MEASURES = [
@@ -31,10 +18,6 @@ export const MAP_MEASURES = [
     description: "Average yearly change in household net income",
     palette: "change",
     cuts: [50, 200, 500, 1000],
-    round: toTenPounds,
-    format: formatter(toTenPounds, {
-      style: "currency", currency: "GBP", maximumFractionDigits: 0, signDisplay: "exceptZero",
-    }),
     formatCut: formatCurrency,
   },
   {
@@ -43,9 +26,7 @@ export const MAP_MEASURES = [
     description: "Change in net income as a share of net income before the reform",
     palette: "change",
     cuts: [0.001, 0.005, 0.01, 0.02],
-    round: toTenthOfPercent,
-    format: formatter(toTenthOfPercent, { ...formatShareOfIncome, signDisplay: "exceptZero" }),
-    formatCut: formatter(toTenthOfPercent, formatShareOfIncome),
+    formatCut: percentage(1),
   },
   {
     id: "share_gaining",
@@ -53,9 +34,7 @@ export const MAP_MEASURES = [
     description: "Share of households gaining more than £1 a year",
     palette: "gaining",
     cuts: SHARE_CUTS,
-    round: toPercent,
-    format: formatShare,
-    formatCut: formatShare,
+    formatCut: percentage(0),
   },
   {
     id: "share_losing",
@@ -63,9 +42,7 @@ export const MAP_MEASURES = [
     description: "Share of households losing more than £1 a year",
     palette: "losing",
     cuts: SHARE_CUTS,
-    round: toPercent,
-    format: formatShare,
-    formatCut: formatShare,
+    formatCut: percentage(0),
   },
   {
     id: "share_no_change",
@@ -73,9 +50,7 @@ export const MAP_MEASURES = [
     description: "Share of households whose net income changes by £1 a year or less",
     palette: "noChange",
     cuts: SHARE_CUTS,
-    round: toPercent,
-    format: formatShare,
-    formatCut: formatShare,
+    formatCut: percentage(0),
   },
 ];
 
@@ -86,7 +61,6 @@ export const LAND_MEASURE = {
   description: "Mean land value per household, £",
   palette: "land",
   cuts: [50000, 100000, 200000, 400000],
-  round: rounder(1),
   format: formatCurrency,
   formatCut: formatCompactCurrency,
 };
@@ -101,19 +75,20 @@ export const ZERO_CHANGE_MESSAGE =
   "Zero, because the land value tax raises the same revenue as the taxes it replaces. Gains and losses cancel out.";
 export const NOT_MODELLED_MESSAGE = "Not modelled";
 export const APPROXIMATE_MESSAGE = "Approximate — few households in the survey";
-export const UNCERTAIN_MESSAGE =
-  "The interval includes zero, so the survey can’t tell whether households gain or lose on average.";
+export const UNCERTAIN_MESSAGE = "The survey can’t tell whether households gain or lose on average.";
+export const ESTIMATE_MESSAGE = "This estimate is uncertain.";
+export const ESTIMATES_NOTE =
+  "These estimates are uncertain. They come from a survey, so the true figure for an area could fall in a different band.";
 
 // Use the same words for the tooltip, the accessible map label and every
-// table cell. Local land values have no survey interval or reporting tier.
+// table cell. An area with no figure to show never gets a band. Local land
+// values have no survey uncertainty or reporting tier.
 export function figureParts(figure, measure) {
   if (figure?.tier === "withheld") return [WITHHELD_MESSAGE];
   if (!Number.isFinite(figure?.value)) return ["No data"];
-  const parts = [measure.format(figure.value)];
-  if (measure === LAND_MEASURE) return parts;
-  parts.push(`90% interval from ${measure.format(figure.lo)} to ${measure.format(figure.hi)}`);
+  if (measure === LAND_MEASURE) return [measure.format(figure.value)];
+  const parts = [bandFor(figure.value, measure)];
   if (figure.tier === "approximate") parts.push(APPROXIMATE_MESSAGE);
   if (figure.direction === "too_close_to_call") parts.push(UNCERTAIN_MESSAGE);
-  if (figure.direction === "no_change") parts.push("No change");
   return parts;
 }

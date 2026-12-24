@@ -23,7 +23,7 @@ import {
   viewBoxForFeatures,
   zoomViewBox,
 } from "../../lib/constituency/geometry";
-import { figureParts, NOT_MODELLED_MESSAGE } from "../../lib/constituency/measures";
+import { ESTIMATE_MESSAGE, figureParts, LAND_MEASURE, NOT_MODELLED_MESSAGE } from "../../lib/constituency/measures";
 import { londonFeatures, zoomPlaces } from "../../lib/constituency/places";
 
 const BORDER_COLOR = "#FFFFFF";
@@ -34,9 +34,9 @@ const LABEL_PX = 13;
 export function describeRow(row, measure) {
   if (row?.notModelled) return NOT_MODELLED_MESSAGE;
   const parts = figureParts(row?.[measure.id], measure);
-  return classifyRow(row, measure.id) === "value"
-    ? `${measure.label}. ${parts.join(". ")}`
-    : parts[0];
+  if (classifyRow(row, measure.id) !== "value") return parts[0];
+  if (measure !== LAND_MEASURE) parts.splice(1, 0, ESTIMATE_MESSAGE);
+  return [measure.label, ...parts].map((part) => part.replace(/\.$/, "")).join(". ");
 }
 
 // Follow the size an SVG is drawn at, so patterns and text keep a fixed size
