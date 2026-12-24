@@ -173,11 +173,6 @@
       "value": null,
       "decimals": 2
     },
-    "resSensCapShareBetter": {
-      "format": "percent",
-      "description": "Households better off when the tax is capitalised into land prices",
-      "value": null
-    },
     "resSensCostLowRate": {
       "format": "percent",
       "description": "Revenue-neutral rate at the low national rebuilding-cost level",
@@ -275,11 +270,6 @@
     "resAlternativeVsReplaced": {
       "format": "gbp_bn",
       "description": "Revenue difference against all taxes replaced",
-      "value": null
-    },
-    "resSensCapWealth": {
-      "format": "gbp",
-      "description": "Mean one-off change in land wealth after capitalisation",
       "value": null
     },
     "resSensRentalRate": {
@@ -1546,11 +1536,6 @@
       "description": "Households deferring tax with net income of zero or less",
       "value": null
     },
-    "resSensCapShareWorse": {
-      "format": "percent",
-      "description": "Households worse off a year when the tax is capitalised into land prices",
-      "value": null
-    },
     "resLandHomesEngland": {
       "format": "gbp_tn",
       "description": "Land under every home in England, calendar-2024 prices, central case",
@@ -2415,6 +2400,22 @@
           ]
         }
       ]
+    },
+    "resSensCapGainThreshold": {
+      "format": "gbp",
+      "description": "Annual gain a household must pass to count in resSensCapShareGainingMore",
+      "value": null
+    },
+    "resSensCapShareGainingMore": {
+      "format": "percent",
+      "description": "Households gaining more than the threshold a year after capitalisation",
+      "value": null
+    },
+    "resSensCapLandTotal": {
+      "format": "gbp_bn",
+      "description": "One-off change in the total value of land after capitalisation (land_change.total)",
+      "value": null,
+      "signed": true
     }
   }
 }

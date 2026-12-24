@@ -274,8 +274,7 @@ LIMITS = {
     ), (1, 300)),
     "resLandHomesPctAllLand": (1, 100),
     "resLandHomesGapOnsDwellings": (-100, 300),
-    "resSensCapShareBetter": (1, 100),
-    "resSensCapShareWorse": (1, 100),
+    "resSensCapShareGainingMore": (1, 100),
     "resSensRentalGainToLoss": (0, 100),
     "resSensRentalLossToGain": (0, 100),
     "resLandValueRatio": (0, 1),
@@ -293,7 +292,6 @@ SEAT_COUNTS = {
 PARTS = (
     (("resSeatsPublished", "resSeatsWithheld"), "seats"),
     (("resSensRentalGainToLoss", "resSensRentalLossToGain"), 100),
-    (("resSensCapShareBetter", "resSensCapShareWorse"), 100),
 )
 
 # The placeholder build masks generated numbers, including the provenance stamp.

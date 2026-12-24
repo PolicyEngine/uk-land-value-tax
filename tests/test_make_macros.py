@@ -597,7 +597,7 @@ def test_every_percentage_in_the_text_has_limits():
     ("resCtRate", "percent", [0.45, 0.72], [0.0045, 0.0072, 0, -1, 72]),
     ("resCtSdltRateRouteB", "percent", [0.45], [0.0045]),
     ("resSensRentalRate", "percent", [15], [0.15]),
-    ("resSensCapShareBetter", "percent", [55, 100], [0.55, 101]),
+    ("resSensCapShareGainingMore", "percent", [55, 100], [0.55, 101]),
     ("resLandHouseholdPctSector", "percent", [95, 130], [0.95, 1300]),
     ("resSensRentalGainToLoss", "percent", [0, 0.3], [0.004, -1, 101]),
     ("resLandValueRatio", "number", [0.5], [50, -0.1]),

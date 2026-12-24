@@ -46,7 +46,8 @@ The following numbers have a defined use in the report.
   cover tenths 1 to 3, 4 to 7 and 8 to 10. The guard matches the wording
   around those numbers. It never exempts single digits in general.
 - [design_values.json](design_values.json) records the exact phrase and
-  reason for the annual gain or loss threshold, the land cap and two figures
+  reason for the annual gain or loss threshold, the land cap, the proposed
+  deferral threshold, the Tax Policy Associates land total and two figures
   quoted from Microcosm's published build readings. A sourced figure needs its
   source in the reason and a citation in the text. Each entry covers one
   occurrence and an unused entry fails the check. A figure quoted from one
@@ -173,7 +174,7 @@ Names ending in `Sdlt` replace residential SDLT as well as council tax, and
 names ending in `Mhclg` use MHCLG's land pattern in England. The `resDeferral`
 names follow a proposed design that is not agreed. Three means are zero
 whatever the data: the national change under each swap, the change after
-capitalisation and the change in each phasing year. The report says so in
+capitalisation (apart from tax on land outside the household figures) and the change in each phasing year. The report says so in
 words and has no slot for them.
 
 ## Tables and disclosure
