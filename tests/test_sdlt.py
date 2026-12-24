@@ -155,3 +155,8 @@ def test_unexplained_household_and_corporate_charges_cannot_enter_the_rate():
     baseline.values["corporate_sdlt"][0] += 1
     with pytest.raises(ValueError, match="corporate_sdlt"):
         residential_corporate_sdlt(baseline)
+
+
+def test_the_reform_check_needs_a_method():
+    with pytest.raises(TypeError, match="method"):
+        check_sdlt_reform(SyntheticDutyRun(), SyntheticDutyRun())

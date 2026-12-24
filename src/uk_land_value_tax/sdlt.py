@@ -52,10 +52,9 @@ _USE_DRAWN = "choose the 'drawn' method to charge this year's drawn buyers inste
 # Microcosm gives a chance to every owner with a home worth £40,000 or more, so
 # most owners must have one.
 MIN_OWNERS_WITH_CHANCE = 0.5
-# The two totals estimate the same tax. The draw's chance variation and
-# differences between tax years move them apart by much less than a factor of
-# two. Unusable chances, such as percentages read as shares or values for a few
-# owners only, move them by much more.
+# The two totals estimate the same tax, so they should be of similar size. How far
+# apart they are on real data hasn't been measured. This wide range is a choice,
+# meant to catch unusable chances, not to judge how accurate the total is.
 ANNUALISED_TO_DRAWN_RANGE = (0.5, 2.0)
 
 # The engine stores intermediate charges as floats and adds purchases and
