@@ -18,11 +18,13 @@ simulation = [
   "policyengine-uk>=2.75.2",
 ]
 dev = [
+  "hypothesis>=6.100",
   "pytest>=8.0",
 ]
 
 [project.scripts]
 uk-land-value-tax-build = "uk_land_value_tax.cli:main"
+uk-land-value-tax-land-dataset = "uk_land_value_tax.land_dataset:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/uk_land_value_tax"]
