@@ -163,17 +163,22 @@ def test_open_choices_are_marked():
     text = source_text()
     # The scope's open choices each carry an OPEN note with both options.
     assert len(TODO_OPEN_RE.findall(text)) >= 5
-    for topic in ("national level", "SDLT that companies pay", "Northern Ireland", "company land", "deferral design", "disclosure checks as the tables", "alternative rates", "PolicyEngine UK version"):
+    for topic in ("national level", "SDLT that companies pay", "Northern Ireland", "company land", "deferral design", "disclosure checks as the tables", "alternative rates", "PolicyEngine UK version",
+                  "housing association homes", "government and NPISH land"):
         assert re.search(r"\\todo\{OPEN: [^}]*" + re.escape(topic), text, re.IGNORECASE), topic
 
 
-def test_each_swap_reports_both_land_exclusions():
-    values = json.loads(STUB.read_text())["values"]
-    for swap in ("Ct", "CtSdlt"):
-        for owner in ("Government", "NPISH"):
-            spec = values[f"res{swap}{owner}LandExcluded"]
-            assert spec["format"] == "gbp_bn"
-            assert spec["value"] is None
+def test_the_year_and_version_in_the_text_are_the_ones_checked():
+    text = source_text()
+    tax_year = f"{make_macros.TEXT_YEAR}--{make_macros.TEXT_YEAR % 100 + 1}"
+    assert f"net income for {tax_year}" in text and f"results are for {tax_year}" in text
+    versions = re.findall(r"policyengine-uk/blob/([\d.]+)/|describes version ([\d.]+\d)", text)
+    assert {link or named for link, named in versions} == {make_macros.TEXT_POLICYENGINE_UK}
+
+
+def test_second_swap_shares_come_with_their_method():
+    for section in ("results", "sensitivities", "limitations"):
+        assert r"\sdltShareNote" in (REPORT / f"sections/{section}.tex").read_text(encoding="utf-8")
 
 
 def test_sections_carry_no_licence_or_attribution_wording():

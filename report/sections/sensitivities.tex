@@ -10,7 +10,7 @@ Table~\ref{tab:level} shows the headline results at the two national levels desc
 
 Each swap raises the same revenue at both levels, so less land means a higher rate. If all land changed by the same proportion, only the rate would change. Route (b) lowers the land under homes. Land owned by companies and separately owned plots stay the same. The choice of route therefore also moves part of the tax between home owners and shareholders, and household results can differ between the columns.
 
-For now the household results for route (b) are an approximation \citep{levelfactor}. The model applies one factor to the land under main homes and to the land under households' other property, which includes premises that are not homes. It also applies the factor after the cap on each home's land (Section~\ref{sec:model}). Route (b) would apply it before the cap, so the approximation takes too much land off homes at the cap. This affects all the route (b) results below except the land total, which comes from the stock table.
+For now the household results for route (b) are an approximation \citep{levelfactor}. The model applies one factor to the land under main homes and to the regional land shares, including Scotland's. Those shares set the land under households' other property, which includes premises that are not homes, and under main homes in Scotland. It also applies the factor after the cap on each home's land (Section~\ref{sec:model}). Route (b) would apply it before the cap, so the approximation takes too much land off homes at the cap. This affects all the route (b) results below except the land total, which comes from the stock table.
 
 \begin{table}[htbp]
 \centering
@@ -31,7 +31,7 @@ Constituencies where most households gain, council tax and residential SDLT repl
 
 {\small\resTabUKRouteB{Households gaining and losing in \nationalArea{} at the lower land level, route (b), 2026--27, approximate}}
 
-The matching table for route (a) is Table~\ref{tab:uk}. The mean change is zero at both levels.
+The matching table for route (a) is Table~\ref{tab:uk}. The mean change is zero at both levels. \sdltShareNote
 
 \subsection{MHCLG's land pattern in England}
 \label{sec:mhclg}
@@ -44,7 +44,7 @@ The rate that replaces council tax is \resCtRateMhclg. Most households gain in \
 
 \subsection{Annual rental value or capital value}
 
-We multiply land value by the regional rental yield to estimate annual rental value. We then solve for the rate on this base that replaces the same revenue. The rate on rental value is \resSensRentalRate.
+We multiply land value by a rental yield to estimate annual rental value. Land that households own directly takes its region's yield. Company land takes one national yield, because it could be anywhere. We then solve for the rate on this base that replaces the same revenue. The rate on rental value is \resSensRentalRate.
 
 We compare each household's change in net income under the two bases. The rank correlation is \resSensRentalRankCorr and the mean absolute difference is \resSensRentalShift. Moving from capital to rental value, \resSensRentalGainToLoss of households switch from gain to loss and \resSensRentalLossToGain from loss to gain.
 
@@ -56,7 +56,7 @@ As the tax base changes, we solve again for the rate that replaces the same reve
 
 The one-off change in the total value of land is \resSensCapLandTotal. The total includes the effects of ending council tax on rented homes and ending SDLT, which the household figures leave out. An average for households alone would therefore mislead.
 
-\todo{Choose regional yields, a discount rate, the shares of future and abolished taxes that affect prices, and the threshold for the share gaining.}
+\todo{Choose regional yields, a national yield for company land, a discount rate, the shares of future and abolished taxes that affect prices, and the threshold for the share gaining.}
 
 \subsection{The national rebuilding cost}
 

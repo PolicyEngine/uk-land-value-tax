@@ -14,6 +14,8 @@ from hypothesis import strategies as st
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from test_make_macros import INVENTED
+
 from scripts import report_guard as guard
 
 
@@ -134,7 +136,21 @@ def test_figures_quoted_from_a_reading_name_their_build():
     for phrase, entry in allowed.items():
         reason = guard.allowance_reason(entry)
         assert reason, phrase
-        assert isinstance(entry, dict) == ("build" in reason.split("(")[0]), phrase
+        assert ("microcosm_release" in entry) == ("build" in reason.split("(")[0]), phrase
+
+
+def test_a_quoted_parameter_must_match_its_file(tmp_path):
+    allowed = {"above 10 per cent": {"reason": "A setting.", "parameter": "p.json", "key": "test.share"}}
+    assert guard.allowance_reason(allowed["above 10 per cent"]) == "A setting."
+    assert guard.build_problems(allowed, "build-1") == []
+    # The file can arrive on another branch, so only the final check needs it.
+    assert guard.parameter_problems(tmp_path, allowed, final=False) == []
+    assert "no parameter file" in guard.parameter_problems(tmp_path, allowed, final=True)[0]
+    for content, matches in (
+        ({"test": {"share": 0.1}}, True), ({"test": {"share": 0.2}}, False), ({"test": {"share": None}}, False), ({}, False),
+    ):
+        (tmp_path / "p.json").write_text(json.dumps(content))
+        assert (guard.parameter_problems(tmp_path, allowed, final=True) == []) == matches
 
 
 def finished_report(tmp_path):
@@ -149,26 +165,33 @@ def finished_report(tmp_path):
             if not line.strip().startswith(r"\todo{")
         ))
     data = json.loads((report / "results/synthetic_stub.json").read_text())
-    data.update(illustrative=False, description="Control results", stamp={
-        "microcosm_release": quoted_build(), "engine": {"policyengine": "1.2.3", "policyengine_uk": "2.3.4"},
+    data.update(illustrative=False, description="Control results", sdlt_method="annualised", stamp={
+        "microcosm_release": quoted_build(),
+        "engine": {"policyengine": "1.2.3", "policyengine_uk": guard.make_macros.TEXT_POLICYENGINE_UK},
         "land_dataset_commit": "abcdef0123" * 4, "built_at": "2026-01-01T00:00:00Z",
     })
-    for spec in data["values"].values():
+    for name, spec in data["values"].items():
         if spec.get("kind") != "table":
-            spec["value"] = 1
+            spec["value"] = INVENTED.get(name, 1)
             continue
         for row in spec["rows"]:
             row["label"] = row["label"] or "Control area"
             if not row["label"].startswith("Northern Ireland"):
                 row["values"] = [{"tier": "reported", "value": 0.3, "lo": 0.2, "hi": 0.4}] * len(row["values"])
+                if len(row["values"]) == 3:
+                    row["values"][2] = {"tier": "reported", "value": 0.4, "lo": 0.3, "hi": 0.5}
     (tmp_path / "results.json").write_text(json.dumps(data))
+    # The deferral settings arrive on another branch.
+    settings = tmp_path / "params/transition/deferral.json"
+    settings.parent.mkdir(parents=True)
+    settings.write_text(json.dumps({"eligibility": {"tax_above_share_of_income": 0.1}}))
     return report
 
 
 def quoted_build():
     """The build the report's sourced figures come from."""
     build, = {entry["microcosm_release"] for entry in guard.load_allowed(ROOT / "report").values()
-              if isinstance(entry, dict)}
+              if "microcosm_release" in entry}
     return build
 
 
@@ -186,6 +209,21 @@ def test_final_refuses_results_from_another_build(tmp_path):
         result = run_final(tmp_path, "absent.pdf")
         assert result.returncode
         assert ("but the results use 'another-build-1'" in result.stderr) == refused
+        assert "annualised stamp duty method" not in result.stderr
+
+
+def test_final_refuses_second_swap_shares_from_one_years_buyers(tmp_path):
+    report = finished_report(tmp_path)
+    results = tmp_path / "results.json"
+    (report / "figures").mkdir(exist_ok=True)
+    (report / guard.MAP).write_bytes(b"map")
+    results.write_text(json.dumps(json.loads(results.read_text()) | {"sdlt_method": "drawn"}))
+    subprocess.run([sys.executable, "report/make_macros.py", "results.json"], cwd=tmp_path, check=True)
+    commit_record(tmp_path, results)
+    result = run_final(tmp_path, "absent.pdf")
+    assert result.returncode
+    for name in ("resTabUK", "resTabUKRouteB", "resTabAgeSdlt", "resSeatsMostBetterSdlt"):
+        assert f"{name}: second-swap shares need the annualised stamp duty method" in result.stderr
 
 
 def run_final(root, pdf):

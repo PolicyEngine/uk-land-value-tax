@@ -170,7 +170,7 @@ def _check_stamp(stamp, illustrative: bool) -> list[str]:
 
 TOP_KEYS = {
     "format", "format_version", "illustrative", "northern_ireland",
-    "disclosure", "description", "stamp", "values",
+    "disclosure", "description", "stamp", "values", "year", "sdlt_method",
 }
 SCALAR_KEYS = {"kind", "format", "decimals", "signed", "description", "value", "tier", "reason"}
 TABLE_KEYS = {"kind", "description", "columns", "rows"}
@@ -228,7 +228,7 @@ SHARES = ("share_gaining", "share_losing", "share_unchanged")
 # The first year of deferral uses the same columns and signs, but counts cash paid.
 CASH = ("average_change", "share_losing")
 CASH_HEADINGS = {
-    "average_change": r"Mean cash change (\pounds, above zero pays less)",
+    "average_change": r"Cash saving in year one (\pounds, above zero = pays less)",
     "share_losing": r"Paying more cash (\%)",
 }
 TABLES = {
@@ -290,11 +290,51 @@ SEAT_COUNTS = {
     "resSeatsPublished", "resSeatsWithheld", "resSeatsMostBetter", "resSeatsMostBetterSdlt",
     "resSeatsMostBetterRouteB", "resSeatsMostBetterSdltRouteB", "resSeatsMostBetterMhclg",
 }
-# Figures that count separate parts of one total, with that total.
-PARTS = (
-    (("resSeatsPublished", "resSeatsWithheld"), "seats"),
-    (("resSensRentalGainToLoss", "resSensRentalLossToGain"), 100),
+# Separate groups of households, whose shares cannot pass 100 per cent together.
+PARTS = (("resSensRentalGainToLoss", "resSensRentalLossToGain"),)
+
+# Figures that must agree once printed: the sum of the parts equals the product
+# of the factors times the scale. A percentage of trillions gives billions times 10.
+TOTALS = (
+    (("resCtRevenue",), ("resCtRate", "resLandBase"), 10),
+    (("resCtRevenue", "resSdltRevenue"), ("resCtSdltRate", "resLandBase"), 10),
+    (("resSdltHouseholdRevenue", "resSdltCompanyRevenue"), ("resSdltRevenue",), 1),
+    (("resDeferralPaid", "resDeferralFirstYear"), ("resCtRevenue",), 1),
+    (("resLandHomesEW",), ("resLandValueRatio", "resValueHomesEW"), 1),
 )
+# Comparisons the text makes in words: the first figure must be below the second.
+ORDER = (
+    ("resLandHomesEWRouteB", "resLandHomesEW", "route (b) gives less land than route (a)"),
+    ("resLandHouseholdPctSectorRouteB", "resLandHouseholdPctSector", "route (b) gives less land than route (a)"),
+    (100, "resLandHouseholdPctSectorRouteB", "households' land exceeds the national total under both routes"),
+    ("resCtRate", "resCtRateRouteB", "less land means a higher rate"),
+    ("resCtSdltRate", "resCtSdltRateRouteB", "less land means a higher rate"),
+    ("resCtRate", "resCtSdltRate", "the rate rises to replace stamp duty as well"),
+    ("resSensCostLowRate", "resSensCostHighRate", "higher rebuilding costs leave less land to tax"),
+    ("resLandHomesEngland", "resLandHomesEW", "England is part of England and Wales"),
+    ("resSeatMeanChangeLow", "resSeatMeanChangeHigh", "the range runs from low to high"),
+)
+
+# What the text describes. Change these with the text, after checking it again.
+TEXT_YEAR = 2026
+TEXT_POLICYENGINE_UK = "3.11.1"
+
+# How a run measures households' SDLT saving on main homes. The names are the
+# simulation's own `sdlt_method`. The report prints both sentences.
+SDLT_METHODS = {
+    "annualised": (
+        ("In this run each owner's saving on their main home is annualised in that way. The saving on "
+         "additional homes and leases still goes to the buyers the data draw for one year."),
+        (r"The second swap's shares gaining and losing use the annualised SDLT saving on main homes "
+         r"(Section~\ref{sec:scenarios})."),
+    ),
+    "drawn": (
+        "In this run households' saving goes only to the buyers the data draw for one year.",
+        (r"The second swap's shares gaining and losing credit households' SDLT saving only to the buyers "
+         r"drawn for one year. Shares based on the annualised saving would measure something different "
+         r"(Section~\ref{sec:scenarios})."),
+    ),
+}
 
 # The placeholder build masks generated numbers, including the provenance stamp.
 METADATA_NUMBERS = {
@@ -388,6 +428,8 @@ def _check_shares(cells: dict, where: str) -> None:
             allowance += min(Decimal(1).scaleb(number.as_tuple().exponent), Decimal("0.01")) / 2
     if total > 1 + allowance:
         raise ResultsError(f"{where}: the shares gaining, losing and seeing no change add up to more than one")
+    if total < 1 - allowance and all((cells.get(key) or {}).get("value") is not None for key in SHARES):
+        raise ResultsError(f"{where}: the shares gaining, losing and seeing no change add up to less than one")
 
 
 def _table_lines(name: str, spec: dict, exclude_ni: bool) -> list[str]:
@@ -401,7 +443,7 @@ def _table_lines(name: str, spec: dict, exclude_ni: bool) -> list[str]:
     rows = spec.get("rows")
     if not isinstance(rows, list) or not rows:
         raise ResultsError(f"{name}: a table needs a non-empty list of rows")
-    own = CASH_HEADINGS if ids == CASH else {}
+    own = CASH_HEADINGS if name.startswith("resTabDeferral") else {}
     headings = [label_heading, *(own.get(key, COLUMNS[key][1]) for key in ids)]
     lines = [
         rf"\newcommand{{\{name}}}[1]{{%",
@@ -458,12 +500,39 @@ def _check_ranges(values: dict, exclude_ni: bool) -> None:
             decimals = values[name].get("decimals", FORMATS["percent"][0])
             if not Decimal(str(value)).quantize(Decimal(1).scaleb(-decimals), rounding=ROUND_HALF_UP):
                 problems.append(f"{name}: {value} would print as zero. Percentages use percentage units")
-    for names, total in PARTS:
-        total = seats if total == "seats" else total
-        if sum(numbers.get(name, 0) for name in names) > total:
-            problems.append(f"{' and '.join(names)} add up to more than {total}")
+    for names in PARTS:
+        if sum(numbers.get(name, 0) for name in names) > 100:
+            problems.append(f"{' and '.join(names)} add up to more than 100")
+    if {"resSeatsPublished", "resSeatsWithheld"} <= numbers.keys():
+        counted = numbers["resSeatsPublished"] + numbers["resSeatsWithheld"]
+        if counted != seats:
+            problems.append(f"resSeatsPublished and resSeatsWithheld add up to {counted}, not the {seats} modelled")
+    problems += _disagreements(values, numbers)
     if problems:
         raise ResultsError("; ".join(problems))
+
+
+def _disagreements(values: dict, numbers: dict) -> list[str]:
+    """Figures that contradict each other or the text. A check with a missing figure is skipped."""
+    def bounds(name: str) -> tuple[float, float]:
+        spec = values[name]
+        half = 0.5 * 10 ** -spec.get("decimals", FORMATS[spec["format"]][0])
+        return numbers[name] - half, numbers[name] + half
+
+    problems = []
+    for parts, factors, scale in TOTALS:
+        if not {*parts, *factors} <= numbers.keys():
+            continue
+        low, high = (sum(ends) for ends in zip(*map(bounds, parts)))
+        least, most = (scale * math.prod(ends) for ends in zip(*map(bounds, factors)))
+        if low > most + 1e-9 or high < least - 1e-9:
+            problems.append(f"{' plus '.join(parts)} does not equal {' times '.join(factors)}")
+    for lower, higher, claim in ORDER:
+        if any(isinstance(side, str) and side not in numbers for side in (lower, higher)):
+            continue
+        if not numbers.get(lower, lower) < numbers[higher]:
+            problems.append(f"{lower} is not below {higher}, but the text says {claim}. Check both")
+    return problems
 
 
 def _missing_values(values: dict, exclude_ni: bool) -> list[str]:
@@ -482,6 +551,29 @@ def _missing_values(values: dict, exclude_ni: bool) -> list[str]:
         elif spec.get("value") is None and spec.get("tier") not in ("withheld", "not_modelled"):
             missing.append(name)
     return missing
+
+
+def drawn_buyer_shares(data: dict) -> list[str]:
+    """Second-swap shares of households in results that credit only one year's drawn buyers."""
+    if data["sdlt_method"] == "annualised":
+        return []
+    found = []
+    for name, spec in data["values"].items():
+        rows = spec.get("rows", [])
+        if name.startswith("resSeatsMostBetterSdlt"):
+            if spec.get("value") is not None:
+                found.append(name)
+        elif name.startswith("resTabUK"):
+            rows = rows[1:]  # The first row replaces council tax alone.
+        elif not (name.startswith("resTab") and name.endswith("Sdlt")):
+            continue
+        cells = [
+            cell for row in rows for key, cell in zip((c["id"] for c in spec["columns"]), row["values"])
+            if key in SHARES
+        ]
+        if any((cell or {}).get("value") is not None for cell in cells):
+            found.append(name)
+    return found
 
 
 def _source_label(path: Path) -> str:
@@ -537,6 +629,10 @@ def build_macros(data: dict, raw: bytes, source_label: str, required_names: set[
     ni = data.get("northern_ireland")
     if not isinstance(ni, str) or ni not in NATIONAL:
         problems.append("northern_ireland must be exclude or replace_domestic_rates")
+    if type(data.get("year")) is not int or data["year"] != TEXT_YEAR:
+        problems.append(f"year must be {TEXT_YEAR}, the year the text describes")
+    if data.get("sdlt_method") not in list(SDLT_METHODS):
+        problems.append(f"sdlt_method must be one of {', '.join(SDLT_METHODS)}")
     values = data.get("values")
     if not isinstance(values, dict) or not values:
         problems.append("values must be a non-empty object")
@@ -561,6 +657,11 @@ def build_macros(data: dict, raw: bytes, source_label: str, required_names: set[
             problems.append("the file defines macros the report does not use: " + ", ".join(unused))
     if problems:
         raise ResultsError("; ".join(problems))
+    if not illustrative and (version := data["stamp"]["engine"]["policyengine_uk"]) != TEXT_POLICYENGINE_UK:
+        raise ResultsError(
+            f"the text describes policyengine-uk {TEXT_POLICYENGINE_UK}, but the results use {version}: "
+            "check the text against that version, then change TEXT_POLICYENGINE_UK"
+        )
 
     digest = hashlib.sha256(raw).hexdigest()
     national, code = NATIONAL[ni]
@@ -582,6 +683,8 @@ def build_macros(data: dict, raw: bytes, source_label: str, required_names: set[
         rf"\newcommand{{\coverageStatement}}{{{coverage}}}",
         rf"\newcommand{{\resultsStamp}}{{National area: \nationalArea{{}} ({code}). {_stamp_text(data, digest)}}}",
         *_disclosure_lines(data.get("disclosure")),
+        *(rf"\newcommand{{\{name}}}{{{text}}}" for name, text in zip(
+            ("sdltMethodStatement", "sdltShareNote"), SDLT_METHODS[data["sdlt_method"]])),
     ]
     for name in sorted(values):
         spec = values[name]

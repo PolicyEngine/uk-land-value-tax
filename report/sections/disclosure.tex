@@ -17,8 +17,8 @@ Subtraction can reveal a figure. For example, subtracting all but one constituen
 
 \subsection{Reading the estimates}
 
-We show a \intervalCoverage{} interval with each estimate. The bootstrap resamples survey households, keeping the calibration weights fixed. The intervals leave out uncertainty from calibrating those weights, so they can understate uncertainty.
+We show a \intervalCoverage{} interval with each estimate in the tables of household results. Figures in the text and in the comparison tables, such as the tax rates, have no interval. They are uncertain too. An asterisk marks those in the text that the layer calls approximate. The bootstrap resamples survey households, keeping the calibration weights fixed. The intervals leave out uncertainty from calibrating those weights, so they can understate uncertainty.
 
-We round estimates to the order of magnitude of their standard error and round the interval outwards on the same scale. Unequal weights reduce the effective sample size. For estimates from an area-by-household weight matrix, the layer withholds non-empty cells that fall below \effectiveFloor{}. With one area and one weight per record, a low effective sample alone leads to an \emph{approximate} estimate. An asterisk marks approximate estimates that pass the disclosure checks in either case.
+We round estimates to the order of magnitude of their standard error and round the interval outwards on the same scale. Unequal weights reduce the effective sample size. For estimates from an area-by-household weight matrix, the layer withholds non-empty cells that fall below \effectiveFloor{}. With one area and one weight per record, a low effective sample alone leads to an \emph{approximate} estimate. In either case an asterisk marks approximate estimates that pass the disclosure checks.
 
 The printed report shows \emph{withheld} without a value, interval or reason. The public file gives the generic reason code \texttt{disclosure\_control}. A cell outside the analysis reads \emph{not modelled}.

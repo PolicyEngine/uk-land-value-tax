@@ -18,7 +18,7 @@ sys.path.insert(0, str(ROOT))
 from report import make_macros
 
 REPORT = ROOT / "report"
-TITLE = "Replacing council tax with a land value tax: who pays and who gains in each constituency"
+TITLE = "Replacing council tax with a land value tax: who gains and who loses in each constituency"
 BANNED = re.compile(
     r"\b(?:co-?)?(grant|funder|budget)(s|ed|ing|ary|ee|ees|or|ors|mak(?:er|ers|ing))?\b", re.I
 )
@@ -49,6 +49,7 @@ EXPLAINED = re.compile(
     r"|(?:figure|table|equation|page) [1-9]\d{0,2}"
     r"|equation \([1-9]\d{0,2}\)"
     r"|tenths 1 to 3|middle group covers 4 to 7|upper group covers 8 to 10"
+    r"|D\d{1,2} in issue 20"
     r"|CTSOP[134]\.1|TS054|MJF[78]|E44[NR]|E46Y"
     r")(?!\w|[.,]\d)", re.I
 )
@@ -83,10 +84,11 @@ def normalise(text: str) -> str:
 
 
 def allowance_reason(entry) -> str | None:
-    """The reason for a design value: a string, or an object that also names a build."""
+    """The reason for a design value: a string, or an object that also names a build or a parameter."""
     if isinstance(entry, dict):
-        release = entry.get("microcosm_release")
-        if entry.keys() != {"reason", "microcosm_release"} or not isinstance(release, str) or not release.strip():
+        if set(entry) not in ({"reason", "microcosm_release"}, {"reason", "parameter", "key"}):
+            return None
+        if not all(isinstance(value, str) and value.strip() for value in entry.values()):
             return None
         entry = entry["reason"]
     return entry if isinstance(entry, str) and entry.strip() else None
@@ -98,8 +100,28 @@ def build_problems(allowed: dict, release: str) -> list[str]:
         f"{phrase!r} comes from build {entry.get('microcosm_release')!r}, but the results use {release!r}: "
         "update the figure and report/design_values.json"
         for phrase, entry in allowed.items()
-        if isinstance(entry, dict) and entry.get("microcosm_release") != release
+        if isinstance(entry, dict) and "parameter" not in entry and entry.get("microcosm_release") != release
     ]
+
+
+def parameter_problems(root: Path, allowed: dict, final: bool) -> list[str]:
+    """A percentage that states a parameter must match its file, once the file is on the branch."""
+    problems = []
+    for phrase, entry in allowed.items():
+        if not isinstance(entry, dict) or "parameter" not in entry:
+            continue
+        path = root / entry["parameter"]
+        if not path.is_file():
+            if final:
+                problems.append(f"{phrase!r}: no parameter file {entry['parameter']}")
+            continue
+        value = json.loads(path.read_text(encoding="utf-8"))
+        for part in entry["key"].split("."):
+            value = value.get(part) if isinstance(value, dict) else None
+        printed = re.search(NUMBER, phrase)
+        if type(value) not in (int, float) or not printed or abs(value * 100 - float(printed.group())) > 1e-9:
+            problems.append(f"{phrase!r} does not match {entry['key']} = {value!r} in {entry['parameter']}")
+    return problems
 
 
 def load_allowed(report: Path) -> dict:
@@ -306,10 +328,15 @@ def main() -> int:
     source, digest = make_macros.header_source(make_macros.DEFAULT_OUTPUT)
     data, _ = make_macros.load_results(source)
     problems = source_problems(REPORT, args.final)
+    problems += parameter_problems(ROOT, load_allowed(REPORT), args.final)
     if args.final:
         # Refuse unapproved results before building anything.
         problems += release_problems(ROOT, source, digest, data)
         problems += build_problems(load_allowed(REPORT), data["stamp"]["microcosm_release"])
+        problems += [
+            f"{name}: second-swap shares need the annualised stamp duty method" for name in
+            make_macros.drawn_buyer_shares(data)
+        ]
         if problems:
             return report_problems(problems)
     problems += placeholder_problems(REPORT, set(data["values"]))

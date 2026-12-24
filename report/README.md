@@ -52,7 +52,12 @@ The following numbers have a defined use in the report.
   source in the reason and a citation in the text. Each entry covers one
   occurrence and an unused entry fails the check. A figure quoted from one
   Microcosm build is an object with a `reason` and the `microcosm_release` it
-  came from.
+  came from. Its phrase also covers any comparison in words that rests on the
+  same build, such as “over half”. A percentage set by a parameter file is an
+  object with a `reason`, the file (`parameter`) and the dotted `key`. The
+  guard compares the two once the file is on the branch, and the final check
+  needs the file.
+- Notes may cite a decision by its number, as in “D7 in issue 20”.
 
 This build leaves out the constituency map, so amounts in its legend do not
 count as hand-written figures. The release record below pins the map.
@@ -79,6 +84,9 @@ and does not compare graphics or PDF metadata.
 The final check compares each `microcosm_release` in `design_values.json` with
 the one in the results stamp and fails unless they are identical. When a new
 build is used, read the figures again and update the text and both fields.
+
+The final check refuses second-swap shares of households, and the seat counts
+that rest on them, unless `sdlt_method` is `annualised`.
 
 The final check also requires non-illustrative results, readable text, the
 report title and the full SHA256 of the current JSON in the printed stamp. It rejects
@@ -131,8 +139,11 @@ Never edit the macros by hand.
 The report's own JSON has format `uk-lvt-report-results`, version 2.
 It carries a boolean `illustrative`, a `stamp`, the release metadata fields
 described below and the exact set of result macros the report uses in
-`values`. Each swap needs separate values for the government and NPISH
-land it excludes. The illustrative input leaves all four fields blank.
+`values`. `year` must be the year the text describes. `sdlt_method` is the
+simulation's own field: `annualised` spreads the stamp duty on each main home
+by the owner's yearly chance of buying, and `drawn` gives it to one year's
+drawn buyers. The report prints a sentence for the method wherever it shows
+second-swap shares.
 A non-illustrative stamp needs these fields.
 
 | Field | Required format |
@@ -160,9 +171,21 @@ tell which figures do, so the pipeline must set it.
 percentage, ratio and correlation in the text. It refuses an annual rate below
 0.1, which is most likely a fraction, and any percentage that would print as
 zero. A small share typed as a fraction can still pass where small shares are
-possible, as for households that switch between gain and loss. Seat counts
-cannot pass the number of seats modelled, and the shares gaining and losing
-cannot add up to more than the total beyond rounding.
+possible, as for households that switch between gain and loss.
+
+The generator also refuses figures that disagree, in drafts and final files.
+It skips a check if one of its figures is missing.
+
+- `TOTALS`: rate times land base gives the revenue, the parts of a total add up
+  to it, and land divided by home value gives the ratio, all within printed
+  rounding.
+- `ORDER`: comparisons the text makes in words, such as route (b) giving less
+  land than route (a). If one fails, check the results, then the text.
+- Published and withheld seats add up to the seats modelled. Shares gaining,
+  losing and unchanged add up to 100 per cent within rounding.
+- `TEXT_YEAR` and `TEXT_POLICYENGINE_UK`: the year and the policyengine-uk
+  version the text describes. A non-illustrative file must use that version.
+  Check the text against a new version before changing the constant.
 
 Names ending in `RouteB` hold the headline results at the lower national level
 of land. The matching names without the ending use route (a), the central level
@@ -209,8 +232,8 @@ nulls or explicit `not_modelled` cells. An estimate in them fails generation.
 In [make_macros.py](make_macros.py), `TABLES` fixes the outcomes and their
 order for each table. `COLUMNS` gives each outcome's unit and printed
 heading. The deferral tables use the same column names and signs as the others, but
-count cash paid in year one: `average_change` above zero means the household
-pays less than before the swap, and `share_losing` is the share paying more.
+count cash in year one: `average_change` is the cash saving, so above zero means
+the household pays less than before the swap, and `share_losing` is the share paying more.
 The generator checks the input columns against these definitions
 and writes the headings and rows together. Mean changes use pounds per
 year. Table shares use fractions, which the generator converts to

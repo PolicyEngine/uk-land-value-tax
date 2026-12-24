@@ -3,6 +3,8 @@
   "format_version": 2,
   "illustrative": true,
   "northern_ireland": "exclude",
+  "year": 2026,
+  "sdlt_method": "drawn",
   "disclosure": {
     "min_sources": 10,
     "min_n_eff": 10,
@@ -32,16 +34,6 @@
       "description": "Land value the revenue-neutral rate is solved on",
       "value": null
     },
-    "resCtGovernmentLandExcluded": {
-      "format": "gbp_bn",
-      "description": "Value of government land excluded from the council tax swap",
-      "value": null
-    },
-    "resCtNPISHLandExcluded": {
-      "format": "gbp_bn",
-      "description": "Value of NPISH land excluded from the council tax swap",
-      "value": null
-    },
     "resCtRate": {
       "format": "percent",
       "description": "Revenue-neutral land value tax rate replacing council tax, per cent of land value a year",
@@ -58,16 +50,6 @@
       "description": "Revenue-neutral rate replacing council tax and stamp duty land tax",
       "value": null,
       "decimals": 2
-    },
-    "resCtSdltGovernmentLandExcluded": {
-      "format": "gbp_bn",
-      "description": "Value of government land excluded from the council tax and residential SDLT swap",
-      "value": null
-    },
-    "resCtSdltNPISHLandExcluded": {
-      "format": "gbp_bn",
-      "description": "Value of NPISH land excluded from the council tax and residential SDLT swap",
-      "value": null
     },
     "resSeatsPublished": {
       "format": "count",
@@ -2121,7 +2103,7 @@
     },
     "resTabDeferralIncome": {
       "kind": "table",
-      "description": "Change in cash paid in year one by income tenth, above zero means paying less (proposed deferral, council tax replaced)",
+      "description": "Cash saving in year one by income tenth, above zero means paying less (proposed deferral, council tax replaced)",
       "columns": [
         {
           "id": "average_change",
@@ -2207,7 +2189,7 @@
     },
     "resTabDeferralWealth": {
       "kind": "table",
-      "description": "Change in cash paid in year one by wealth tenth, above zero means paying less (proposed deferral, council tax replaced)",
+      "description": "Cash saving in year one by wealth tenth, above zero means paying less (proposed deferral, council tax replaced)",
       "columns": [
         {
           "id": "average_change",
