@@ -156,6 +156,7 @@ export async function readResults(meta, geojson, chunks) {
   const years = readMetadata(meta);
   const places = modelledAreas(geojson);
   const byReform = new Map();
+  const found = new Set();
   let header;
   await readCsv(chunks, (fields) => {
     if (!header) {
@@ -178,23 +179,28 @@ export async function readResults(meta, geojson, chunks) {
     const area = areas.get(code);
     check(!area[outcome] && area.name === name, "Duplicate result or inconsistent area name");
     area[outcome] = readFigure(row, meta.disclosure.noise);
+    found.add(outcome);
   });
 
-  // The publisher writes every level in full, with withheld figures marked.
-  // A truncated table must never look like a valid map with blank areas.
+  // A release can leave a measure out, but then it must do so everywhere. The
+  // publisher writes every level in full, with withheld figures marked. A
+  // truncated table must never look like a valid map with blank areas.
+  const outcomes = OUTCOMES.filter((outcome) => found.has(outcome));
   for (const reform of years.keys()) {
     for (const [level, { base, groups }] of Object.entries(LEVELS)) {
       const areas = byReform.get(reform)?.[level];
       const codes = [...places[base].keys()].flatMap((code) => groups?.map((group) => `${code}|${group}`) ?? code);
       check(areas && codes.every((code) => areas.has(code)), "Incomplete results");
       for (const area of areas.values()) {
-        check(OUTCOMES.every((outcome) => area[outcome]), "Incomplete results");
+        check(outcomes.every((outcome) => area[outcome]), "Incomplete results");
         // The relative change has the same numerator, so it would give away
         // the average. Without a positive income only the average is shown.
-        check(area.average_change.tier !== "withheld" || area.relative_change.tier === "withheld",
-          "Recoverable withheld average");
-        // Any two visible shares would reveal the third by subtraction.
-        const shares = SHARES.map((key) => area[key].value).filter(Number.isFinite);
+        const average = area.average_change?.tier ?? "withheld";
+        const relative = area.relative_change?.tier ?? "withheld";
+        check(average !== "withheld" || relative === "withheld", "Recoverable withheld average");
+        // Any two visible shares would reveal the third by subtraction,
+        // whether it is withheld or left out of the release.
+        const shares = SHARES.map((key) => area[key]?.value).filter(Number.isFinite);
         check(shares.length !== 2, "Recoverable withheld share");
         if (shares.length === 3) {
           const sum = shares[0] + shares[1] + shares[2];
@@ -203,5 +209,5 @@ export async function readResults(meta, geojson, chunks) {
       }
     }
   }
-  return { meta, byReform };
+  return { meta, byReform, outcomes };
 }

@@ -103,8 +103,30 @@ describe("published reader", () => {
 
   test("rejects a table cut short at any line", async () => {
     for (let end = 1; end < lines.length; end++) {
-      await expect(readResults(meta, small, lines.slice(0, end))).rejects.toThrow("Incomplete results");
+      await expect(readResults(meta, small, lines.slice(0, end))).rejects.toThrow(/Incomplete results|Recoverable withheld share/);
     }
+  }, 30000); // Reads the table once per line, so it is slow on a busy machine.
+
+  const only = (...outcomes) => lines.filter((line, i) => !i || outcomes.some((outcome) => line.includes(`,${outcome},`)));
+
+  test("follows a release that leaves whole measures out", async () => {
+    expect((await readResults(meta, small, lines)).outcomes).toHaveLength(5);
+    const losing = await readResults(meta, small, only("share_losing"));
+    expect(losing.outcomes).toEqual(["share_losing"]);
+    expect(Object.keys(losing.byReform.get("council_tax_swap").constituency.get("E14001063"))).toEqual(["code", "name", "share_losing"]);
+    const both = await readResults(meta, small, only("average_change", "share_losing"));
+    expect(both.outcomes).toEqual(["average_change", "share_losing"]);
+  });
+
+  test("still needs every remaining measure everywhere, and won't let one be worked out", async () => {
+    const losing = only("share_losing");
+    for (let end = 1; end < losing.length; end++) {
+      await expect(readResults(meta, small, losing.slice(0, end))).rejects.toThrow("Incomplete results");
+    }
+    // One stray row makes that measure incomplete, so nothing is drawn.
+    await expect(readResults(meta, small, [...losing, lines[1]])).rejects.toThrow("Incomplete results");
+    await expect(readResults(meta, small, only("share_losing", "share_gaining"))).rejects.toThrow(/withheld share/);
+    await expect(readResults(meta, small, only("relative_change", "share_losing"))).rejects.toThrow(/withheld average/);
   });
 
   test("accepts households whose tenure is not recorded as one of the main four", async () => {
