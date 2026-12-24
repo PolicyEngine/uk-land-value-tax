@@ -297,13 +297,19 @@ def check_digest(payload: bytes, *, allow_unpinned: bool = False) -> bool:
     )
 
 
-def _share(land: np.ndarray, value: np.ndarray) -> np.ndarray:
-    share = np.zeros_like(land)
+def _ratio(
+    top: np.ndarray, bottom: np.ndarray, *, if_zero: float, what: str
+) -> np.ndarray:
+    ratio = np.full_like(top, if_zero)
     with np.errstate(over="ignore"):
-        np.divide(land, value, out=share, where=value > 0)
-    if not np.isfinite(share).all():
-        raise LandDatasetError("A land share is not a finite number.")
-    return share
+        np.divide(top, bottom, out=ratio, where=bottom > 0)
+    if np.isinf(ratio).any():
+        raise LandDatasetError(f"{what} is not a finite number.")
+    return ratio
+
+
+def _share(land: np.ndarray, value: np.ndarray) -> np.ndarray:
+    return _ratio(land, value, if_zero=0.0, what="A land share")
 
 
 def _pounds(values: np.ndarray, round_gbp: int | None) -> pd.Series:
@@ -330,10 +336,6 @@ def main_table(
     """One row per authority, in the source's order."""
     land, value = source.land[CENTRAL], source.value[CENTRAL]
     shown_land, shown_value = _pounds(land, round_gbp), _pounds(value, round_gbp)
-    per_dwelling = np.full_like(land, np.nan)
-    np.divide(
-        land, source.dwellings, out=per_dwelling, where=source.dwellings > 0
-    )
     table = pd.DataFrame(
         {
             "local_authority_code": source.codes,
@@ -346,7 +348,9 @@ def main_table(
             "land_value_gbp": shown_land,
             "building_value_gbp": shown_value - shown_land,
             "land_share": _share(land, value),
-            "land_per_dwelling_gbp": per_dwelling,
+            "land_per_dwelling_gbp": _ratio(
+                land, source.dwellings, if_zero=np.nan, what="Land per dwelling"
+            ),
             "source_flags": [FLAG_SEPARATOR.join(flags) for flags in source.flags],
         }
     )
