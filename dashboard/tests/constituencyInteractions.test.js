@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, mock, test } from "bun:test";
+import { afterAll, beforeAll, expect, mock, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
 import ConstituencyView from "../src/components/constituency/ConstituencyView";
 import ConstituencyMap from "../src/components/constituency/ConstituencyMap";
@@ -40,6 +40,7 @@ beforeAll(() => {
     ...react,
     useState: stateHook,
     useMemo: (fn) => fn(),
+    useId: () => "id",
     useRef: (current) => stateHook({ current })[0],
     useEffect: (fn) => { active.effect = fn; },
     useLayoutEffect: (fn) => { active.layout = fn; },
@@ -80,6 +81,7 @@ const csv = [...illustrativeCsv(geojson)].join("");
 const meta = releaseMeta(csv);
 const data = {
   meta,
+  outcomes: ["average_change", "relative_change", "share_gaining", "share_losing", "share_no_change"],
   byReform: new Map(meta.scenarios.map(({ reform }, i) => [reform, {
     constituency: new Map(rows.map((row) => [row.code, i ? {
       ...row, share_gaining: { tier: "reported", value: 0.22, lo: 0.11, hi: 0.33 },
@@ -96,12 +98,17 @@ function start(local, params = "tab=constituencies") {
   const renderMap = instance(ConstituencyMap);
   const prepared = prepareMapFeatures(geojson);
   let searchParams = new URLSearchParams(params);
+  // The browser's history, so tests can go back.
+  const past = [];
   const view = () => renderView({
     data: local ? null : data,
     preview: local,
     map: prepared,
     searchParams,
-    onNavigate: (url) => { searchParams = new URL(url, "https://example.com").searchParams; },
+    onNavigate: (url, { replace = false } = {}) => {
+      if (!replace) past.push(searchParams);
+      searchParams = new URL(url, "https://example.com").searchParams;
+    },
   });
   const search = () => propsOf(view(), ConstituencySearch);
   const choose = (row) => {
@@ -127,7 +134,13 @@ function start(local, params = "tab=constituencies") {
     expect(svg().viewBox).toBe(viewBoxForFeature(feature, fullViewBox).join(" "));
     expect(tabStop()).toBe(row.code);
   }
-  return { view, search, choose, toggle, map, svg, focus, expectFrame, params: () => searchParams };
+  return { view, search, choose, toggle, map, svg, focus, expectFrame, params: () => searchParams,
+    steps: () => past.length,
+    back() {
+      searchParams = past.pop();
+      view(); // React renders again as soon as the view follows the link.
+    },
+  };
 }
 
 test("a table search replaces the previous map selection, frame and tab stop", () => {
@@ -211,6 +224,23 @@ for (const [viewport, width] of [[320, 232], [375, 287], [1280, 800]]) {
   });
 }
 
+test("a finger moving up or down leaves a zoomed map still, and moving sideways drags it", () => {
+  const { choose, map, svg } = start();
+  choose(rows[0]);
+  map();
+  svg().ref.current = { getBoundingClientRect: () => ({ width: 300, height: 600 }) };
+  const before = svg().viewBox;
+  expect(svg().style.touchAction).toBe("pan-y");
+  const touch = (clientX, clientY) => ({ clientX, clientY, pointerType: "touch", pointerId: 1, button: 0 });
+  svg().onPointerDown(touch(100, 100));
+  svg().onPointerMove(touch(102, 140));
+  expect(svg().viewBox).toBe(before);
+  svg().onPointerCancel();
+  svg().onPointerDown(touch(100, 100));
+  svg().onPointerMove(touch(140, 102));
+  expect(svg().viewBox).not.toBe(before);
+});
+
 test("loading a local file remounts the results and preserves the picker confirmation", async () => {
   const previous = process.env.NODE_ENV;
   process.env.NODE_ENV = "development";
@@ -246,6 +276,7 @@ test("scenario and measure links keep the search, selection, frame and tab stop"
   expect(search().query).toBe(rows[1].name);
   expect(Object.fromEntries(params())).toEqual({
     tab: "constituencies", scenario: "council_tax_sdlt_swap", measure: "share_gaining", view: "map",
+    constituency: rows[1].code,
   });
   const details = propsOf(view(), SelectedDetails);
   expect(details.code).toBe(rows[1].code);
@@ -261,6 +292,11 @@ test("scenario and measure links keep the search, selection, frame and tab stop"
   const linkedTable = propsOf(reopened.view(), ConstituencyTable);
   expect(linkedTable.columns[0].id).toBe("share_gaining");
   expect(linkedTable.rows[0].share_gaining.value).toBe(0.22);
+  // The link opens on the same constituency, and the map frames it.
+  expect(linkedTable.selectedCode).toBe(rows[1].code);
+  expect(propsOf(reopened.view(), SelectedDetails).code).toBe(rows[1].code);
+  reopened.toggle("Map");
+  reopened.expectFrame(rows[1]);
   toggle(meta.scenarios[0].label);
   expect(params().get("view")).toBe("table");
   toggle("Share losing");
@@ -272,7 +308,7 @@ test("scenario and measure links keep the search, selection, frame and tab stop"
 });
 
 test("old or missing URL choices are replaced together and valid links reopen", () => {
-  const { view, params } = start(null, "tab=constituencies&scenario=old&measure=missing&view=chart&keep=yes");
+  const { view, params } = start(null, "tab=constituencies&scenario=old&measure=missing&view=chart&constituency=E14000000&keep=yes");
   view();
   active.effect();
   expect(Object.fromEntries(params())).toEqual({
@@ -285,6 +321,78 @@ test("old or missing URL choices are replaced together and valid links reopen", 
   linked.view();
   active.effect();
   expect(linked.params().get("view")).toBe("map");
+});
+
+test("zooming to a region changes the view, not the selection, until the next choice", () => {
+  const { choose, view, map, svg, expectFrame } = start();
+  choose(rows[0]);
+  function picker() {
+    const element = elements(map()).find((e) => e.props.onPick);
+    return element.props;
+  }
+  expect(picker().value).toBe("other");
+  const [region] = picker().places.regions.filter(({ name }) => name === "Scotland");
+  picker().onPick(region.id);
+  expect(svg().viewBox).toBe(region.viewBox.join(" "));
+  expect(picker().value).toBe(region.id);
+  expect(propsOf(view(), SelectedDetails).code).toBe(rows[0].code);
+  picker().onPick("");
+  expect(svg().viewBox).toBe(propsOf(view(), ConstituencyMap).fullViewBox.join(" "));
+  expect(picker().value).toBe("");
+  choose(rows[1]);
+  expectFrame(rows[1]);
+});
+
+test("Back undoes one choice at a time and the page follows it", () => {
+  const { choose, toggle, view, params, steps, back, expectFrame, search } = start();
+  view();
+  active.effect(); // Filling in the first link isn't a step.
+  expect(steps()).toBe(0);
+  choose(rows[0]);
+  choose(rows[1]);
+  toggle(meta.scenarios[1].label);
+  toggle("Share losing");
+  toggle("Table");
+  expect(steps()).toBe(5);
+  toggle("Table"); // Nothing changed.
+  expect(steps()).toBe(5);
+  back();
+  expect(propsOf(view(), ConstituencyMap).measure.id).toBe("share_losing");
+  back();
+  expect(propsOf(view(), ConstituencyMap).measure.id).toBe("average_change");
+  back();
+  expect(propsOf(view(), SelectedDetails).scenario).toBe(meta.scenarios[0]);
+  expectFrame(rows[1]);
+  back();
+  expect(propsOf(view(), SelectedDetails).code).toBe(rows[0].code);
+  expect(search().query).toBe("");
+  expectFrame(rows[0]);
+  back();
+  expect(elements(view()).some((e) => e.type === SelectedDetails)).toBe(false);
+  expect(params().has("constituency")).toBe(false);
+});
+
+test("clearing the selection removes it from the link and moves focus to the search box", () => {
+  const { choose, view, params, search } = start();
+  choose(rows[0]);
+  const focus = mock();
+  search().inputRef.current = { focus };
+  expect(params().get("constituency")).toBe(rows[0].code);
+  elements(view()).find((e) => e.props.children === "Clear").props.onClick();
+  expect(params().has("constituency")).toBe(false);
+  expect(focus).toHaveBeenCalledTimes(1);
+});
+
+test("a search with no match says so beside the map", () => {
+  const { search } = start();
+  const render = instance(ConstituencySearch);
+  const status = (props) => elements(render({ ...search(), ...props })).find((e) => e.props.role === "status");
+  expect(elements(status({ query: "zzz" })).at(-1).props.children).toBe("No constituency matches that search.");
+  for (const query of ["", "synthetic"]) expect(elements(status({ query }))).toHaveLength(1);
+  // The table has its own message.
+  const { toggle, search: tableSearch } = start();
+  toggle("Table");
+  expect(tableSearch().showNoMatch).toBe(false);
 });
 
 test("keyboard selection follows focus, with Home, End, arrows and Escape", () => {
@@ -325,7 +433,8 @@ async function withRelease(run) {
   }
 }
 
-async function expectOnlyLoadError() {
+async function expectOnlyLoadError(reason) {
+  const log = spyOn(console, "error").mockImplementation(() => {});
   const { promise, resolve } = Promise.withResolvers();
   const tab = instance(ConstituencyTab, resolve);
   tab();
@@ -333,22 +442,27 @@ async function expectOnlyLoadError() {
   await promise;
   const failed = tab();
   expect(failed.props.role).toBe("alert");
-  expect(failed.props.children).toContain("Could not show constituency results");
+  expect(failed.props.children).toBe(`Could not show constituency results. ${reason}.`);
+  expect(log).toHaveBeenCalledTimes(1);
+  log.mockRestore();
   expect(elements(failed)).toHaveLength(1);
   cleanup();
 }
 
-test("loads the v2 pair and boundaries and rejects a late invalid result without drawing a partial map", async () => {
+test("loads the v3 pair and boundaries and rejects a late invalid result without drawing a partial map", async () => {
   await withRelease(async (release, files) => {
     const loaded = await loadConstituencies();
     expect(loaded.data.byReform.get("council_tax_swap").constituency.size).toBe(2);
+    // The download is the file that passed the checksum, byte for byte.
+    expect(await loaded.files.csv.text()).toBe(csv);
+    expect(JSON.parse(await loaded.files.meta.text())).toEqual(meta);
     expect(files.sort()).toEqual([
       "constituency/results.csv", "constituency/results.meta.json", "geo/westminster_2024_buc.geo.json",
     ]);
-    release.csv += "constituency,E14001063,council_tax_swap,2026,total_change,3,,,,withheld,disclosure_control,,False,direct,Synthetic East\n";
+    release.csv += csv.split("\n")[1] + "\n";
     release.meta = releaseMeta(release.csv);
-    await expect(loadConstituencies()).rejects.toThrow(/withheld/);
-    await expectOnlyLoadError();
+    await expect(loadConstituencies()).rejects.toThrow(/Duplicate/);
+    await expectOnlyLoadError("Duplicate result");
   });
 });
 
@@ -368,7 +482,7 @@ test("a stale CSV cannot reveal figures withheld in the current release", async 
 
     release.csv = csv;
     await expect(loadConstituencies()).rejects.toThrow(/checksum/);
-    await expectOnlyLoadError();
+    await expectOnlyLoadError("The results don’t match the checksum in their metadata");
   });
 });
 
@@ -379,7 +493,7 @@ test("transition rows have a specific loader error and one general page error", 
     release.csv += region.replace("council_tax_swap", reform) + "\n";
     release.meta = releaseMeta(release.csv);
     await expect(loadConstituencies()).rejects.toThrow(`Unknown reform: ${reform}`);
-    await expectOnlyLoadError();
+    await expectOnlyLoadError(`Unknown reform: ${reform}`);
   });
 });
 
@@ -391,7 +505,7 @@ test("search, table and selection use the boundary names, including seats outsid
     release.meta = releaseMeta(release.csv);
     const loaded = await loadConstituencies();
     const render = instance(ConstituencyView);
-    const view = () => render({ ...loaded, searchParams: new URLSearchParams("view=table") });
+    const view = () => render({ ...loaded, searchParams: new URLSearchParams("view=table"), onNavigate() {} });
     const search = propsOf(view(), ConstituencySearch);
     const table = propsOf(view(), ConstituencyTable);
     expect(search.items.map(({ name }) => name)).toEqual(loaded.map.features.map(({ name }) => name));

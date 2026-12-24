@@ -315,16 +315,62 @@
 
   /* Constituency map */
   .constituency-map-frame {
-    height: min(78vh, 880px);
-    min-height: 420px;
     border: 1px solid var(--pe-color-border-light);
     border-radius: 18px;
-    background: var(--pe-color-bg-secondary);
+    background: var(--pe-color-bg-primary);
     overflow: hidden;
   }
 
-  .constituency-map {
-    height: 100%;
+  .constituency-map-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    border-bottom: 1px solid var(--pe-color-border-light);
+    padding: 8px 10px;
+  }
+
+  .map-place-select {
+    min-width: 0;
+    border: 1px solid var(--pe-color-border-light);
+    border-radius: 8px;
+    background: var(--pe-color-bg-primary);
+    padding: 5px 8px;
+    font-size: var(--pe-font-size-sm);
+  }
+
+  /* The London inset sits beside the map, or below it on a phone, so it never
+     covers a seat. */
+  .constituency-map-panels {
+    display: grid;
+    align-items: start;
+  }
+
+  .constituency-map-main {
+    height: min(78vh, 880px);
+    min-height: 420px;
+    width: 100%;
+  }
+
+  .constituency-inset {
+    border-top: 1px solid var(--pe-color-border-light);
+    padding: 10px;
+  }
+
+  @media (min-width: 640px) {
+    .constituency-map-panels {
+      grid-template-columns: minmax(0, 1fr) minmax(220px, 45%);
+    }
+
+    .constituency-map-main {
+      border-right: 1px solid var(--pe-color-border-light);
+    }
+
+    .constituency-inset {
+      margin: 10px;
+      border: 1px solid var(--pe-color-border-light);
+      border-radius: 12px;
+    }
   }
 
   .constituency-path {
@@ -444,7 +490,23 @@
     border-bottom: 1px solid color-mix(in srgb, var(--pe-color-border-light) 70%, transparent);
   }
 
-  .constituency-table tr.selected {
+  /* Keep names in view when the table scrolls sideways. */
+  .constituency-table tr > :first-child {
+    position: sticky;
+    left: 0;
+    background: var(--pe-color-bg-primary);
+  }
+
+  .constituency-table thead tr > :first-child {
+    z-index: 2;
+  }
+
+  .constituency-table tbody tr:hover > :first-child {
+    background: var(--pe-color-bg-secondary);
+  }
+
+  .constituency-table tr.selected,
+  .constituency-table tr.selected > :first-child {
     background: color-mix(in srgb, var(--pe-color-primary-50) 78%, var(--pe-color-bg-primary));
   }
 

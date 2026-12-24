@@ -18,6 +18,11 @@ export default function MethodologyTab({ data }) {
           near the budget-neutral range. All figures are for the 2026-27
           fiscal year.
         </p>
+        <p className="mt-4 text-sm leading-7 text-slate-600">
+          This page describes the older model run behind the Reform and Land
+          baseline tabs. The Constituencies tab uses a different run, and says
+          there what each swap covers.
+        </p>
       </div>
 
       <div className="grid gap-8 xl:grid-cols-3">

@@ -101,6 +101,14 @@ export function viewBoxForFeature(feature, fullViewBox, minSize = 400, margin = 
   return [cx - width / 2, cy - height / 2, width, height];
 }
 
+// A viewBox that fits several constituencies with a small margin.
+export function viewBoxForFeatures(features, margin = 0.06) {
+  const [x0, y0, x1, y1] = [Math.min, Math.min, Math.max, Math.max].map((pick, i) =>
+    pick(...features.map((feature) => feature.bbox[i])));
+  const pad = Math.max(x1 - x0, y1 - y0) * margin;
+  return [x0 - pad, y0 - pad, x1 - x0 + 2 * pad, y1 - y0 + 2 * pad];
+}
+
 // Zoom a viewBox about its centre; factor < 1 zooms in. The result never
 // shows more than the full map.
 export function zoomViewBox(viewBox, factor, fullViewBox) {
