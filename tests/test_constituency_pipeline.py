@@ -147,7 +147,21 @@ def test_cli_records_the_stamp_duty_method_in_the_table_and_file_name(
         f"{stem}-{method}.table.json": method for method in ("annualised", "drawn")
     }
 
+    totals = {
+        path.name: json.loads(path.read_text()).get("main_home_sdlt_totals_gbp")
+        for path in output.iterdir()
+    }
+    assert totals == {
+        f"{stem}-annualised.table.json": {"annualised": pytest.approx(7_000), "drawn": 10_000},
+        f"{stem}-drawn.table.json": None,
+    }
+
     column = "main_residence_purchase_probability"
+    households = mocked_engine.households
+    mocked_engine.households = households.assign(**{column: 0.05 * (households[column] > 0)})
+    assert cli.main(args) == 2
+    assert "--allow-sdlt-gap" in capsys.readouterr().err
+    assert cli.main([*args, "--allow-sdlt-gap"]) == 0
     mocked_engine.households = mocked_engine.households.drop(columns=column)
     assert cli.main(args) == 2
     assert column in capsys.readouterr().err

@@ -57,7 +57,7 @@ def test_household_liability_mask_does_not_apply_to_shareholders():
     reformed = SyntheticDutyRun(reformed=True)
     np.testing.assert_array_equal(drawn_residential_sdlt(baseline), [14, 4, 0])
     np.testing.assert_array_equal(residential_corporate_sdlt(baseline), [15, 15, 30])
-    check_sdlt_reform(baseline, reformed)
+    check_sdlt_reform(baseline, reformed, "drawn")
 
 
 @pytest.mark.parametrize(
@@ -77,7 +77,7 @@ def test_any_changed_non_residential_or_remaining_residential_charge_fails(varia
     reformed = SyntheticDutyRun(reformed=True)
     reformed.values[variable][2] += 1
     with pytest.raises(ValueError, match=variable):
-        check_sdlt_reform(SyntheticDutyRun(), reformed)
+        check_sdlt_reform(SyntheticDutyRun(), reformed, "drawn")
 
 
 def main_home_run(**changes):
@@ -86,13 +86,14 @@ def main_home_run(**changes):
         "sdlt_liable": [1, 1, 1, 1],
         "sdlt_on_residential_property_transactions": [100, 170, 40, 0],
         "main_residential_property_purchased": [9, 9, 9, 0],
+        "main_residence_value": [9, 9, 9, 9],
         "main_residential_property_purchased_is_first_home": [0, 0, 1, 1],
         "additional_residential_property_purchased": [0, 5, 0, 0],
         "main_residence_sdlt_if_first_purchase": [40, 40, 40, 40],
         "main_residence_sdlt_if_other_purchase": [100, 100, 100, 100],
-        "main_residence_purchase_probability": [0, 0, 0.5, 1],
+        "main_residence_purchase_probability": [0.5, 0.5, 0.5, 1],
         "main_residence_first_purchase_share": [0, 0, 1, 0.5],
-        "annualised_main_residence_sdlt": [0, 0, 20, 70],
+        "annualised_main_residence_sdlt": [50, 50, 20, 70],
         **changes,
     }
     run = SyntheticDutyRun()
@@ -101,17 +102,33 @@ def main_home_run(**changes):
     return run
 
 
+def split(run):
+    everyone = np.ones(4, dtype=bool)
+    return main_home_sdlt(run, everyone, everyone, np.ones(4))
+
+
 def test_the_drawn_main_home_charge_leaves_out_second_homes():
-    drawn, annualised = main_home_sdlt(main_home_run(), np.ones(4, dtype=bool))
-    np.testing.assert_array_equal(drawn, [100, 100, 40, 0])
-    np.testing.assert_array_equal(annualised, [0, 0, 20, 70])
+    result = split(main_home_run())
+    np.testing.assert_array_equal(result.drawn, [100, 100, 40, 0])
+    np.testing.assert_array_equal(result.annualised, [50, 50, 20, 70])
+    assert result.totals == {"annualised": 190, "drawn": 240}
 
 
 @pytest.mark.parametrize("purchases", [[101, 170, 40, 0], [100, 99, 40, 0], [100, 170, 40, 1]])
 def test_a_purchase_charge_that_does_not_split_stops_the_run(purchases):
     run = main_home_run(sdlt_on_residential_property_transactions=purchases)
     with pytest.raises(ValueError, match="doesn't split"):
-        main_home_sdlt(run, np.ones(4, dtype=bool))
+        split(run)
+
+
+def test_a_price_other_than_the_value_stops_the_run_beside_a_second_home():
+    # The second buyer also bought a second home, so the charge alone looks fine.
+    with pytest.raises(ValueError, match="must be its value"):
+        split(main_home_run(main_residential_property_purchased=[9, 8, 9, 0]))
+    # A price where stamp duty doesn't apply makes no difference.
+    split(main_home_run(
+        main_residential_property_purchased=[9, 9, 9, 7], sdlt_liable=[1, 1, 1, 0]
+    ))
 
 
 def test_the_reform_must_zero_the_annualised_charge():
@@ -127,7 +144,7 @@ def test_incorrect_corporate_reform_fails_even_if_the_household_total_looks_righ
     reformed = SyntheticDutyRun(reformed=True)
     reformed.revenues = revenues
     with pytest.raises(ValueError, match="residential corporate SDLT"):
-        check_sdlt_reform(SyntheticDutyRun(), reformed)
+        check_sdlt_reform(SyntheticDutyRun(), reformed, "drawn")
 
 
 def test_unexplained_household_and_corporate_charges_cannot_enter_the_rate():

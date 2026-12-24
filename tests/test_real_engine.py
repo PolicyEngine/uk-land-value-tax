@@ -154,7 +154,8 @@ def release_of(data_file):
 def test_each_scenario_completes_and_balances(data_file, scenario, method):
     result = simulate(
         release_of(data_file), SCENARIOS[scenario], year=2025, home_land_factor=0.933,
-        sdlt_method=method,
+        # So few households can't show how far apart the two totals should be.
+        sdlt_method=method, allow_sdlt_gap=True,
     )
     change = result.arrays["reform_net_income"] - result.arrays["baseline_net_income"]
     assert abs(result.arrays["weight"] @ change) < 1e-5 * result.swap.revenue_replaced
@@ -305,7 +306,7 @@ def test_the_council_tax_swap_ignores_the_purchase_inputs(tmp_path):
 
 def test_a_main_home_bought_at_another_price_stops_the_annualised_swap(tmp_path):
     prices = BUYERS["property_purchased"] * 350_000.0
-    with pytest.raises(ValueError, match="doesn't split into main and additional homes"):
+    with pytest.raises(ValueError, match="must be its value"):
         swap_buyers(
             tmp_path / "buyers.h5", BUYERS.assign(main_residential_property_purchased=prices)
         )
