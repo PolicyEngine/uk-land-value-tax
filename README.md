@@ -64,11 +64,11 @@ bun run test
 
 ### Constituency map
 
-The **Constituencies** tab reads the static scenarios in `dashboard/public/data/constituency/results.csv` and their metadata in `results.meta.json`. Transition designs belong in a separate `transitions.csv`. Links retain the selected scenario, measure and view, for example `?tab=constituencies&scenario=council_tax_swap&measure=share_gaining&view=table`.
+The **Constituencies** tab reads the static scenarios in `dashboard/public/data/constituency/results.csv` and their metadata in `results.meta.json`. Transition designs belong in a separate `transitions.csv`. Links retain the selected scenario, measure, view and constituency, for example `?tab=constituencies&scenario=council_tax_swap&measure=share_losing&view=table&constituency=E14001063`. The tab links to both files, saved exactly as published. While the data is invented, the saved names end in `-INVENTED-DATA`.
 
 The [July 2024 boundaries](dashboard/public/data/geo/README.md) supply constituency names. A [region lookup](dashboard/src/lib/constituency/README.md) links each seat to its region. Results cover 632 constituencies, 11 regions and Great Britain (`K03000001`). Constituencies have overall results only. Regions and Great Britain also have income and wealth groups, so selecting a constituency shows its region's groups. The reader also accepts Great Britain's tenure and age results, which the page doesn't show yet. Income and wealth tenths use UK-wide ranks. The 18 Northern Ireland seats appear as “Not modelled” because the scenarios exclude domestic rates.
 
-The committed examples are synthetic. The metadata sets `"illustrative": true` to show the banner in both views. The browser checks the SHA-256 digest of the original CSV bytes against `results_sha256` before decoding them. It reads version 3 of the format and validates the whole release before displaying figures, including names, share triplets and that every level is complete. The map and table use the published intervals and withholding decisions.
+The committed examples are synthetic. The metadata sets `"illustrative": true` to show the invented-data banner in both views and the label inside the map. The browser checks the SHA-256 digest of the original CSV bytes against `results_sha256` before decoding them. It reads version 3 of the format and validates the whole release before displaying figures, including names, share triplets and that every level is complete. The map and table use the published intervals and withholding decisions.
 
 Great Britain's average change is always withheld in the file, because gains and losses cancel out. When a scenario's metadata has `"revenue_neutral": true`, the page says that the average is zero.
 
