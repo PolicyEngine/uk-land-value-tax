@@ -74,6 +74,20 @@ POLICYENGINE_UK_DATA_ROOT=/path/to/policyengine-uk-data \
 
 The Python pipeline writes `data/lvt_results.json`, and `--sync-dashboard` also updates `dashboard/public/data/lvt_results.json`.
 
+### Land values by local authority
+
+[PolicyEngine/microcosm](https://github.com/PolicyEngine/microcosm) estimates land values for local authorities in England and Wales. This command reads its file at a pinned commit, checks it and writes it as flat files. It estimates nothing itself.
+
+```bash
+uv run uk-land-value-tax-land-dataset --download --output-dir out/land
+```
+
+- `land_by_local_authority.csv` has one row per authority, with home, land and building values.
+- `land_by_local_authority_alternatives.csv` has land values under each of Microcosm's settings.
+- `metadata.json` records the source, the options used and what each column means. It marks the files as a draft.
+
+Use `--input PATH` instead of `--download` for a local copy. The command stops if the file isn't the pinned one, unless you pass `--allow-unpinned`. `--settings`, `--lower-level`, `--round-gbp` and `--include-comparison` change what the files hold; `--help` explains them. Don't commit the output.
+
 ## Deployment
 
 The dashboard is deployed on [Vercel](https://vercel.com) and updates automatically on pushes to `main`. The Vercel project is configured with:
