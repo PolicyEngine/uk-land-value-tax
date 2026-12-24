@@ -632,7 +632,7 @@ def test_seat_counts_follow_coverage_and_add_up():
 # Invented figures that agree with each other and with the comparisons in the text.
 INVENTED = {
     "resCtRate": 2, "resLandBase": 3, "resCtRevenue": 60, "resCtSdltRate": 3, "resSdltRevenue": 30,
-    "resSdltHouseholdRevenue": 20, "resSdltCompanyRevenue": 10, "resDeferralPaid": 50, "resDeferralFirstYear": 10,
+    "resSdltHouseholdRevenue": 20, "resSdltCompanyRevenue": 10,
     "resCtRateRouteB": 4, "resCtSdltRateRouteB": 5, "resSensCostHighRate": 2,
     "resValueHomesEW": 4, "resLandHomesEW": 2, "resLandValueRatio": 0.5, "resLandHomesEWRouteB": 1,
     "resLandHouseholdPctSector": 120, "resLandHouseholdPctSectorRouteB": 110,
@@ -659,10 +659,9 @@ def test_figures_that_agree_pass_and_every_check_is_exercised():
 
 
 @pytest.mark.parametrize(("changes", "message"), [
-    ({"resCtRevenue": 61.5, "resDeferralPaid": 51.5}, "resCtRevenue does not equal resCtRate times resLandBase"),
+    ({"resCtRevenue": 61.5}, "resCtRevenue does not equal resCtRate times resLandBase"),
     ({"resCtSdltRate": 2.9}, r"resCtRevenue plus resSdltRevenue does not equal resCtSdltRate"),
     ({"resSdltCompanyRevenue": 11}, "resSdltCompanyRevenue does not equal resSdltRevenue"),
-    ({"resDeferralPaid": 60}, "resDeferralFirstYear does not equal resCtRevenue"),
     ({"resLandValueRatio": 0.6}, "resLandHomesEW does not equal resLandValueRatio"),
     ({"resSeatsWithheld": 630}, "add up to 631, not the 632 modelled"),
     *(({low: INVENTED.get(high, 1)} if isinstance(low, str) else {high: low},
@@ -749,6 +748,18 @@ def test_table_shares_cannot_pass_the_total_beyond_rounding(gaining, losing, all
             build(data)
 
 
+@pytest.mark.parametrize(("lo", "hi", "allowed"), [(-50, -30, True), (-40, -40, True), (-39, -30, False), (-50, -41, False)])
+def test_an_estimate_lies_within_its_interval(lo, hi, allowed):
+    table = synthetic_table()
+    table["rows"][0]["values"][0] = {"tier": "reported", "value": -40, "lo": lo, "hi": hi}
+    data = synthetic_final_results(resTabIncomeDecile=table)
+    if allowed:
+        assert build(data)
+    else:
+        with pytest.raises(mm.ResultsError, match="invalid interval"):
+            build(data)
+
+
 def test_deferral_tables_keep_the_common_signs_and_say_what_they_count():
     pays_less = {"tier": "reported", "value": 40, "lo": 30, "hi": 50}
     share = {"tier": "reported", "value": 0.2, "lo": 0.1, "hi": 0.3}
@@ -776,6 +787,13 @@ def test_national_shares_include_households_seeing_no_change():
     table["rows"][0]["values"][2] = cell
     with pytest.raises(mm.ResultsError, match="more than one"):
         build(synthetic_final_results(resTabUK=table))
+    for share, refused in ((0.333, False), (0.3, True)):
+        table["rows"][0]["values"] = [{**cell, "value": share, "lo": 0}] * 3
+        if refused:
+            with pytest.raises(mm.ResultsError, match="less than one"):
+                build(synthetic_final_results(resTabUK=table))
+        else:
+            assert build(synthetic_final_results(resTabUK=table))
 
 
 names = st.from_regex(r"res[A-Z][A-Za-z]{0,12}", fullmatch=True)

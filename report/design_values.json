@@ -1,12 +1,12 @@
 {
   "more than £1 a year": "Design setting: CHANGE_THRESHOLD_GBP in src/uk_land_value_tax/constituency.py (PolicyEngine/uk-land-value-tax#29).",
   "caps this at 90 per cent of": "Design setting: Microcosm's land_cap_share (PolicyEngine/microcosm#2115).",
-  "it removed 3.4 per cent of the land under owner-occupied homes in England and Wales. London accounted for over half of the land removed": {
+  "it removed 3.4 per cent of the land, and over half of the land removed was in London": {
     "reason": "Sourced: the shares of owners' land the cap removed, and of that land in London, in dense build 2, reading 3 (PolicyEngine/microcosm#2123, comment 7916979674).",
     "microcosm_release": "uk-local-candidate-f100-s42-20261219T095552Z-512d2059"
   },
-  "came to 61 per cent of the published total for 2024–25. Scottish bills before the reduction were close to the published total": {
-    "reason": "Sourced: Scotland's modelled reduction and bills over the published ones in dense build 2, reading 5 (PolicyEngine/microcosm#2123, comment 7916979674).",
+  "came to 61 per cent of the published total": {
+    "reason": "Sourced: Scotland's modelled reduction over the published one in dense build 2, reading 5 (PolicyEngine/microcosm#2123, comment 7916979674).",
     "microcosm_release": "uk-local-candidate-f100-s42-20261219T095552Z-512d2059"
   },
   "above 10 per cent of household net income": {

@@ -299,7 +299,6 @@ TOTALS = (
     (("resCtRevenue",), ("resCtRate", "resLandBase"), 10),
     (("resCtRevenue", "resSdltRevenue"), ("resCtSdltRate", "resLandBase"), 10),
     (("resSdltHouseholdRevenue", "resSdltCompanyRevenue"), ("resSdltRevenue",), 1),
-    (("resDeferralPaid", "resDeferralFirstYear"), ("resCtRevenue",), 1),
     (("resLandHomesEW",), ("resLandValueRatio", "resValueHomesEW"), 1),
 )
 # Comparisons the text makes in words: the first figure must be below the second.

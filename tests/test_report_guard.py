@@ -51,6 +51,7 @@ def test_allowance_is_exact_used_once_and_explained():
     "Smith (1998), Li (2025a,b) and Jones (2026).",
     "Section 2.3, Table 11, Figure 1, Equation (5), page 19.",
     "Version 2.7.3rc1 and v3.1.0.",
+    "The proposal in D13 in issue 20.",
     "The lower group covers tenths 1 to 3, the middle group covers 4 to 7 "
     "and the upper group covers 8 to 10.",
     "References\nSmith (2025). Vol. 9, issue 4, pp. 32–50. Report No. 700.",
@@ -67,6 +68,7 @@ def test_explained_numbers(text):
     "12 households", "0.783", "10 to 1", "18 seats",
     "£2025", "2026 bps", "2026p", "2026 pp", "in pounds: 7315", "GBP: 7314",
     "Table 1: Change\nNorth  1  5  10", "Report 900", "References\nMicrocosm draft 2115.", "References\nSmith (2024). Gain 7314.",
+    "D13 gains in issue 21", "D7 in issue 200", "13 in issue 20",
     "The figure 0.78", "Figure 47.6", "A table 0.37", "Section 0.56",
 ])
 def test_similar_looking_results_are_not_exceptions(text):
