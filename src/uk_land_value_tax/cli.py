@@ -10,6 +10,7 @@ from .pipeline import (
     DEFAULT_YEAR,
     generate_results_file,
 )
+from .sdlt import DEFAULT_SDLT_METHOD, SDLT_METHODS
 from .simulate import DEFAULT_NORTHERN_IRELAND, NORTHERN_IRELAND_OPTIONS
 from .swap import DEFAULT_LAND_VARIABLE, LVT_RATE_PARAMETERS, SCENARIOS
 
@@ -69,6 +70,14 @@ def build_parser() -> argparse.ArgumentParser:
     constituencies.add_argument(
         "--scenario", choices=sorted(SCENARIOS), default="A",
         help="A replaces council tax. B also replaces residential stamp duty land tax.",
+    )
+    constituencies.add_argument(
+        "--sdlt-method", choices=SDLT_METHODS, default=DEFAULT_SDLT_METHOD,
+        help=(
+            "How scenario B measures stamp duty on main homes. annualised charges each "
+            "owner the tax on their home times their yearly chance of buying it. drawn "
+            "charges the households marked as this year's buyers the whole tax."
+        ),
     )
     constituencies.add_argument(
         "--output-dir", type=Path, default=Path(".internal/constituency"),
@@ -137,6 +146,7 @@ def run_constituencies(args: argparse.Namespace) -> int:
             land_variable=args.land_variable,
             northern_ireland=args.northern_ireland,
             home_land_factor=args.home_land_factor,
+            sdlt_method=args.sdlt_method,
         )
     except (ValueError, ReleaseVerificationError, NotImplementedError) as error:
         print(f"error: {error}", file=sys.stderr)
