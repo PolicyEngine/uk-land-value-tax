@@ -9,13 +9,20 @@ reader could work out by adding or subtracting published ones.
 * Regions and Great Britain also get income and wealth groups.
 * Great Britain also gets income and wealth tenths, tenure and age.
 
+Each area gets the average change, the relative change and the share losing. The
+shares gaining and seeing no change are left out everywhere, as few households
+see no change in most areas. With both, a reader could work that share out, so
+each of the three would need enough households. With one share, only the
+households losing and all the others do. A total with all three shares would
+give the missing ones away by subtraction, so regions and Great Britain leave
+them out too.
+
 Withheld figures can still add up to something a reader can work out. Within a
 total, that is the total less the published areas. Withheld totals can be known
 together too, as Great Britain less the published ones. Groups within regions
 add up both by region and by group, so there a reader can combine several
 totals. Every such sum must pass the same rules as a single figure, on both
-sides of a share. The share seeing no change is checked the same way, because
-it is what gaining and losing leave.
+sides of a share.
 
 Each swap is revenue neutral, so everyone knows that Great Britain's average
 change is zero. The checks count that figure as known. Otherwise the layer
@@ -59,7 +66,6 @@ from policyengine.disclosure.schema import (
     CHANGE_OUTCOMES,
     FAMILIES,
     FAMILY_CHANGE,
-    FAMILY_GAINING,
     FAMILY_LOSING,
     RECOVERABLE_PARENT,
     RECOVERABLE_REMAINDER,
@@ -305,9 +311,8 @@ class _Checks:
     def for_lone_figures(self):
         """A second figure wherever one stands alone in a total.
 
-        The layer withholds one side of a split between gaining and losing
-        when few households see no change, but doesn't check that side
-        against the total it adds up to.
+        The layer allows that if the figure passes the rules by itself. But it
+        is withheld to protect another, which subtraction would then undo.
         """
         for (level, _), groups in self.children.items():
             for run_level, *run in self.by_run:
@@ -495,7 +500,9 @@ class _Checks:
     def settle(self, extra=lambda: ()) -> None:
         while True:
             findings = [
-                finding for _, release in self.releases for finding in release.check()
+                finding for _, release in self.releases
+                # A release forgets its findings once a figure in it is withheld.
+                for finding in (release.check() if release.findings is None else release.findings)
                 if finding.blocking
             ]
             if findings:
@@ -516,7 +523,7 @@ def build_table(
     constituency_names: Mapping[str, str] | None = None,
     settings: DisclosureSettings | None = None,
 ) -> tuple[pd.DataFrame, dict]:
-    """The public rows, and the layer's estimates by level and scenario.
+    """The public rows, and the layer's estimates by level, scenario and family.
 
     The estimates hold unrounded figures. Never write them to a public file.
     """
@@ -544,7 +551,7 @@ def build_table(
     settings = (settings or DisclosureSettings()).revalidated()
     weights = arrays["weight"][order]
     sources = np.unique(arrays["source_household_id"][order].astype(str), return_inverse=True)[1]
-    estimates, changes = [], {}
+    estimates, losing, changes = [], [], {}
     for result in results:
         change = (result.arrays["reform_net_income"] - arrays["baseline_net_income"])[order]
         changes[result.swap.scenario.id] = np.where(
@@ -553,34 +560,34 @@ def build_table(
     for level, codes in labels.items():
         areas = AreaWeights.from_labels(codes, weights)
         for result in results:
-            estimates.append(estimate_change(
-                level=level,
-                reform=result.swap.scenario.id,
-                year=year,
-                areas=areas,
-                source_ids=arrays["source_household_id"][order],
-                baseline=arrays["baseline_net_income"][order],
-                reformed=result.arrays["reform_net_income"][order],
-                settings=settings,
-            ))
+            baseline = arrays["baseline_net_income"][order]
+            # The layer withholds the share losing where few see no change, as
+            # it would show all three shares. So for the share, count everyone
+            # who doesn't lose as unchanged. The amount lost is a placeholder.
+            loses = changes[result.swap.scenario.id] < 0
+            for kind, reformed in (
+                (estimates, result.arrays["reform_net_income"][order]),
+                (losing, baseline - 2 * settings.change_tolerance * loses),
+            ):
+                kind.append(estimate_change(
+                    level=level,
+                    reform=result.swap.scenario.id,
+                    year=year,
+                    areas=areas,
+                    source_ids=arrays["source_household_id"][order],
+                    baseline=baseline,
+                    reformed=reformed,
+                    settings=settings,
+                ))
 
-    share_families = tuple(family for family in FAMILIES if family != FAMILY_CHANGE)
     ids = [result.swap.scenario.id for result in results]
-    shares = _Checks(estimates, labels, nestings, share_families, settings, [set(labels)])
-    # Gaining and losing together give the share that sees no change.
-    unchanged = [
-        ((each, FAMILY_LOSING), (each, FAMILY_GAINING), (changes[each] == 0).astype(float))
-        for each in ids
+    shares = _Checks(losing, labels, nestings, (FAMILY_LOSING,), settings, [set(labels)])
+    # The households losing and all the others must both pass, as in one figure.
+    sides = [
+        ((each, FAMILY_LOSING), (each, FAMILY_LOSING), side.astype(float))
+        for each in ids for side in (changes[each] < 0, changes[each] >= 0)
     ]
-    # Each share must pass on both sides, as a single one does.
-    own = [
-        ((each, family), (each, family), side.astype(float))
-        for each in ids
-        for family, inside in ((FAMILY_GAINING, changes[each] > 0),
-                               (FAMILY_LOSING, changes[each] < 0))
-        for side in (inside, ~inside)
-    ]
-    shares.settle(lambda: shares.for_sums(weights, sources, [*unchanged, *own]))
+    shares.settle(lambda: shares.for_sums(weights, sources, sides))
     differences = {}
     for first, second in combinations(results, 2):
         pair = first.swap.scenario.id, second.swap.scenario.id
@@ -624,7 +631,9 @@ def build_table(
     share_rows, average_rows = shares.rows(), averages.rows()
     is_average = share_rows["outcome"].isin(CHANGE_OUTCOMES)
     frame = pd.concat([
-        share_rows.loc[~is_average | (share_rows["level"] == "national")],
+        share_rows.loc[share_rows["outcome"] == FAMILY_LOSING],
+        # Great Britain's average, withheld as the checks above don't cover it.
+        share_rows.loc[is_average & (share_rows["level"] == "national")],
         average_rows.loc[
             average_rows["outcome"].isin(CHANGE_OUTCOMES)
             & ~average_rows["reform"].isin(differences)
@@ -636,7 +645,10 @@ def build_table(
     lookup = {**names, **REGION_NAMES, **NATIONAL_NAMES}
     areas = frame["area_code"].str.partition("|")[0]
     frame["area_name"] = areas.map(lookup).fillna(areas)
-    return frame, {(e.level, e.reform): e for e in estimates}
+    return frame, {
+        (each.level, each.reform, family): each
+        for family, kind in ((FAMILY_CHANGE, estimates), (FAMILY_LOSING, losing)) for each in kind
+    }
 
 
 def seat_group_support(results: Sequence[SimulationResult]) -> list[dict]:
@@ -662,10 +674,9 @@ def seat_group_support(results: Sequence[SimulationResult]) -> list[dict]:
     rows = []
     for result in results:
         change = result.arrays["reform_net_income"] - arrays["baseline_net_income"]
-        gains, loses = change > CHANGE_THRESHOLD_GBP, change < -CHANGE_THRESHOLD_GBP
+        loses = change < -CHANGE_THRESHOLD_GBP
         measures = {
-            "average_change": [gains | loses],
-            "share_gaining": [gains, ~gains],
+            "average_change": [np.abs(change) > CHANGE_THRESHOLD_GBP],
             "share_losing": [loses, ~loses],
         }
         for measure, sides in measures.items():
