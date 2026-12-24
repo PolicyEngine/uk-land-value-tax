@@ -1,15 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { palette } from "@policyengine/ui-kit";
-import { DIVERGING_GRAY_TEAL, interpolateColor } from "@policyengine/ui-kit/charts";
-import { colors } from "@policyengine/ui-kit/legacy/tokens/colors";
+import { DIVERGING_GRAY_TEAL } from "@policyengine/ui-kit/charts";
 import { renderToStaticMarkup } from "react-dom/server";
 import MapLegend from "../src/components/constituency/MapLegend.jsx";
-import { MapPatterns } from "../src/components/constituency/ConstituencyMap.jsx";
+import { LondonInset, MapPatterns } from "../src/components/constituency/ConstituencyMap.jsx";
 import {
-  buildColorScale,
+  classesFor,
   classifyRow,
-  computeDomain,
-  DIVERGING_COLORS,
+  classOf,
+  colorFor,
   fillForRow,
   NO_DATA_DOTS,
   NO_DATA_FILL,
@@ -17,31 +15,17 @@ import {
   NOT_MODELLED_FILL,
   NOT_MODELLED_PATTERN_ID,
   NOT_MODELLED_STRIPES,
-  niceCeiling,
-  SEQUENTIAL_COLORS,
+  PALETTES,
   WITHHELD_FILL,
   WITHHELD_HATCH,
   WITHHELD_PATTERN_ID,
 } from "../src/lib/constituency/colorScale.js";
 import { FALLBACK_MAP_HEIGHT_PX, unitsPerPixel } from "../src/lib/constituency/geometry.js";
 import { getMeasure, LAND_MEASURE, MAP_MEASURES } from "../src/lib/constituency/measures.js";
+import { closestPair, colorDistance, VISIONS } from "./colorDistance.js";
 
-const lower = (hex) => hex.toLowerCase();
-
-function rgb(hex) {
-  const h = hex.replace("#", "");
-  return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16));
-}
-
-function distance(a, b) {
-  const [x, y] = [rgb(a), rgb(b)];
-  return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]);
-}
-
-// 1,001 colours along each map scale.
-function scaleSamples(stops) {
-  return Array.from({ length: 1001 }, (_, i) => interpolateColor(i / 1000, 0, 1, stops));
-}
+const average = getMeasure("average_change");
+const losing = getMeasure("share_losing");
 
 function row(code, values = {}, withheld = false) {
   const area = { code, name: code };
@@ -51,32 +35,95 @@ function row(code, values = {}, withheld = false) {
   return area;
 }
 
-describe("palette", () => {
-  test("comes from the ui-kit", () => {
-    expect(DIVERGING_COLORS).toEqual(DIVERGING_GRAY_TEAL);
-    const teal = Object.values(palette.teal).map(lower);
-    for (const color of SEQUENTIAL_COLORS) {
-      expect(teal).toContain(lower(color));
-    }
-    const gray = Object.values(palette.gray).map(lower);
-    expect(lower(NO_DATA_DOTS.background)).toBe(lower(colors.white));
-    expect(gray).toContain(lower(NO_DATA_DOTS.dot));
-    expect(gray).toContain(lower(WITHHELD_HATCH.background));
-    expect(gray).toContain(lower(WITHHELD_HATCH.stroke));
+// Whether a colour has more red than blue, or the other way round.
+function warmth(hex) {
+  return parseInt(hex.slice(1, 3), 16) - parseInt(hex.slice(5, 7), 16);
+}
+
+describe("colours", () => {
+  test("orange always means losing and blue always means gaining", () => {
+    for (const color of [...PALETTES.change.slice(0, 4), ...PALETTES.losing]) expect(warmth(color)).toBeGreaterThan(30);
+    for (const color of [...PALETTES.change.slice(5), ...PALETTES.gaining]) expect(warmth(color)).toBeLessThan(-30);
+    for (const color of [PALETTES.change[4], ...PALETTES.noChange]) expect(warmth(color)).toBe(0);
+    expect(MAP_MEASURES.map((m) => [m.id, m.palette])).toEqual([
+      ["average_change", "change"],
+      ["relative_change", "change"],
+      ["share_gaining", "gaining"],
+      ["share_losing", "losing"],
+      ["share_no_change", "noChange"],
+    ]);
   });
 
-  test("the toggle offers the five published measures, two diverging", () => {
-    expect(MAP_MEASURES.map((m) => m.id)).toEqual([
-      "average_change",
-      "relative_change",
-      "share_gaining",
-      "share_losing",
-      "share_no_change",
+  test.each(VISIONS)("every pair in a legend can be told apart with %s vision", (vision) => {
+    for (const colors of Object.values(PALETTES)) {
+      expect(closestPair(colors, vision)).toBeGreaterThan(9);
+    }
+  });
+
+  test("the grey and teal scale this replaced could not be told apart by everyone", () => {
+    expect(closestPair(DIVERGING_GRAY_TEAL, "protan")).toBeLessThan(6);
+  });
+
+  test("the smallest class still shows against the white map background", () => {
+    for (const colors of Object.values(PALETTES)) {
+      for (const color of colors) expect(colorDistance(color, "#FFFFFF", "normal")).toBeGreaterThan(7);
+    }
+  });
+});
+
+describe("classes", () => {
+  test("changes are neutral around zero and symmetric, with open ends", () => {
+    const { change } = PALETTES;
+    for (const [value, index] of [
+      [-99999, 0], [-1000, 0], [-994, 1], [-500, 1], [-200, 2], [-50, 3], [-44, 4],
+      [0, 4], [44, 4], [50, 5], [200, 6], [500, 7], [994, 7], [1000, 8], [99999, 8],
+    ]) {
+      expect(classOf(value, average)).toBe(index);
+      expect(colorFor(value, average)).toBe(change[index]);
+    }
+  });
+
+  test("the colour follows the rounded figure on screen", () => {
+    expect(average.format(-46)).toBe("−£50");
+    expect(classesFor(average)[classOf(-46, average)].label).toBe("Lose £50 to £200");
+    expect(losing.format(0.248)).toBe("25%");
+    expect(classesFor(losing)[classOf(0.248, losing)].label).toBe("25% to 50%");
+  });
+
+  test("shares run from pale to dark", () => {
+    expect([0, 0.09, 0.1, 0.25, 0.5, 0.75, 1].map((value) => classOf(value, losing))).toEqual([0, 0, 1, 2, 3, 4, 4]);
+  });
+
+  test("cut-offs don't depend on the figures, so both swaps share them", () => {
+    expect(average.cuts).toEqual([50, 200, 500, 1000]);
+    expect(losing.cuts).toEqual(getMeasure("share_gaining").cuts);
+    expect(classesFor(average).map(({ label }) => label)).toEqual([
+      "Lose £1,000 or more", "Lose £500 to £1,000", "Lose £200 to £500", "Lose £50 to £200",
+      "Change of less than £50",
+      "Gain £50 to £200", "Gain £200 to £500", "Gain £500 to £1,000", "Gain £1,000 or more",
     ]);
-    expect(MAP_MEASURES.filter((m) => m.scale === "diverging").map((m) => m.id)).toEqual([
-      "average_change",
-      "relative_change",
+    expect(classesFor(getMeasure("relative_change")).map(({ label }) => label).slice(4)).toEqual([
+      "Change of less than 0.1%", "Gain 0.1% to 0.5%", "Gain 0.5% to 1%", "Gain 1% to 2%", "Gain 2% or more",
     ]);
+    expect(classesFor(losing).map(({ label }) => label)).toEqual([
+      "Under 10%", "10% to 25%", "25% to 50%", "50% to 75%", "75% or more",
+    ]);
+  });
+
+  test.each([...MAP_MEASURES, LAND_MEASURE])("$id has a colour for every class", (measure) => {
+    expect(PALETTES[measure.palette]).toHaveLength(measure.cuts.length * (measure.palette === "change" ? 2 : 1) + 1);
+    // Every cut-off survives the rounding, so its label is exact.
+    for (const cut of measure.cuts) expect(measure.round(cut)).toBe(cut);
+  });
+});
+
+describe("rounding on screen", () => {
+  test.each([
+    ["average_change", [-333, "−£330"], [355, "+£360"], [-355, "−£360"], [4, "£0"], [-4, "£0"], [12345, "+£12,350"]],
+    ["relative_change", [-0.0355, "−3.6%"], [0.0333, "+3.3%"], [-0.0004, "0%"]],
+    ["share_losing", [0.554, "55%"], [0.005, "1%"], [1, "100%"]],
+  ])("%s", (id, ...cases) => {
+    for (const [value, text] of cases) expect(getMeasure(id).format(value)).toBe(text);
   });
 });
 
@@ -84,17 +131,7 @@ describe("no data and withheld fills", () => {
   test("are patterns, not flat colours, and differ from each other", () => {
     expect(NO_DATA_FILL).toBe(`url(#${NO_DATA_PATTERN_ID})`);
     expect(WITHHELD_FILL).toBe(`url(#${WITHHELD_PATTERN_ID})`);
-    expect(NO_DATA_FILL).not.toBe(WITHHELD_FILL);
-  });
-
-  test("the no-data background sits well off both colour scales", () => {
-    // White is about 40 from the diverging scale's light grey midpoint; the
-    // old flat grey (#CBD5E1) was 1 away from a small loss.
-    for (const stops of [DIVERGING_COLORS, SEQUENTIAL_COLORS]) {
-      const nearest = Math.min(...scaleSamples(stops).map((c) => distance(c, NO_DATA_DOTS.background)));
-      expect(nearest).toBeGreaterThan(35);
-    }
-    expect(Math.min(...scaleSamples(DIVERGING_COLORS).map((c) => distance(c, "#CBD5E1")))).toBeLessThan(2);
+    expect(new Set([NO_DATA_FILL, WITHHELD_FILL, NOT_MODELLED_FILL]).size).toBe(3);
   });
 
   test("patterns keep the same size on screen at every zoom", () => {
@@ -116,168 +153,56 @@ describe("no data and withheld fills", () => {
     expect(unitsPerPixel(zoomed, [500, 800])).toBe(1.5);
     expect(unitsPerPixel(full, null)).toBe(12000 / FALLBACK_MAP_HEIGHT_PX);
   });
-});
 
-describe("domains", () => {
-  test("niceCeiling rounds up to 1, 2, 2.5 or 5 times a power of ten", () => {
-    expect(niceCeiling(430)).toBe(500);
-    expect(niceCeiling(500)).toBe(500);
-    expect(niceCeiling(0.45)).toBe(0.5);
-    expect(niceCeiling(2100)).toBe(2500);
-    expect(niceCeiling(0)).toBe(0);
-  });
-
-  test("a diverging domain is symmetric about zero", () => {
-    expect(computeDomain([-120, 430], "diverging")).toEqual([-500, 500]);
-    expect(computeDomain([-900, 10], "diverging")).toEqual([-1000, 1000]);
-    expect(computeDomain([], "diverging")).toEqual([-1, 1]);
-  });
-
-  test("a sequential domain starts at zero", () => {
-    expect(computeDomain([0.1, 0.45], "sequential")).toEqual([0, 0.5]);
-    expect(computeDomain([120000, 340000], "sequential")).toEqual([0, 500000]);
-    expect(computeDomain([], "sequential")).toEqual([0, 1]);
-  });
-});
-
-describe("colour assignment", () => {
-  const rows = [
-    row("A", { average_change: -500, mean_land_value_gbp: 0 }),
-    row("B", { average_change: 0, mean_land_value_gbp: 250000 }),
-    row("C", { average_change: 500, mean_land_value_gbp: 500000 }),
-    row("D", { average_change: null, mean_land_value_gbp: null }, true),
-  ];
-
-  test("changes use the diverging scale: losses grey, zero neutral, gains teal", () => {
-    const scale = buildColorScale(rows, getMeasure("average_change"));
-    expect(scale.kind).toBe("diverging");
-    expect(scale.domain).toEqual([-500, 500]);
-    expect(scale.ticks).toEqual([-500, -250, 0, 250, 500]);
-    expect(lower(scale.colorFor(-500))).toBe(lower(DIVERGING_GRAY_TEAL[0]));
-    expect(lower(scale.colorFor(0))).toBe(lower(DIVERGING_GRAY_TEAL[2]));
-    expect(lower(scale.colorFor(500))).toBe(lower(DIVERGING_GRAY_TEAL[4]));
-  });
-
-  test("levels use the sequential scale from light to dark teal", () => {
-    const scale = buildColorScale(rows, LAND_MEASURE);
-    expect(scale.kind).toBe("sequential");
-    expect(scale.domain).toEqual([0, 500000]);
-    expect(scale.ticks).toEqual([0, 250000, 500000]);
-    expect(lower(scale.colorFor(0))).toBe(lower(SEQUENTIAL_COLORS[0]));
-    expect(lower(scale.colorFor(500000))).toBe(lower(SEQUENTIAL_COLORS[4]));
-  });
-
-  test("values beyond the domain clamp to the end colours", () => {
-    const scale = buildColorScale(rows, getMeasure("average_change"));
-    expect(scale.colorFor(-9999)).toBe(scale.colorFor(-500));
-    expect(scale.colorFor(9999)).toBe(scale.colorFor(500));
-  });
-
-  test("withheld rows are left out of the domain", () => {
-    const withExtreme = [
-      ...rows,
-      row("E", { average_change: 100000 }, true),
-    ];
-    expect(buildColorScale(withExtreme, getMeasure("average_change")).domain).toEqual([-500, 500]);
-  });
-
-  test("areas outside the model have their own pattern and cannot affect the domain", () => {
-    const outside = { ...row("N", { average_change: 99999 }), notModelled: true };
-    const scale = buildColorScale([...rows, outside], getMeasure("average_change"));
-    expect(scale.domain).toEqual([-500, 500]);
-    expect(buildColorScale([outside], getMeasure("average_change")).hasValues).toBe(false);
-    expect(fillForRow(outside, "average_change", scale)).toBe(NOT_MODELLED_FILL);
-    expect([WITHHELD_FILL, NO_DATA_FILL]).not.toContain(NOT_MODELLED_FILL);
+  test("the London inset uses its own patterns and the map's colours", () => {
+    const features = ["A", "B"].map((code, i) => ({ code, name: code, d: "M0 0Z", bbox: [i, 0, i + 1, 1] }));
+    const fills = new Map([["A", WITHHELD_FILL], ["B", "#0EA5E9"]]);
+    const html = renderToStaticMarkup(<LondonInset features={features} fills={fills} illustrative />);
+    expect(html).toContain(`fill="url(#${WITHHELD_PATTERN_ID}-london)"`);
+    expect(html).toContain(`<pattern id="${WITHHELD_PATTERN_ID}-london"`);
+    expect(html).toContain('fill="#0EA5E9"');
+    expect(html).toContain("Invented data,");
   });
 });
 
 describe("withheld and missing rows", () => {
-  const scale = buildColorScale([row("A", { share_losing: 0.2 })], getMeasure("share_losing"));
-
   test("withholding applies to just the affected measure", () => {
+    const gaining = getMeasure("share_gaining");
     const withheld = row("W", { share_losing: null }, true);
     expect(classifyRow(withheld, "share_losing")).toBe("withheld");
-    expect(fillForRow(withheld, "share_losing", scale)).toBe(WITHHELD_FILL);
-    expect(fillForRow(withheld, "share_gaining", scale)).toBe(NO_DATA_FILL);
+    expect(fillForRow(withheld, losing)).toBe(WITHHELD_FILL);
+    expect(fillForRow(withheld, gaining)).toBe(NO_DATA_FILL);
     withheld.share_gaining = { tier: "reported", value: 0.2 };
-    expect(fillForRow(withheld, "share_gaining", scale)).toBe(scale.colorFor(0.2));
+    expect(fillForRow(withheld, gaining)).toBe(PALETTES.gaining[1]);
   });
 
   test("a row with no figure, or no row at all, gets the no-data dots", () => {
-    expect(fillForRow(row("N", { share_losing: null }), "share_losing", scale)).toBe(NO_DATA_FILL);
-    expect(fillForRow(undefined, "share_losing", scale)).toBe(NO_DATA_FILL);
+    expect(fillForRow(row("N", { share_losing: null }), losing)).toBe(NO_DATA_FILL);
+    expect(fillForRow(undefined, losing)).toBe(NO_DATA_FILL);
     expect(classifyRow(row("N", { share_losing: Number.NaN }), "share_losing")).toBe("missing");
   });
 
-  test("a row with a figure gets a scale colour", () => {
-    const fill = fillForRow(row("A", { share_losing: 0.2 }), "share_losing", scale);
-    expect(fill).toMatch(/^#[0-9a-f]{6}$/i);
-    expect(fill).not.toBe(NO_DATA_FILL);
+  test("areas outside the model have their own pattern", () => {
+    expect(fillForRow({ ...row("N", { average_change: 99999 }), notModelled: true }, average)).toBe(NOT_MODELLED_FILL);
   });
 });
 
-describe("legend precision", () => {
-  test("small shares have distinct labels and matching screen-reader limits", () => {
-    const measure = getMeasure("share_gaining");
-    const rows = [0, 0.001].map((value, i) => row(String(i), { share_gaining: value }));
-    const scale = buildColorScale(rows, measure);
-    const html = renderToStaticMarkup(<MapLegend measure={measure} scale={scale} />);
-    expect(scale.ticks.map(measure.formatTick)).toEqual(["0%", "0.05%", "0.1%"]);
-    expect(html).toContain(">0.05%</span>");
-    expect(html).toContain("Colours run from 0% to 0.1%.");
+describe("legend", () => {
+  test("names every class beside its colour and explains the open ends", () => {
+    const html = renderToStaticMarkup(<MapLegend measure={average} hasValues showWithheld />);
+    for (const { label, color } of classesFor(average)) {
+      expect(html).toContain(`background-color:${color}"></span>${label}</li>`);
+    }
+    expect(html).toContain("everything beyond the scale");
+    expect(html).toContain("A colour means the same in both swaps.");
+    expect(html).not.toContain("No data");
+    expect(renderToStaticMarkup(<MapLegend measure={losing} hasValues />)).not.toContain("beyond the scale");
   });
 
-  test("sub-pound steps retain their signs and precision", () => {
-    const measure = getMeasure("average_change");
-    const rows = [0, 0.25].map((value, i) => row(String(i), { average_change: value }));
-    const scale = buildColorScale(rows, measure);
-    expect(scale.ticks.map(measure.formatTick)).toEqual(["−£0.25", "−£0.125", "£0", "+£0.125", "+£0.25"]);
-    const level = LAND_MEASURE;
-    const land = [0, 0.01].map((value, i) => row(String(i), { mean_land_value_gbp: value }));
-    expect(buildColorScale(land, level).ticks.map(level.formatTick)).toEqual(["£0", "£0.005", "£0.01"]);
-  });
-
-  test.each([
-    ["average_change", 0, "£0"],
-    ["share_gaining", 0.001, "0.1%"],
-  ])("constant %s has one tick in the map colour", (id, value, label) => {
-    const measure = getMeasure(id);
-    const rows = [row("A", { [id]: value }), row("B", { [id]: value }), row("C"), row("D", { [id]: 1 }, true)];
-    const scale = buildColorScale(rows, measure);
-    const html = renderToStaticMarkup(<MapLegend measure={measure} scale={scale} />);
-    expect(scale.ticks).toEqual([value]);
-    expect(html).toContain(`background-color:${scale.colorFor(value)}`);
-    expect(html.split(label)).toHaveLength(2);
-    expect(html).not.toContain("Colours run from");
-    expect(html).not.toContain("linear-gradient");
-  });
-});
-
-describe("measures without figures", () => {
-  const landOnly = [
-    row("A", { average_change: null, mean_land_value_gbp: 120000 }),
-    row("B", { average_change: null, mean_land_value_gbp: null }),
-  ];
-  test("the legend says so instead of drawing a ramp from -£1 to +£1", () => {
-    const measure = getMeasure("average_change");
-    const scale = buildColorScale(landOnly, measure);
-    expect(scale.hasValues).toBe(false);
-    const html = renderToStaticMarkup(
-      <MapLegend measure={measure} scale={scale} showWithheld={false} showMissing />,
-    );
+  test("says when a measure has no figures", () => {
+    const html = renderToStaticMarkup(<MapLegend measure={average} hasValues={false} showMissing />);
     expect(html).toContain("This file has no figures for this measure.");
-    expect(html).not.toContain("Colours run from");
-    expect(html).not.toContain("£1");
     expect(html).toContain("No data");
-  });
-
-  test("the legend draws the ramp when figures vary", () => {
-    const measure = LAND_MEASURE;
-    const rows = [...landOnly, row("C", { mean_land_value_gbp: 100000 })];
-    const html = renderToStaticMarkup(
-      <MapLegend measure={measure} scale={buildColorScale(rows, measure)} showWithheld showMissing />,
-    );
-    expect(html).toContain("Colours run from");
-    expect(html).not.toContain("no figures");
+    expect(html).not.toContain("£50");
   });
 });

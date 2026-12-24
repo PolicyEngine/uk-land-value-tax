@@ -9,7 +9,7 @@ import { BOUNDARY_ATTRIBUTION } from "../src/lib/constituency/attribution";
 import { NOT_MODELLED_FILL, WITHHELD_FILL } from "../src/lib/constituency/colorScale";
 import { prepareMapFeatures } from "../src/lib/constituency/geometry";
 import { getMeasure, MAP_MEASURES, WITHHELD_MESSAGE, ZERO_CHANGE_MESSAGE } from "../src/lib/constituency/measures";
-import { first, geojson, meta, results } from "./fixtures/illustrativeResults";
+import { first, geojson, losingOnly, meta, results } from "./fixtures/illustrativeResults";
 import households from "./fixtures/synthetic_constituency_households.json";
 import landTotals from "./fixtures/synthetic_constituency_land_totals.json";
 
@@ -46,7 +46,7 @@ describe("synthetic land preview", () => {
       expect(html).toContain("Mean land value");
       expect(html).toContain("Microcosm commit");
       expect(html).toContain("abcdef1");
-      expect(html).not.toMatch(/scenario|reform|replaces|council tax|land value tax|90% interval|Illustrative data/i);
+      expect(html).not.toMatch(/scenario|reform|replaces|council tax|land value tax|90% interval|invented data/i);
       if (view === "table") {
         expect(count(html, 'scope="col"')).toBe(2);
         expect(html).toContain("--measure-count:1");
@@ -62,16 +62,18 @@ describe("published map and table", () => {
   const withheld = [...first.constituency.values()].filter((row) => row.average_change.tier === "withheld");
 
   test("labels both views illustrative only when the metadata says so", () => {
-    expect(mapHtml).toContain('aria-label="Illustrative data"');
-    expect(tableHtml).toContain("Illustrative data</p>");
+    expect(mapHtml).toContain('aria-label="Invented data"');
+    expect(tableHtml).toContain("Invented data</p>");
+    // Once in the map itself and once in the London inset.
+    expect(count(mapHtml, "<tspan>Invented data,</tspan>")).toBe(2);
     const data = { ...results, meta: { ...meta, illustrative: false } };
-    expect(render({ data })).not.toContain("Illustrative data");
+    expect(render({ data })).not.toMatch(/invented data/i);
   });
 
   test("draws one labelled path per constituency and one tab stop", () => {
     expect(count(mapHtml, 'class="constituency-path" role="button" aria-label=')).toBe(650);
     expect(count(mapHtml, 'tabindex="0"')).toBe(1);
-    expect(mapHtml).toContain("Aldershot. Average change (£ a year). −£333. 90% interval from −£355 to −£311");
+    expect(mapHtml).toContain("Aldershot. Average change (£ a year). −£330. 90% interval from −£360 to −£310");
   });
 
   test("the 18 Northern Ireland seats have their own fill, legend, labels and table text", () => {
@@ -96,6 +98,48 @@ describe("published map and table", () => {
     }
   });
 
+  test("says what each swap covers and that the Methodology tab is about the older run", () => {
+    const other = render({ searchParams: new URLSearchParams({ scenario: second.reform }) });
+    for (const html of [mapHtml, tableHtml, other]) {
+      expect(html).toContain("on main homes only");
+      expect(html).toContain("all the land that households in Great Britain own, including their share of company land.");
+      expect(html).toContain("The Methodology tab describes an older model run, not these results.");
+    }
+    expect(mapHtml).not.toContain("only purchases in England count");
+    expect(other).toContain("covers England and Northern Ireland");
+    expect(other).toContain("only purchases in England count");
+    const data = { ...results, meta: { ...meta, company_land_share: 0 } };
+    expect(render({ data })).toContain("households in Great Britain own.");
+  });
+
+  test("links to both files, marked as invented only when they are", () => {
+    const files = { csv: "blob:csv", meta: "blob:meta" };
+    const html = render({ files });
+    expect(html).toContain('href="blob:csv" download="uk-land-value-tax-results-INVENTED-DATA.csv"');
+    expect(html).toContain('href="blob:meta" download="uk-land-value-tax-results-INVENTED-DATA.meta.json"');
+    const real = render({ files, data: { ...results, meta: { ...meta, illustrative: false } } });
+    expect(real).toContain('download="uk-land-value-tax-results.csv"');
+  });
+
+  test("offers regions and cities to zoom to", () => {
+    expect(mapHtml).toContain('<option value="E12000007">London</option>');
+    expect(mapHtml).toContain('<option value="Glasgow">Glasgow</option>');
+    expect(count(mapHtml, "<option")).toBe(2 + 12 + 11);
+  });
+
+  test("a release with only the share losing drops the other measures", () => {
+    const searchParams = (view) => new URLSearchParams({ measure: "average_change", view });
+    for (const view of ["map", "table"]) {
+      const html = render({ data: losingOnly, searchParams: searchParams(view) });
+      expect(html).toContain(">Share losing</button>");
+      expect(html).not.toMatch(/Average change|Share gaining|Share with no change|share of income|No data/);
+    }
+    const html = details({ data: losingOnly, measure: getMeasure("share_losing") });
+    expect(count(html.split("Income groups")[0], "90% interval")).toBe(6);
+    expect(html).toContain(">Share losing</h4>");
+    expect(html).not.toMatch(/No data|Average change/);
+  });
+
   test("keeps attribution and the disclosure explanations visible without relying on colour", () => {
     const readme = readFileSync(new URL("../public/data/geo/README.md", import.meta.url), "utf8");
     for (const line of BOUNDARY_ATTRIBUTION) {
@@ -118,7 +162,7 @@ describe("published map and table", () => {
     expect(count(tableHtml, "<tr data-code=")).toBe(650);
     expect(tableHtml).toContain('aria-sort="ascending"');
     expect(count(tableHtml, 'aria-sort="none"')).toBe(5);
-    expect(tableHtml).toContain("90% interval from −3.55% to −3.11%");
+    expect(tableHtml).toContain("90% interval from −3.6% to −3.1%");
     const mixed = tableHtml.split('data-code="E14001068"')[1].split("</tr>")[0];
     expect(mixed).toContain("90% interval");
     expect(count(mixed, WITHHELD_MESSAGE)).toBe(2);
@@ -129,7 +173,7 @@ describe("published map and table", () => {
     const firstCell = tableHtml.split('data-code="E14001063"')[1].split("</td>")[0];
     expect(firstCell).toContain('role="rowheader"');
     expect(firstCell).toContain("Aldershot</button></th><td");
-    expect(firstCell).toMatch(/>−£333<span class="figure-interval [^"]*block text-xs[^"]*">90% interval from −£355 to −£311/);
+    expect(firstCell).toMatch(/>−£330<span class="figure-interval [^"]*block text-xs[^"]*">90% interval from −£360 to −£310/);
     const suppressed = tableHtml.split('data-code="E14001070"')[1].split("</td>")[0];
     expect(suppressed).toContain(WITHHELD_MESSAGE);
     expect(suppressed).not.toContain("figure-interval");
@@ -138,7 +182,7 @@ describe("published map and table", () => {
   test("the tooltip and accessible path label share interval and marker wording", () => {
     const approximate = first.constituency.get("E14001065");
     const text = describeRow(approximate, average);
-    expect(text).toContain("−£111. 90% interval from −£133 to −£89");
+    expect(text).toContain("−£110. 90% interval from −£130 to −£90");
     expect(text).toContain("Approximate — few households in the survey");
     expect(mapHtml).toContain(text);
     expect(describeRow(withheld[0], average)).toBe(WITHHELD_MESSAGE);
@@ -157,7 +201,7 @@ describe("selected constituency", () => {
 
   test("compares both scenarios beside the region and Great Britain, without the parts of each change", () => {
     const html = details();
-    for (const text of [scenario.label, second.label, "Aldershot", "South East", ">Great Britain<", "−£333"]) {
+    for (const text of [scenario.label, second.label, "Aldershot", "South East", ">Great Britain<", "−£330"]) {
       expect(html).toContain(text);
     }
     expect(html).not.toMatch(/Council tax removed|Other changes|parts/);

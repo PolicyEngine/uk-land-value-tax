@@ -1,92 +1,99 @@
-import {
-  formatCompactCurrency,
-  formatCurrency,
-  formatSignedCurrency,
-} from "../formatters";
+import { formatCompactCurrency, formatCurrency } from "../formatters";
 
-function percentage(signed) {
-  const format = new Intl.NumberFormat("en-GB", {
-    style: "percent",
-    maximumFractionDigits: 2,
-    signDisplay: signed ? "exceptZero" : "auto",
-  });
-  return (value) => format.format(value).replace("-", "−");
+// Round half away from zero, so a loss and a gain of the same size match.
+function rounder(perUnit, step = 1) {
+  return (value) => (Math.sign(value) * Math.round((Math.abs(value) * perUnit) / step) * step) / perUnit || 0;
 }
 
-const formatShare = percentage(false);
+// Show no more detail than the survey supports: £10, a whole percentage point
+// for shares of households and a tenth of one for changes in income. The
+// download keeps the file's own figures.
+const toTenPounds = rounder(1, 10);
+const toPercent = rounder(100);
+const toTenthOfPercent = rounder(1000);
 
-// Array.map supplies the full set of ticks, so all labels use the same
-// precision. A step such as 1.25 needs up to three significant digits.
-function tickFormatter({ percent = false, signed = false } = {}) {
-  return (value, _index, ticks = [value]) => {
-    if (!percent && !signed && Math.abs(value) >= 1000) return formatCompactCurrency(value);
-    const step = ticks.length > 1 ? ticks[1] - ticks[0] : Math.abs(value);
-    const spacing = percent ? step * 100 : step;
-    const decimals = spacing > 0 ? Math.max(0, 2 - Math.floor(Math.log10(spacing))) : 0;
-    return value.toLocaleString("en-GB", {
-      style: percent ? "percent" : "currency",
-      currency: "GBP",
-      signDisplay: signed ? "exceptZero" : "auto",
-      minimumFractionDigits: 0,
-      maximumFractionDigits: Math.min(20, decimals),
-    }).replace("-", "−");
-  };
+function formatter(round, options) {
+  const format = new Intl.NumberFormat("en-GB", options);
+  return (value) => format.format(round(value)).replace("-", "−");
 }
+
+const formatShare = formatter(toPercent, { style: "percent" });
+const formatShareOfIncome = { style: "percent", maximumFractionDigits: 1 };
+
+// Fixed cut-offs, chosen to be round and easy to read rather than to fit any
+// data. Both swaps use the same ones. The last class has no upper limit.
+const SHARE_CUTS = [0.1, 0.25, 0.5, 0.75];
 
 export const MAP_MEASURES = [
   {
     id: "average_change",
     label: "Average change (£ a year)",
     description: "Average yearly change in household net income",
-    scale: "diverging",
-    format: formatSignedCurrency,
-    formatTick: tickFormatter({ signed: true }),
+    palette: "change",
+    cuts: [50, 200, 500, 1000],
+    round: toTenPounds,
+    format: formatter(toTenPounds, {
+      style: "currency", currency: "GBP", maximumFractionDigits: 0, signDisplay: "exceptZero",
+    }),
+    formatCut: formatCurrency,
   },
   {
     id: "relative_change",
     label: "Change as a share of income",
     description: "Change in net income as a share of net income before the reform",
-    scale: "diverging",
-    format: percentage(true),
-    formatTick: tickFormatter({ percent: true, signed: true }),
+    palette: "change",
+    cuts: [0.001, 0.005, 0.01, 0.02],
+    round: toTenthOfPercent,
+    format: formatter(toTenthOfPercent, { ...formatShareOfIncome, signDisplay: "exceptZero" }),
+    formatCut: formatter(toTenthOfPercent, formatShareOfIncome),
   },
   {
     id: "share_gaining",
     label: "Share gaining",
     description: "Share of households gaining more than £1 a year",
-    scale: "sequential",
+    palette: "gaining",
+    cuts: SHARE_CUTS,
+    round: toPercent,
     format: formatShare,
-    formatTick: tickFormatter({ percent: true }),
+    formatCut: formatShare,
   },
   {
     id: "share_losing",
     label: "Share losing",
     description: "Share of households losing more than £1 a year",
-    scale: "sequential",
+    palette: "losing",
+    cuts: SHARE_CUTS,
+    round: toPercent,
     format: formatShare,
-    formatTick: tickFormatter({ percent: true }),
+    formatCut: formatShare,
   },
   {
     id: "share_no_change",
     label: "Share with no change",
     description: "Share of households whose net income changes by £1 a year or less",
-    scale: "sequential",
+    palette: "noChange",
+    cuts: SHARE_CUTS,
+    round: toPercent,
     format: formatShare,
-    formatTick: tickFormatter({ percent: true }),
+    formatCut: formatShare,
   },
 ];
 
+// Only the development preview shows this one.
 export const LAND_MEASURE = {
   id: "mean_land_value_gbp",
   label: "Mean land value",
   description: "Mean land value per household, £",
-  scale: "sequential",
+  palette: "land",
+  cuts: [50000, 100000, 200000, 400000],
+  round: rounder(1),
   format: formatCurrency,
-  formatTick: tickFormatter(),
+  formatCut: formatCompactCurrency,
 };
 
-export function getMeasure(id) {
-  return MAP_MEASURES.find((measure) => measure.id === id) ?? MAP_MEASURES[0];
+// The published file decides which measures the page offers.
+export function getMeasure(id, measures = MAP_MEASURES) {
+  return measures.find((measure) => measure.id === id) ?? measures[0];
 }
 
 export const WITHHELD_MESSAGE = "Figure withheld to protect survey respondents";

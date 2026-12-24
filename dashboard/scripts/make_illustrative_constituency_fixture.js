@@ -31,6 +31,7 @@ export function illustrativeMeta(results_sha256) {
   return {
     schema_version: "3",
     illustrative: true,
+    notice: "Invented data. These figures are made up and are not estimates for any place.",
     results_sha256,
     built_at: "2026-12-15T00:00:00Z",
     microcosm_release: SYNTHETIC,

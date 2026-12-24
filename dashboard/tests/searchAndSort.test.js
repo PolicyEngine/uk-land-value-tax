@@ -33,6 +33,13 @@ describe("search by constituency name", () => {
     }
   });
 
+  test("reads & as and", () => {
+    const named = [{ code: "W07000090", name: "Cardiff South and Penarth" }];
+    for (const query of ["cardiff south & penarth", "South&Penarth", "south and pen"]) {
+      expect(searchConstituencies(named, query)).toEqual(named);
+    }
+  });
+
   test("ranks exact, then prefix, then word prefix, then substring", () => {
     expect(searchConstituencies(items, "bath").map((i) => i.name)).toEqual([
       "Bath",

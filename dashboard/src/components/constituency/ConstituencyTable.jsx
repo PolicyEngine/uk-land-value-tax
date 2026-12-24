@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import Figure from "./Figure";
 import { NOT_MODELLED_MESSAGE } from "../../lib/constituency/measures";
+import { NO_MATCH_MESSAGE } from "../../lib/constituency/search";
 import { nextSortState, sortRows } from "../../lib/constituency/sortRows";
 
 const NAME_COLUMN = { id: "name", label: "Constituency" };
@@ -83,7 +84,7 @@ export default function ConstituencyTable({ rows, columns, selectedCode, onShowO
         </tbody>
       </table>
       {rows.length === 0 ? (
-        <p className="p-6 text-center text-sm text-slate-500">No constituency matches that search.</p>
+        <p className="p-6 text-center text-sm text-slate-500">{NO_MATCH_MESSAGE}</p>
       ) : null}
     </div>
   );

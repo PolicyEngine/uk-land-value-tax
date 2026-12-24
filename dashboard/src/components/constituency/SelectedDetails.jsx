@@ -71,6 +71,9 @@ export default function SelectedDetails({ data, code, scenario, measure }) {
   const region = { level: "region", code: regionCode, name: REGION_NAMES[regionCode] };
   const national = { level: "national", code: GB_CODE, name: GB_NAME };
   const places = [seat, region, national];
+  // Compare the swaps on the average, or on the chosen measure if the release
+  // has no averages.
+  const main = data.outcomes.includes(AVERAGE.id) ? AVERAGE : measure;
 
   // Great Britain's average is withheld in every release, because gains and
   // losses cancel out. When the metadata says the swap raises the same
@@ -93,10 +96,10 @@ export default function SelectedDetails({ data, code, scenario, measure }) {
   return (
     <>
       <section className="mt-4">
-        <h4 className="font-semibold text-slate-900">Average change per household (£ a year)</h4>
-        {data.meta.scenarios.map((item) => overall(item, item.label, AVERAGE))}
+        <h4 className="font-semibold text-slate-900">{main === AVERAGE ? "Average change per household (£ a year)" : main.label}</h4>
+        {data.meta.scenarios.map((item) => overall(item, item.label, main))}
       </section>
-      {measure !== AVERAGE ? (
+      {measure !== main ? (
         <section className="mt-6">
           <h4 className="font-semibold text-slate-900">{scenario.label}</h4>
           {overall(scenario, measure.label, measure)}

@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   classifyRow,
   fillForRow,
@@ -20,13 +20,16 @@ import {
   unitsPerPixel,
   viewBoxContains,
   viewBoxForFeature,
+  viewBoxForFeatures,
   zoomViewBox,
 } from "../../lib/constituency/geometry";
 import { figureParts, NOT_MODELLED_MESSAGE } from "../../lib/constituency/measures";
+import { londonFeatures, zoomPlaces } from "../../lib/constituency/places";
 
 const BORDER_COLOR = "#FFFFFF";
 const HIGHLIGHT_COLOR = "#101828";
 const DRAG_THRESHOLD_PX = 4;
+const LABEL_PX = 13;
 
 export function describeRow(row, measure) {
   if (row?.notModelled) return NOT_MODELLED_MESSAGE;
@@ -34,6 +37,44 @@ export function describeRow(row, measure) {
   return classifyRow(row, measure.id) === "value"
     ? `${measure.label}. ${parts.join(". ")}`
     : parts[0];
+}
+
+// Follow the size an SVG is drawn at, so patterns and text keep a fixed size
+// on screen.
+function useDrawnSize(svgRef) {
+  const [size, setSize] = useState(null);
+  useEffect(() => {
+    const svg = svgRef.current;
+    if (!svg || typeof ResizeObserver === "undefined") return undefined;
+    const observer = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect;
+      if (width > 0 && height > 0) setSize([width, height]);
+    });
+    observer.observe(svg);
+    return () => observer.disconnect();
+  }, [svgRef]);
+  return size;
+}
+
+// Drawn inside the map, so a screenshot or a copy of the graphic keeps it.
+function InventedDataLabel({ viewBox: [x, y], pixel }) {
+  return (
+    <text
+      x={x + 6 * pixel}
+      y={y + (LABEL_PX + 5) * pixel}
+      fontSize={LABEL_PX * pixel}
+      fontWeight={700}
+      fill={HIGHLIGHT_COLOR}
+      stroke={BORDER_COLOR}
+      strokeWidth={4 * pixel}
+      strokeLinejoin="round"
+      paintOrder="stroke"
+      pointerEvents="none"
+    >
+      <tspan>Invented data,</tspan>
+      <tspan x={x + 6 * pixel} dy={(LABEL_PX + 2) * pixel}>not real results</tspan>
+    </text>
+  );
 }
 
 // The 650 constituency paths. Memoised so hovering, which only moves the
@@ -66,14 +107,15 @@ const PathLayer = memo(function PathLayer({ features, fills, statuses, labels, t
 // Fill patterns sized in screen pixels: at the full view one pixel covers
 // more than a kilometre, so patterns sized in map units would blur into a
 // flat grey.
-export function MapPatterns({ pixel }) {
+// The inset has its own copies, because the two maps differ in scale.
+export function MapPatterns({ pixel, suffix = "" }) {
   const hatch = WITHHELD_HATCH.tilePx * pixel;
   const dots = NO_DATA_DOTS.tilePx * pixel;
   const stripes = NOT_MODELLED_STRIPES.tilePx * pixel;
   return (
     <defs>
       <pattern
-        id={WITHHELD_PATTERN_ID}
+        id={WITHHELD_PATTERN_ID + suffix}
         width={hatch}
         height={hatch}
         patternUnits="userSpaceOnUse"
@@ -82,11 +124,11 @@ export function MapPatterns({ pixel }) {
         <rect width={hatch} height={hatch} fill={WITHHELD_HATCH.background} />
         <rect width={WITHHELD_HATCH.strokePx * pixel} height={hatch} fill={WITHHELD_HATCH.stroke} />
       </pattern>
-      <pattern id={NO_DATA_PATTERN_ID} width={dots} height={dots} patternUnits="userSpaceOnUse">
+      <pattern id={NO_DATA_PATTERN_ID + suffix} width={dots} height={dots} patternUnits="userSpaceOnUse">
         <rect width={dots} height={dots} fill={NO_DATA_DOTS.background} />
         <circle cx={dots / 2} cy={dots / 2} r={NO_DATA_DOTS.radiusPx * pixel} fill={NO_DATA_DOTS.dot} />
       </pattern>
-      <pattern id={NOT_MODELLED_PATTERN_ID} width={stripes} height={stripes} patternUnits="userSpaceOnUse">
+      <pattern id={NOT_MODELLED_PATTERN_ID + suffix} width={stripes} height={stripes} patternUnits="userSpaceOnUse">
         <rect width={stripes} height={stripes} fill={NOT_MODELLED_STRIPES.background} />
         <rect width={stripes} height={NOT_MODELLED_STRIPES.strokePx * pixel} fill={NOT_MODELLED_STRIPES.stroke} />
       </pattern>
@@ -96,17 +138,64 @@ export function MapPatterns({ pixel }) {
 
 function Outline({ feature, width, dashed = false }) {
   if (!feature) return null;
+  const line = { d: feature.d, fill: "none", vectorEffect: "non-scaling-stroke", pointerEvents: "none" };
+  // White on both sides keeps the outline clear of the darkest colours.
   return (
-    <path
-      d={feature.d}
-      fill="none"
-      fillRule="evenodd"
-      stroke={HIGHLIGHT_COLOR}
-      strokeWidth={width}
-      strokeDasharray={dashed ? "4 3" : undefined}
-      vectorEffect="non-scaling-stroke"
-      pointerEvents="none"
-    />
+    <>
+      <path {...line} stroke={BORDER_COLOR} strokeWidth={width + 2.5} />
+      <path {...line} stroke={HIGHLIGHT_COLOR} strokeWidth={width} strokeDasharray={dashed ? "4 3" : undefined} />
+    </>
+  );
+}
+
+// London's 75 seats are too small to see or click on the whole map. This
+// enlarged copy is for the pointer only: every seat is already in the main
+// map for the keyboard and screen readers.
+export function LondonInset({ features, fills, selectedCode, hoverCode, illustrative }) {
+  const svgRef = useRef(null);
+  const viewBox = useMemo(() => viewBoxForFeatures(features, 0.03), [features]);
+  const pixel = unitsPerPixel(viewBox, useDrawnSize(svgRef));
+  const find = (code) => features.find((feature) => feature.code === code);
+  return (
+    <div className="constituency-inset">
+      <p className="text-xs font-semibold text-slate-700">London, enlarged</p>
+      <svg ref={svgRef} viewBox={viewBox.join(" ")} className="w-full" aria-hidden="true">
+        <MapPatterns pixel={pixel} suffix="-london" />
+        {features.map((feature) => (
+          <path
+            key={feature.code}
+            data-code={feature.code}
+            d={feature.d}
+            fill={fills.get(feature.code).replace(/^url\((.*)\)$/, "url($1-london)")}
+            fillRule="evenodd"
+            stroke={BORDER_COLOR}
+            strokeWidth={0.75}
+            vectorEffect="non-scaling-stroke"
+            className="constituency-path"
+          />
+        ))}
+        <Outline feature={find(selectedCode)} width={2.5} />
+        <Outline feature={hoverCode === selectedCode ? null : find(hoverCode)} width={1.5} />
+        {illustrative ? <InventedDataLabel viewBox={viewBox} pixel={pixel} /> : null}
+      </svg>
+    </div>
+  );
+}
+
+function PlacePicker({ places, value, onPick }) {
+  const id = useId();
+  const options = (group) => group.map(({ id, name }) => <option key={id} value={id}>{name}</option>);
+  return (
+    <div className="flex min-w-0 items-center gap-2">
+      <label htmlFor={id} className="shrink-0 text-sm font-semibold text-slate-700">Zoom to</label>
+      <select id={id} className="map-place-select" value={value} onChange={(event) => onPick(event.target.value)}>
+        <option value="">Whole map</option>
+        {/* The current view isn't one of the places. */}
+        <option value="other" hidden>Part of the map</option>
+        <optgroup label="Regions and nations">{options(places.regions)}</optgroup>
+        <optgroup label="Cities">{options(places.cities)}</optgroup>
+      </select>
+    </div>
   );
 }
 
@@ -115,7 +204,7 @@ export default function ConstituencyMap({
   fullViewBox,
   rowsByCode,
   measure,
-  scale,
+  illustrative,
   selection,
   onSelect,
 }) {
@@ -127,19 +216,9 @@ export default function ConstituencyMap({
   const [manualView, setManualView] = useState(null);
   const [hover, setHover] = useState(null);
   const [focusCode, setFocusCode] = useState(null);
-  const [pixelSize, setPixelSize] = useState(null);
-
-  // Track the drawn size so fill patterns keep a fixed size on screen.
-  useEffect(() => {
-    const svg = svgRef.current;
-    if (!svg || typeof ResizeObserver === "undefined") return undefined;
-    const observer = new ResizeObserver(([entry]) => {
-      const { width, height } = entry.contentRect;
-      if (width > 0 && height > 0) setPixelSize([width, height]);
-    });
-    observer.observe(svg);
-    return () => observer.disconnect();
-  }, []);
+  const pixelSize = useDrawnSize(svgRef);
+  const places = useMemo(() => zoomPlaces(features), [features]);
+  const london = useMemo(() => londonFeatures(features), [features]);
 
   const featuresByCode = useMemo(
     () => new Map(features.map((feature) => [feature.code, feature])),
@@ -159,12 +238,12 @@ export default function ConstituencyMap({
     const labelMap = new Map();
     for (const feature of features) {
       const row = rowsByCode.get(feature.code);
-      fillMap.set(feature.code, fillForRow(row, measure.id, scale));
+      fillMap.set(feature.code, fillForRow(row, measure));
       statusMap.set(feature.code, classifyRow(row, measure.id));
       labelMap.set(feature.code, `${feature.name}. ${describeRow(row, measure)}`);
     }
     return { fills: fillMap, statuses: statusMap, labels: labelMap };
-  }, [features, rowsByCode, measure, scale]);
+  }, [features, rowsByCode, measure]);
 
   // A manual pan or zoom applies only until the next selection.
   const selectedCode = selection.code;
@@ -173,22 +252,33 @@ export default function ConstituencyMap({
     ? manualView.viewBox
     : selectedFeature ? viewBoxForFeature(selectedFeature, fullViewBox) : fullViewBox;
 
-  function setViewBox(next) {
-    setManualView({ selection, viewBox: next });
+  function setViewBox(next, place) {
+    setManualView({ selection, viewBox: next, place });
+  }
+
+  function zoomTo(id) {
+    const place = [...places.regions, ...places.cities].find((item) => item.id === id);
+    setHover(null);
+    setViewBox(place?.viewBox ?? fullViewBox, id);
   }
 
   const tabbableCode = focusCode ?? selectedFeature?.code ?? order[0];
   const zoomed = isZoomed(viewBox, fullViewBox);
+  const pixel = unitsPerPixel(viewBox, pixelSize);
+  const place = zoomed ? (manualView?.selection === selection && manualView.place) || "other" : "";
 
   // Measure after wrapping the text and before paint, including after the
-  // SVG resize observer updates pixelSize or the map changes its viewBox.
+  // SVG resize observer updates its size or the map changes its viewBox.
   useLayoutEffect(() => {
     const tooltip = tooltipRef.current;
     if (!tooltip || !hover) return;
     const frame = containerRef.current.getBoundingClientRect();
-    const point = hover.fromFocus
-      ? svgPointToPixels(featuresByCode.get(hover.code).anchor, viewBox, frame.width, frame.height)
-      : [hover.x, hover.y];
+    let point = [hover.x, hover.y];
+    if (hover.fromFocus) {
+      const drawn = svgRef.current?.getBoundingClientRect?.() ?? frame;
+      const [x, y] = svgPointToPixels(featuresByCode.get(hover.code).anchor, viewBox, drawn.width, drawn.height);
+      point = [x + drawn.left - frame.left, y + drawn.top - frame.top];
+    }
     const { left, top } = tooltipPosition(point, frame, tooltip.getBoundingClientRect());
     tooltip.style.left = `${left}px`;
     tooltip.style.top = `${top}px`;
@@ -223,6 +313,10 @@ export default function ConstituencyMap({
       setHover(null);
       return;
     }
+    trackHover(event);
+  }
+
+  function trackHover(event) {
     if (event.pointerType === "touch") return;
     const code = codeFromEvent(event);
     if (!code) {
@@ -324,66 +418,78 @@ export default function ConstituencyMap({
 
   return (
     <div ref={containerRef} className="constituency-map relative">
-      <div className="absolute right-2 top-2 z-[2] flex flex-col gap-1">
-        <button
-          type="button"
-          className="map-zoom-button"
-          aria-label="Zoom in"
-          onClick={() => setViewBox(zoomViewBox(viewBox, 0.5, fullViewBox))}
-        >
-          +
-        </button>
-        <button
-          type="button"
-          className="map-zoom-button"
-          aria-label="Zoom out"
-          disabled={!zoomed}
-          onClick={() => setViewBox(clampViewBox(zoomViewBox(viewBox, 2, fullViewBox), fullViewBox))}
-        >
-          −
-        </button>
-        <button
-          type="button"
-          className="map-zoom-button text-xs"
-          aria-label="Show the whole map"
-          disabled={!zoomed}
-          onClick={() => setViewBox(fullViewBox)}
-        >
-          ⟲
-        </button>
+      <div className="constituency-map-bar">
+        <PlacePicker places={places} value={place} onPick={zoomTo} />
+        <div className="flex gap-1">
+          <button
+            type="button"
+            className="map-zoom-button"
+            aria-label="Zoom in"
+            onClick={() => setViewBox(zoomViewBox(viewBox, 0.5, fullViewBox))}
+          >
+            +
+          </button>
+          <button
+            type="button"
+            className="map-zoom-button"
+            aria-label="Zoom out"
+            disabled={!zoomed}
+            onClick={() => setViewBox(clampViewBox(zoomViewBox(viewBox, 2, fullViewBox), fullViewBox))}
+          >
+            −
+          </button>
+        </div>
       </div>
 
-      <svg
-        ref={svgRef}
-        viewBox={viewBox.join(" ")}
-        preserveAspectRatio="xMidYMid meet"
-        className="h-full w-full"
-        style={{ touchAction: zoomed ? "none" : "auto", cursor: zoomed ? "grab" : "default" }}
-        role="group"
-        aria-label={`Map of ${features.length} Westminster constituencies coloured by ${measure.label.toLowerCase()}. Tab into the map, then use the arrow keys to move between constituencies in alphabetical order and Enter to select one.`}
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
-        onPointerCancel={handlePointerUp}
-        onPointerLeave={() => setHover((current) => (current?.fromFocus ? current : null))}
-        onClick={handleClick}
-        onFocus={handleFocus}
-        onBlur={handleBlur}
-        onKeyDown={handleKeyDown}
-      >
-        <MapPatterns pixel={unitsPerPixel(viewBox, pixelSize)} />
-        <PathLayer
-          features={features}
-          fills={fills}
-          statuses={statuses}
-          labels={labels}
-          tabbableCode={tabbableCode}
-          selectedCode={selectedCode}
-        />
-        <Outline feature={selectedFeature} width={2.5} />
-        <Outline feature={focusFeature} width={2} dashed />
-        <Outline feature={pointerFeature} width={1.5} />
-      </svg>
+      <div className="constituency-map-panels">
+        <svg
+          ref={svgRef}
+          viewBox={viewBox.join(" ")}
+          preserveAspectRatio="xMidYMid meet"
+          className="constituency-map-main"
+          style={{ touchAction: zoomed ? "none" : "auto", cursor: zoomed ? "grab" : "default" }}
+          role="group"
+          aria-label={`Map of ${features.length} Westminster constituencies coloured by ${measure.label.toLowerCase()}. Tab into the map, then use the arrow keys to move between constituencies in alphabetical order and Enter to select one.`}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerUp}
+          onPointerCancel={handlePointerUp}
+          onPointerLeave={() => setHover((current) => (current?.fromFocus ? current : null))}
+          onClick={handleClick}
+          onFocus={handleFocus}
+          onBlur={handleBlur}
+          onKeyDown={handleKeyDown}
+        >
+          <MapPatterns pixel={pixel} />
+          <PathLayer
+            features={features}
+            fills={fills}
+            statuses={statuses}
+            labels={labels}
+            tabbableCode={tabbableCode}
+            selectedCode={selectedCode}
+          />
+          <Outline feature={selectedFeature} width={2.5} />
+          <Outline feature={focusFeature} width={2} dashed />
+          <Outline feature={pointerFeature} width={1.5} />
+          {illustrative ? <InventedDataLabel viewBox={viewBox} pixel={pixel} /> : null}
+        </svg>
+        {london.length ? (
+          <div
+            onPointerMove={trackHover}
+            onPointerLeave={() => setHover(null)}
+            onClick={handleClick}
+          >
+            <LondonInset
+              features={london}
+              fills={fills}
+              selectedCode={selectedCode}
+              hoverCode={hover?.code}
+              illustrative={illustrative}
+            />
+          </div>
+        ) : null}
+      </div>
 
       {hover && hoverFeature ? (
         <div

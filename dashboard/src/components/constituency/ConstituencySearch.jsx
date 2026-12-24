@@ -1,16 +1,17 @@
 "use client";
 
 import { useId, useMemo, useState } from "react";
-import { searchConstituencies } from "../../lib/constituency/search";
+import { NO_MATCH_MESSAGE, searchConstituencies } from "../../lib/constituency/search";
 
 // A combobox: type part of a constituency name, then pick a match with the
 // mouse or the arrow keys and Enter.
-export default function ConstituencySearch({ items, query, onQueryChange, onSelect }) {
+export default function ConstituencySearch({ items, query, onQueryChange, onSelect, showNoMatch }) {
   const id = useId();
   const listboxId = `${id}-listbox`;
   const [open, setOpen] = useState(false);
   const [highlight, setHighlight] = useState(0);
   const matches = useMemo(() => searchConstituencies(items, query, 8), [items, query]);
+  const noMatch = showNoMatch && query.trim() !== "" && matches.length === 0;
   const expanded = open && matches.length > 0;
   const active = expanded ? matches[Math.min(highlight, matches.length - 1)] : null;
 
@@ -89,6 +90,9 @@ export default function ConstituencySearch({ items, query, onQueryChange, onSele
             ))
           : null}
       </ul>
+      <p role="status" className="text-sm text-slate-600">
+        {noMatch ? <span className="mt-2 block">{NO_MATCH_MESSAGE}</span> : null}
+      </p>
     </div>
   );
 }

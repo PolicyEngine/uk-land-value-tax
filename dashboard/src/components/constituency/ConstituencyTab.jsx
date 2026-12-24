@@ -15,11 +15,12 @@ export async function loadConstituencies(signal) {
     return response;
   }
 
-  const [meta, geojson, csv] = await Promise.all([
-    request("constituency/results.meta.json").then((res) => res.json()),
+  const [metaFile, geojson, csv] = await Promise.all([
+    request("constituency/results.meta.json").then((res) => res.blob()),
     request("geo/westminster_2024_buc.geo.json").then((res) => res.json()),
     request("constituency/results.csv").then((res) => res.blob()),
   ]);
+  const meta = JSON.parse(await metaFile.text());
   // A cached CSV from an earlier release can expose a newly withheld figure.
   const digest = await crypto.subtle.digest("SHA-256", await csv.arrayBuffer());
   const checksum = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -28,7 +29,7 @@ export async function loadConstituencies(signal) {
   // Leave the BOM in the decoded text so the CSV reader handles it once.
   const chunks = csv.stream().pipeThrough(new TextDecoderStream("utf-8", { fatal: true, ignoreBOM: true }));
   const data = await readResults(meta, geojson, chunks);
-  return { data, geojson, map: prepareMapFeatures(geojson) };
+  return { data, geojson, map: prepareMapFeatures(geojson), files: { csv, meta: metaFile } };
 }
 
 // Development only. The file stays in the browser.
@@ -66,14 +67,20 @@ export default function ConstituencyTab({ searchParams, onNavigate } = {}) {
 
   useEffect(() => {
     const controller = new AbortController();
+    const links = {};
     loadConstituencies(controller.signal)
       .then((result) => {
-        if (!controller.signal.aborted) setState({ status: "ready", ...result });
+        if (controller.signal.aborted) return;
+        for (const [name, file] of Object.entries(result.files)) links[name] = URL.createObjectURL(file);
+        setState({ status: "ready", ...result, files: links });
       })
       .catch(() => {
         if (!controller.signal.aborted) setState({ status: "error" });
       });
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      Object.values(links).forEach((link) => URL.revokeObjectURL(link));
+    };
   }, []);
 
   if (state.status === "loading") {
@@ -104,6 +111,7 @@ export default function ConstituencyTab({ searchParams, onNavigate } = {}) {
         preview={local?.preview}
         data={local ? null : state.data}
         map={state.map}
+        files={state.files}
         searchParams={searchParams}
         onNavigate={onNavigate}
       />
