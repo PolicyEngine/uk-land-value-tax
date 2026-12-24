@@ -923,7 +923,9 @@ def solve_capitalised_rate(
     tau = tau0
     for iteration in range(1, max_iter + 1):
         # Each operation is monotone in tau, so rounding cannot create a cycle.
-        following = tau0 / float(np.dot(shares, r / (r + thetas * tau)))
+        # Rounded shares can sum to just over 1, so cap the mean at its true limit.
+        mean = min(1.0, float(np.dot(shares, r / (r + thetas * tau))))
+        following = tau0 / mean
         step = abs(following - tau)
         tau = following
         if step == 0.0 or bound_factor * step <= tol * tau:

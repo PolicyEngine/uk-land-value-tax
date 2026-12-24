@@ -769,6 +769,24 @@ def test_solver_returns_the_static_rate_exactly_at_theta_zero():
     assert solve_capitalised_rate(0.0, 1.0, 0.05) == (0.0, 0)
 
 
+def test_rounded_land_shares_never_put_the_rate_below_the_static_one():
+    rng = np.random.default_rng(0)
+    for _ in range(2000):
+        rate, _ = solve_capitalised_rate(
+            1e-200, [0.0, 0.3, 0.7], 1.0, land_shares=rng.random(3)
+        )
+        assert rate >= 1e-200
+
+
+def test_solver_refuses_a_bad_list_of_shares():
+    with pytest.raises(CapitalisationDomainError):
+        solve_capitalised_rate(0.01, [0.5, 1.1], 0.05, land_shares=[1.0, 1.0])
+    with pytest.raises(SensitivityInputError):
+        solve_capitalised_rate(0.01, [0.5], 0.05, land_shares=[1.0, 1.0])
+    with pytest.raises(SensitivityInputError):
+        solve_capitalised_rate(0.01, [0.5, 0.5], 0.05, land_shares=[1.0, -1.0])
+
+
 def test_solver_converges_at_household_precision():
     rng = np.random.default_rng(0)
     for _ in range(500):
