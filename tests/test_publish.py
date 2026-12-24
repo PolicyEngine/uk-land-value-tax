@@ -501,6 +501,24 @@ def test_only_the_two_sides_of_the_share_losing_need_enough_households(losing, g
     assert set(rows["tier"]) == {"approximate" if tier == "reported" else tier}
 
 
+@pytest.mark.parametrize("outcome", ["average_change", "share_losing"])
+def test_two_withheld_regions_together_cannot_give_a_small_sum(outcome):
+    """Eight households: five in Wales, and three in a region withheld to protect it.
+
+    Great Britain less the second region leaves the other two. Less the first
+    constituency, that is those eight.
+    """
+    results = made_up_results((200,) * 6)[:1]
+    seat = results[0].arrays["constituency"]
+    changes = np.zeros(len(seat))
+    for code, count in zip(SEATS, (11, 2, 1, 60, 60, 5)):
+        changes[np.flatnonzero(seat == code)[:count]] = -300.0
+    frame, _ = build_table(with_changes(results, changes), year=2026)
+    shown = frame.loc[(frame["outcome"] == outcome) & (frame["tier"] != "withheld")]
+    assert "E12000008" in set(shown["area_code"])
+    assert not {"E14000001", "W92000004", "E12000007"} & set(shown["area_code"])
+
+
 def test_shares_say_nothing_about_who_gains_or_sees_no_change(published):
     """Everyone who gains could see no change instead: each share row stays the same."""
     results, frame = published
