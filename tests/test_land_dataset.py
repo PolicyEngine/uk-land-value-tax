@@ -201,6 +201,39 @@ def test_rounding_can_make_building_value_minus_one_multiple():
     assert "minus one multiple" in metadata_of(source, round_gbp=1000)["rounding"]
 
 
+def test_rounding_to_one_pound_can_make_building_value_minus_two():
+    source = invented_source()
+    # Land is £1 above value, and both are ties: 100.5 goes to 100, 101.5 to 102.
+    source["variants"]["central"]["value"][0] = 100.5
+    source["variants"]["central"]["land"][0] = 101.5
+    row = main_rows(source, round_gbp=1)["E99000001"]
+    assert (row["home_value_gbp"], row["land_value_gbp"]) == ("100", "102")
+    assert row["building_value_gbp"] == "-2"
+    metadata = metadata_of(source, round_gbp=1)
+    assert "minus two if the multiple is £1" in metadata["rounding"]
+    description = metadata["columns"][ld.MAIN_FILE]["building_value_gbp"]
+    assert "up to £2 if the values are rounded to the nearest £1" in description
+
+
+@pytest.mark.parametrize(
+    ("round_gbp", "lowest"), [(1, -2), (2, -2), (3, -3), (10, -10), (1000, -1000)]
+)
+def test_rounded_building_value_goes_no_lower_than_the_metadata_says(round_gbp, lowest):
+    # Land as far above value as the source may have it, in steps of 25p.
+    value = [quarters / 4 for quarters in range(16 * round_gbp)]
+    source = invented_source()
+    source["rows"] = [
+        [f"E99{i:06d}", f"Place {i}", "E12999991", 1.0, 0.0, []]
+        for i in range(len(value))
+    ]
+    land = [pounds + ld.LAND_TOLERANCE_GBP for pounds in value]
+    source["variants"] = {"central": {"kappa": 0.8, "land": land, "value": value}}
+    for name in ("mhclg_pattern", "mhclg_land_per_new_home", "tpa_land_share"):
+        del source[name]
+    rows = main_rows(source, round_gbp=round_gbp).values()
+    assert min(int(row["building_value_gbp"]) for row in rows) == lowest
+
+
 def test_rounding_applies_to_the_alternatives():
     row = alternative_rows(invented_source(), round_gbp=100)[
         "shared_value", "E99000001"

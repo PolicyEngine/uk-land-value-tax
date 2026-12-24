@@ -80,7 +80,8 @@ MAIN_COLUMNS = {
     "building_value_gbp": (
         "Home value less land value, both as shown in this file. The source's "
         "format lets land exceed value by up to £1, so this can be negative: by up "
-        "to £1 unrounded, or by one rounding multiple if the values are rounded."
+        "to £1 unrounded, by up to £2 if the values are rounded to the nearest £1, "
+        "or by one rounding multiple if they are rounded to a larger one."
     ),
     "land_share": _SHARE_DESCRIPTION,
     "land_per_dwelling_gbp": (
@@ -413,8 +414,8 @@ def _metadata(
             f"Land and home values are rounded to the nearest £{round_gbp:,}, with "
             "ties to the even multiple. Building value is the difference of the "
             "rounded values, so where land almost equals home value it can be minus "
-            "one multiple. Land per dwelling uses the rounded land. Shares use the "
-            "unrounded values."
+            "one multiple, or minus two if the multiple is £1. Land per dwelling "
+            "uses the rounded land. Shares use the unrounded values."
         )
     return {
         "status": "draft",
