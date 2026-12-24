@@ -14,18 +14,25 @@ A call to `run_from_file` uses `council_tax_swap` unless the file names another 
 
 Both swaps use `land_value`, which includes land held directly and the household's share of company land. The simulate step excludes Northern Ireland. It supplies `sdlt_annualised` for households' own residential stamp duty land tax and `residential_corporate_sdlt` for their share of the residential tax paid by companies in the second swap. Both swaps leave non-residential stamp duty land tax and the Scottish and Welsh transaction taxes in place.
 
-To publish a deferral design, pass its folder to `publish --transition-params`. The folder must hold exactly one deferral file. It applies to both swaps unless it names a `scenario`, and must use the revenue-neutral rate. The other designs in the folder are checked but not published.
+To publish deferral, pass this folder to `publish --transition-params`. The folder must hold exactly one deferral file, and it must be the tax share test under `council_tax_swap` at the revenue-neutral rate. The command refuses any other design. The other files in the folder are checked but not published.
 
 ## The D13 proposal
 
-D13 in issue 20 is a proposal, not a decision. Two folders give its two tests on their own: `d13_pension_age` and `d13_tax_share`. Both are illustrative. The design can't express these parts of the proposal:
+D13 in issue 20 is a proposal, not a decision. It has two tests: someone in the household is over State Pension age, or the tax on the home is above 10% of net income. Both files below use one rule for the amount: an owner-occupier may defer the part of the tax on the main home above 10% of household net income.
 
-- **Either test.** The two tests can apply alone or both together, but not as "one or the other".
-- **Net income.** The 10% share uses gross household income.
-- **Main homes only.** `owner_occupier` limits deferral to owner occupiers, but they can defer the tax on all the land they own directly. `supplied_home_land` covers only the main homes whose land the dataset supplies, so it can't set the limit yet. The 10% test also uses the household's whole land value tax, not the tax on the home.
-- **Repayment on sale or death.** Results cover the first year only.
+| File | Test | Use |
+|---|---|---|
+| `deferral.json` | Tax on the home above 10% of net income | Can be published |
+| `d13_pension_age/deferral.json` | State Pension age | Internal comparison only |
 
-The proposal doesn't say how much a household may defer. The pension age file defers all the tax on directly owned land. The tax share file defers only the part above 10%.
+With one amount rule, a household over State Pension age that defers anything also passes the tax share test. So "either test" defers the same total as the tax share test, and "both tests" the same as the pension age test. Only the numbers eligible differ. `publish` compares all four in its internal file.
+
+- **Net income** is `baseline_net_income`, before the reform. Net income after it already has the land value tax taken off, so testing the tax against it would count the tax twice. Baseline net income is after council tax, which the swap abolishes, so a few more households pass than if it were added back.
+- **Net income of zero or less** counts as zero. All the tax on the main home can then be deferred, whatever the household's savings. The internal file counts these households separately.
+- **The main home** is `supplied_home_land`, the land value the dataset supplies for it. Company land, second homes and other land never count, in the test or in the amount.
+- **Homes without a supplied value can't defer.** The model then uses one regional land share for all the household's property. That is an estimate for the region, not for the home, so deferral doesn't use it. Scotland's homes are expected to have none. That leaves its deferral at zero and understates Great Britain's.
+- **Repayment on sale or death** isn't modelled. Results cover the first year only.
+- **The whole swap happens at once.** Deferral can't be combined with phase-in. In the first year of a five-year phase-in only a fifth of the tax would be due, so far fewer households would pass a 10% test.
 
 ## Keys every file shares
 
@@ -36,11 +43,11 @@ The proposal doesn't say how much a household may defer. The pension age file de
 | `description` | Plain-English summary of the design |
 | `scenario` | `council_tax_swap` replaces council tax net of council tax reduction. `council_tax_sdlt_swap` also replaces residential stamp duty land tax. |
 
-`deferral.json` and `phase_in.json` also accept `rate`. Use `revenue_neutral` (revenue replaced divided by the weighted land base) or an explicit annual rate on land value. Published deferral uses the static swap's rate so that adding the deferred amount to the static net change gives the first-year net change. `alternative_rates.json` rejects `rate` because that design always scales the revenue-neutral rate.
+`deferral.json` and `phase_in.json` also accept `rate`. Use `revenue_neutral` (revenue replaced divided by the weighted land base) or an explicit annual rate on land value. Published deferral uses the static swap's rate so that adding the deferred amount to the static net change gives the change in cash paid in year one. `alternative_rates.json` rejects `rate` because that design always scales the revenue-neutral rate.
 
 ## `deferral.json`
 
-A household is eligible when it owes tax on directly owned land and passes every enabled test. The required `direct_land_value` array covers all land held directly. It must lie between zero and `land_value`, inclusive. The model clips roundoff within the tolerance below and rejects values further outside these bounds.
+A household is eligible when it owes tax on its main home and passes every enabled test. It may still have nothing to defer. The required `supplied_home_land` array must lie between zero and `direct_land_value`, and that between zero and `land_value`. The model clips rounding at these bounds, including the engine's 32-bit rounding of direct land, and rejects values further outside.
 
 Set a test to `null` to switch it off. This includes the whole `age_or_income` test, equivalent to `DeferralEligibility(age_or_income=None)` in Python. The two yes-or-no tests, `owner_occupier` and `age_or_income.pension_age`, also switch off with `false`. Numeric thresholds accept only `null` to switch them off.
 
@@ -50,11 +57,11 @@ Switching a whole test on never adds a household. Within `age_or_income`, enabli
 |---|---|
 | `eligibility.owner_occupier` | Tenure is `owner_outright` or `owner_mortgage` |
 | `eligibility.age_or_income.pension_age` | The household counts as pension age |
-| `eligibility.age_or_income.income_below` | Annual gross household income must be strictly below this threshold |
+| `eligibility.age_or_income.income_below` | Annual household net income must be strictly below this threshold |
 | `eligibility.age_or_income.join` | `or` accepts either enabled part. `and` requires both if both are enabled. |
-| `eligibility.tax_above_share_of_income` | Total first-year land value tax must exceed this share of gross household income |
-| `eligibility.land_value_floor` | `direct_land_value` must meet or exceed this floor |
-| `deferred_amount.mode` | `all` defers the tax on directly owned land. `above_share_of_income` defers the excess of total tax over a share of income, up to the same cap. |
+| `eligibility.tax_above_share_of_income` | First-year land value tax on the main home must exceed this share of household net income |
+| `eligibility.land_value_floor` | `supplied_home_land` must meet or exceed this floor |
+| `deferred_amount.mode` | `all` defers the tax on the main home. `above_share_of_income` defers the part of it above a share of net income. |
 | `deferred_amount.share_of_income` | The share for `above_share_of_income`. Set it to `null` to use the eligibility test's share when the design runs. |
 | `interest.annual_rate` | Interest charged on deferred sums |
 | `interest.year_one_accrual_fraction` | Part of the year over which deferred sums accrue interest |
@@ -65,7 +72,7 @@ Negative incomes count as zero in both share-of-income rules. For every eligibil
 
 The model adds year-one interest to the deferred balance and excludes it from revenue received. Every eligible household takes up the available deferral. The rate stays at the full swap's rate, so deferral reduces first-year revenue by the total deferred.
 
-The result gives each household's `eligible` flag, `tax_due_before_deferral`, `tax_due_now`, `amount_deferred`, `interest_year_one` and `net_change_first_year`. Weighted `totals` include `weighted_eligible_households` and `first_year_revenue_effect` (minus the total deferred).
+The result gives each household's `eligible` flag, `tax_due_before_deferral`, `tax_due_now`, `amount_deferred`, `interest_year_one` and `net_change_first_year`, which is the change in cash paid. Weighted `totals` include `weighted_eligible_households` and `first_year_revenue_effect` (minus the total deferred).
 
 ## `phase_in.json`
 

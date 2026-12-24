@@ -34,7 +34,11 @@ from uk_land_value_tax.publish import (  # noqa: E402
 from uk_land_value_tax.release import ReleaseManifest, sha256_of  # noqa: E402
 from uk_land_value_tax.simulate import SimulationResult, weighted_tenths  # noqa: E402
 from uk_land_value_tax.swap import SCENARIOS, revenue_neutral_swap  # noqa: E402
-from uk_land_value_tax.transition import load_deferral  # noqa: E402
+from uk_land_value_tax.transition import (  # noqa: E402
+    DeferralFile,
+    load_deferral,
+    params_from_dict,
+)
 
 MANIFEST = ReleaseManifest(
     release="synthetic",
@@ -78,14 +82,9 @@ def made_up_results(sizes=(6, 84, 90, 90, 90, 40), seed=43, **overrides):
         "residential_corporate_sdlt": np.full(count, 5.0),
         **overrides,
     }
-    # A second generator, so these leave the static figures as they were.
-    other = np.random.default_rng([seed, 1])
-    common.setdefault(
-        "household_income", common["baseline_net_income"] * other.uniform(1.0, 1.4, count)
-    )
     common.setdefault("is_pension_age", common["head_age"] >= 66)
     common["direct_land_value"] = common["land_value"]
-    common["supplied_home_land"] = 0.5 * common["land_value"]
+    common.setdefault("supplied_home_land", common["land_value"])
     results = []
     for scenario in SCENARIOS.values():
         swap = revenue_neutral_swap(common, scenario)
@@ -536,18 +535,20 @@ def test_one_buyer_cannot_be_found_by_subtracting_the_swaps():
     assert set(tiers["spread"].values()) == {"reported"}
 
 
-def deferral_design(tmp_path, eligibility=(), amount=None, **others):
-    """The illustrative deferral file with some tests changed."""
-    data = json.loads((PARAMS / "deferral.json").read_text())
+def deferral_design(eligibility=(), amount=None, **others):
+    """The deferral file with some tests changed, to choose who defers.
+
+    ``load_deferral`` refuses most of these, but the checks must hold for any.
+    """
+    data = {**json.loads((PARAMS / "deferral.json").read_text()), **others}
     data["eligibility"].update(eligibility)
     data["deferred_amount"] = amount or data["deferred_amount"]
-    (tmp_path / "deferral.json").write_text(json.dumps({**data, **others}))
-    return load_deferral(tmp_path)
+    return DeferralFile(params_from_dict(data), data, "0" * 64)
 
 
 DEFERRAL_VARIANTS = {
     "as supplied": {},
-    "few qualify": {"eligibility": {"tax_above_share_of_income": 0.12}},
+    "few qualify": {"eligibility": {"tax_above_share_of_income": 0.15}},
     "pension age, all the tax": {
         "eligibility": {
             "age_or_income": {"pension_age": True}, "tax_above_share_of_income": None,
@@ -570,8 +571,8 @@ DEFERRAL_VARIANTS = {
 
 
 @pytest.mark.parametrize("variant", DEFERRAL_VARIANTS)
-def test_nothing_withheld_can_be_solved_for_from_both_files(tmp_path, variant):
-    design = deferral_design(tmp_path, **DEFERRAL_VARIANTS[variant])
+def test_nothing_withheld_can_be_solved_for_from_both_files(variant):
+    design = deferral_design(**DEFERRAL_VARIANTS[variant])
     counts = np.array([solve_from_both_files(seed, design) for seed in range(4)])
     # One dataset may have nothing to check, but not all four.
     assert (counts.sum(axis=0) > 0).all()
@@ -588,8 +589,15 @@ def solve_from_both_files(seed, design):
     """
     sizes = np.random.default_rng([seed, 2]).choice([4, 12, 60, 200, 400, 800], 6)
     results = made_up_results(sizes, seed=seed)
+    if seed % 2:
+        # No main home in the last region has a land value, so it isn't shown.
+        land = results[0].arrays["land_value"]
+        covered = results[0].arrays["region"] != "W92000004"
+        results = made_up_results(sizes, seed=seed, supplied_home_land=land * covered)
     static, static_estimates = build_table(results, year=2026)
     frame, estimates = build_transitions(results, design, static, year=2026)
+    assert seed % 2 == 0 or not frame["area_code"].str.startswith("W92000004").any()
+    results = results[:1]  # Deferral covers the council tax swap only.
     labels, _ = table_levels(results[0].arrays)
     codes = pd.DataFrame(labels).astype(str)
     atoms = codes.drop_duplicates().reset_index(drop=True)
@@ -597,7 +605,7 @@ def solve_from_both_files(seed, design):
     checked = 0
     for result in results:
         scenario = result.swap.scenario.id
-        run = design.run(result.arrays, scenario)
+        run = design.run(result.arrays)
         before = result.arrays["reform_net_income"] - result.arrays["baseline_net_income"]
         after = before + run.amount_deferred
         for outcome, family, difference, differs in (
@@ -654,9 +662,9 @@ def solve_from_both_files(seed, design):
 
 
 @pytest.fixture(scope="module")
-def deferred(published, tmp_path_factory):
+def deferred(published):
     results, static = published
-    design = deferral_design(tmp_path_factory.mktemp("params"))
+    design = load_deferral(PARAMS)
     return results, design, *build_transitions(results, design, static, year=2026)
 
 
@@ -664,7 +672,7 @@ def test_deferral_covers_regions_and_national_groups_only(deferred, published):
     _, _, frame, _ = deferred
     static = published[1]
     assert set(frame["level"]) == set(static["level"]) - {"constituency"}
-    assert set(frame["reform"]) == {f"{s.id}.deferral" for s in SCENARIOS.values()}
+    assert set(frame["reform"]) == {"council_tax_swap.deferral"}
     assert set(frame["outcome"]) == {"average_change", "relative_change", "share_losing"}
 
 
@@ -673,9 +681,9 @@ def test_shown_deferral_figures_match_a_direct_calculation(deferred):
     labels, _ = table_levels(results[0].arrays)
     shown = frame.loc[frame["tier"] != "withheld"]
     assert "national" in set(shown["level"])
-    for result in results:
+    for result in results[:1]:
         arrays, scenario = result.arrays, result.swap.scenario.id
-        amount = design.run(arrays, scenario).amount_deferred
+        amount = design.run(arrays).amount_deferred
         change = arrays["reform_net_income"] - arrays["baseline_net_income"] + amount
         for row in shown.loc[shown["reform"] == f"{scenario}.deferral"].itertuples():
             here = labels[row.level] == row.area_code
@@ -708,28 +716,70 @@ def test_deferral_shows_nothing_that_the_static_table_withholds(deferred, publis
         assert tiers[row.area_code] != "withheld"
 
 
-def test_both_swaps_withhold_the_same_deferral_figures(deferred):
-    _, _, frame, _ = deferred
-    tiers = frame.assign(hidden=frame["tier"] == "withheld").pivot(
-        index=["level", "area_code", "outcome"], columns="reform", values="hidden"
-    )
-    assert tiers.iloc[:, 0].equals(tiers.iloc[:, 1])
-    assert 0 < tiers.iloc[:, 0].sum() < len(tiers)
+def test_a_region_without_home_land_values_is_left_out(deferred, published):
+    """Nobody there can defer, so its rows would only repeat the static table."""
+    results, design, full, _ = deferred
+    home = np.where(results[0].arrays["region"] == "W92000004", 0, results[0].arrays["land_value"])
+    results = [replace(r, arrays={**r.arrays, "supplied_home_land": home}) for r in results]
+    frame, _ = build_transitions(results, design, published[1], year=2026)
+    areas = frame["area_code"].str.partition("|")[0]
+    assert set(areas) == {"K03000001", "E12000007", "E12000008"}
+    assert set(full["area_code"].str.partition("|")[0]) - set(areas) == {"W92000004"}
+    results = [
+        replace(r, arrays={**r.arrays, "supplied_home_land": np.zeros(len(home))}) for r in results
+    ]
+    with pytest.raises(ValueError, match="nobody can defer"):
+        build_transitions(results, design, published[1], year=2026)
+
+
+def test_the_second_swap_cannot_isolate_a_buyer_where_most_defer():
+    """Tax on the home is what is deferred plus a tenth of income, so it cancels."""
+    count = 2_400
+    rng = np.random.default_rng(2)
+    buys = np.arange(count) % 20 == 0
+    options = {
+        "land_value": rng.uniform(5e5, 6e5, count),
+        "tenure": np.full(count, "owner_outright"),
+        "baseline_net_income": rng.uniform(5_000, 6_000, count),
+        "sdlt_annualised": np.where(buys, 500.0, 0.0),
+        "residential_corporate_sdlt": np.zeros(count),
+    }
+    tiers = {}
+    for name, extra in (("spread", 0.0), ("one", 40_000.0)):
+        amounts = options["sdlt_annualised"].copy()
+        amounts[0] += extra
+        results = made_up_results((400,) * 6, **{**options, "sdlt_annualised": amounts})
+        assert (load_deferral(PARAMS).run(results[0].arrays).amount_deferred > 0).all()
+        static, _ = build_table(results, year=2026)
+        # Suppose the static table shows everything.
+        static = static.assign(tier="reported")
+        frame, _ = build_transitions(results, load_deferral(PARAMS), static, year=2026)
+        rows = frame.loc[(frame["level"] == "region") & (frame["outcome"] == "average_change")]
+        tiers[name] = dict(zip(rows["area_code"], rows["tier"]))
+        hidden = static["tier"].mask(static["reform"] == "council_tax_sdlt_swap", "withheld")
+        frame, _ = build_transitions(
+            results, load_deferral(PARAMS), static.assign(tier=hidden), year=2026
+        )
+        rows = frame.loc[(frame["level"] == "region") & (frame["outcome"] == "average_change")]
+        # Without the second swap's average there is nothing to subtract.
+        assert set(rows["tier"]) == {"reported"}
+    assert set(tiers["spread"].values()) == {"reported"}
+    assert tiers["one"]["E12000007"] == "withheld"
 
 
 def test_deferral_must_use_the_static_swaps_rate(published):
     results, static = published
     other = replace(results[0].swap, rate=results[0].swap.rate * 2)
     design = SimpleNamespace(
-        scenarios=(other.scenario.id,),
-        run=lambda arrays, scenario: SimpleNamespace(swap=other, amount_deferred=0),
+        params=SimpleNamespace(scenario=other.scenario.id),
+        run=lambda arrays: SimpleNamespace(swap=other, amount_deferred=0),
     )
     with pytest.raises(ValueError, match="static swap's rate"):
         build_transitions(results, design, static, year=2026)
 
 
 @pytest.mark.parametrize("few", ["deferring", "still losing", "no longer losing"])
-def test_regions_and_groups_together_cannot_give_a_small_deferral(tmp_path, few):
+def test_regions_and_groups_together_cannot_give_a_small_deferral(few):
     """The same pattern, in what deferral publishes or what it changes."""
     case = SmallSum(others=40)
     rng = np.random.default_rng(1)
@@ -744,9 +794,7 @@ def test_regions_and_groups_together_cannot_give_a_small_deferral(tmp_path, few)
     results = case.results(
         land_value=land, council_tax=rng.uniform(1_400, 1_600, 2_400), is_pension_age=defers
     )[:1]
-    design = deferral_design(
-        tmp_path, **DEFERRAL_VARIANTS["pension age, all the tax"], scenario="council_tax_swap"
-    )
+    design = deferral_design(**DEFERRAL_VARIANTS["pension age, all the tax"])
     static, _ = build_table(results, year=2026)
     # Nothing withheld there, so only the checks on deferral can stop it.
     frame, _ = build_transitions(results, design, static.assign(tier="reported"), year=2026)
@@ -754,7 +802,7 @@ def test_regions_and_groups_together_cannot_give_a_small_deferral(tmp_path, few)
     assert not case.is_readable(frame, "council_tax_swap.deferral", outcome)
 
 
-def test_great_britain_and_tenths_cannot_give_a_small_deferral(tmp_path):
+def test_great_britain_and_tenths_cannot_give_a_small_deferral():
     """Two income groups withheld in the static table, but some of their tenths shown.
 
     Great Britain less the upper group and tenths 2, 4 and 5 leaves tenths 1,
@@ -772,9 +820,7 @@ def test_great_britain_and_tenths_cannot_give_a_small_deferral(tmp_path):
     for tenth in range(1, 11):
         defers[np.flatnonzero(tenths == tenth)[:{1: 2, 3: 2, 6: 2, 7: 3}.get(tenth, 56)]] = True
     results = made_up_results(sizes, wealth_tenth=tenths, is_pension_age=defers, **others)[:1]
-    design = deferral_design(
-        tmp_path, **DEFERRAL_VARIANTS["pension age, all the tax"], scenario="council_tax_swap"
-    )
+    design = deferral_design(**DEFERRAL_VARIANTS["pension age, all the tax"])
     static, _ = build_table(results, year=2026)
     groups = {"K03000001|lower", "K03000001|middle"}
     hidden = static["level"].str.fullmatch("national_by_(income|wealth)_group") & (
@@ -793,13 +839,11 @@ def test_great_britain_and_tenths_cannot_give_a_small_deferral(tmp_path):
     assert not needed <= shown
 
 
-def test_great_britains_deferral_share_needs_its_static_one(tmp_path):
+def test_great_britains_deferral_share_needs_its_static_one():
     """Only its static average is known without being published."""
     # Every household gains or loses here. A few with no change would hide the share.
     results = made_up_results(sizes=(100, 100, 100, 100, 100, 100), seed=1)[:1]
-    design = deferral_design(
-        tmp_path, **DEFERRAL_VARIANTS["pension age, all the tax"], scenario="council_tax_swap"
-    )
+    design = deferral_design(**DEFERRAL_VARIANTS["pension age, all the tax"])
     static, _ = build_table(results, year=2026)
     static = static.assign(tier="reported")
 
@@ -816,8 +860,10 @@ def test_great_britains_deferral_share_needs_its_static_one(tmp_path):
 def test_where_nobody_defers_a_reader_knows_the_static_figure():
     checks = object.__new__(_DeferralChecks)
     checks.labels = {"region": np.array(["some", "none", "none, static withheld"])}
-    checks.differs = {"swap.deferral.amount": np.array([True, False, False])}
-    checks.unseen = {("region", "none, static withheld", "swap.deferral")}
+    checks.difference = "swap.deferral.amount"
+    checks.differs = np.array([True, False, False])
+    checks.reforms = {"swap.deferral", "swap.deferral.amount"}
+    checks.unseen = {("region", "none, static withheld")}
 
     def known(code, reform):
         return checks.known("region", code, reform, 2026, "change")
@@ -1010,19 +1056,15 @@ def test_deferral_goes_to_its_own_file_and_leaves_the_static_one_alone(tmp_path)
     assert meta.pop("transitions_sha256") == sha256_of(paths["transitions"])
     transitions = meta.pop("transitions")
     assert meta == before
-    assert {each["reform"] for each in transitions} == set(
-        pd.read_csv(paths["transitions"])["reform"]
-    )
-    assert all(each["params"]["illustrative"] for each in transitions)
-    assert transitions[0]["params_sha256"] == sha256_of(PARAMS / "deferral.json")
-
-
-def test_a_deferral_file_that_names_a_swap_covers_only_that_one(tmp_path):
-    results = made_up_results()
-    static, _ = build_table(results, year=2026)
-    design = deferral_design(tmp_path, scenario="council_tax_swap")
-    frame, _ = build_transitions(results, design, static, year=2026)
-    assert set(frame["reform"]) == {"council_tax_swap.deferral"}
+    frame = pd.read_csv(paths["transitions"])
+    assert set(frame["reform"]) == {transitions["reform"]}
+    assert set(frame["outcome"]) == set(transitions["measures"])
+    assert "cash paid in year one" in transitions["measures"]["average_change"]
+    assert "still owed" in transitions["notes"][0]
+    assert "at once" in transitions["notes"][1]
+    assert transitions["regions_not_covered"] == []
+    assert transitions["params"]["illustrative"] is True
+    assert transitions["params_sha256"] == sha256_of(PARAMS / "deferral.json")
 
 
 def test_real_results_need_confirmation(tmp_path):
@@ -1062,4 +1104,15 @@ def test_the_command_withholds_everything_from_three_survey_households(tmp_path,
     frame = pd.read_csv(tmp_path / "out" / "results.csv")
     assert set(frame.loc[frame["level"] == "national", "tier"]) == {"withheld"}
     [support] = (tmp_path / ".internal").iterdir()
-    assert json.loads(support.read_text())["internal"] is True
+    support = json.loads(support.read_text())
+    assert support["internal"] is True
+    # The counts by deferral test stay there. London's one owner has home land.
+    assert [each["area_code"] for each in support["deferral"]] == [
+        "K03000001", "E12000007", "W92000004"
+    ]
+    assert set(support["deferral"][0]["tests"]) == {
+        "tax_share", "pension_age", "either_test", "both_tests"
+    }
+    public = "".join(path.read_text() for path in (tmp_path / "out").iterdir())
+    for private in ("total_deferred", "eligible_with", "without_home_land", "pension_age_test"):
+        assert private not in public

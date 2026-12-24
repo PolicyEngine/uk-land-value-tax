@@ -92,7 +92,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     publish.add_argument(
         "--transition-params", type=Path,
-        help="Folder with one deferral design: also writes its first year to transitions.csv.",
+        help=(
+            "Folder with the tax share deferral design: also writes the change in cash paid in "
+            "year one to transitions.csv, for the council tax swap."
+        ),
     )
     publish.add_argument(
         "--internal-dir", type=Path, default=Path(".internal/constituency"),

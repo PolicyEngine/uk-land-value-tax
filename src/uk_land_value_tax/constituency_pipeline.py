@@ -165,11 +165,12 @@ def publish(
 ) -> dict[str, Path]:
     """Run both swaps, then write the public table and private support counts.
 
-    ``transition_params`` is a folder with a deferral design to publish too.
+    ``transition_params`` is a folder with a deferral design to publish too. The
+    support counts then compare its test with the pension age test.
     """
     # policyengine is an optional dependency, needed only here.
     from .publish import seat_group_support, write_table
-    from .transition import load_deferral
+    from .transition import deferral_support, load_deferral
 
     internal_dir = ensure_internal_dir(internal_dir)
     if INTERNAL_DIR_NAME in Path(public_dir).expanduser().resolve().parts:
@@ -204,6 +205,9 @@ def publish(
         "home_land_factor": home_land_factor,
         "income_groups_within_constituencies": seat_group_support(results),
     }
+    if deferral:
+        [swap] = [each for each in results if each.swap.scenario.id == deferral.params.scenario]
+        support["deferral"] = deferral_support(swap.arrays, deferral.params)
     paths = write_table(
         results, manifest, year=year, output_dir=public_dir, constituency_names=names,
         confirm_public=confirm_public, built_at=built_at, deferral=deferral,

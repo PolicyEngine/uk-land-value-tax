@@ -91,7 +91,7 @@ def test_decimal_tax_share_tie_is_ineligible_at_both_weights(mode):
         load_params(PARAMS_DIR / "deferral.json"), deferred_amount_mode=mode
     )
     for weight in (1.0, 1.1):
-        households = synthetic_threshold_households([weight])
+        households = synthetic_threshold_households([weight], income=13000)
         result = run_deferral(households, params)
         assert result.eligible.tolist() == [False]
         assert result.tax_due_now[0] == result.tax_due_before_deferral[0]
@@ -115,22 +115,46 @@ def test_disabling_the_eligibility_share_in_the_deferral_file():
     assert params_from_dict(data).amount_share_of_income is None
 
 
-@pytest.mark.parametrize("folder", [PARAMS_DIR, *sorted(PARAMS_DIR.glob("d13_*"))], ids=str)
-def test_each_folder_holds_one_deferral_design_to_publish(folder):
-    design = load_deferral(folder)
-    assert design.scenarios == ("council_tax_swap", "council_tax_sdlt_swap")
+def test_the_folder_holds_one_design_to_publish():
+    design = load_deferral(PARAMS_DIR)
     assert design.contents["illustrative"] is True
-    result = design.run(synthetic_small_households(), "council_tax_sdlt_swap")
-    assert result.swap.scenario.id == "council_tax_sdlt_swap"
+    assert design.params.scenario == "council_tax_swap"
+    assert design.params.amount_share_of_income == 0.1
+    assert design.run(synthetic_small_households()).params == design.params
 
 
-def test_only_one_deferral_design_at_the_neutral_rate_can_be_published(tmp_path):
+def test_the_pension_age_file_cannot_be_published(tmp_path):
+    pension_age = PARAMS_DIR / "d13_pension_age"
+    with pytest.raises(ValueError, match="pension age, stay internal"):
+        load_deferral(pension_age)
+    for name, folder in (("one.json", PARAMS_DIR), ("two.json", pension_age)):
+        (tmp_path / name).write_text((folder / "deferral.json").read_text())
+    with pytest.raises(ValueError, match="found 2"):
+        load_deferral(tmp_path)
+
+
+@pytest.mark.parametrize(
+    "change, message",
+    [
+        ({"rate": 0.01}, "revenue-neutral rate"),
+        ({"scenario": "council_tax_sdlt_swap"}, "council_tax_swap only"),
+        ({"deferred_amount": {"mode": "all"}}, "stay internal"),
+        ({"deferred_amount": {"mode": "above_share_of_income", "share_of_income": 0.2}},
+         "stay internal"),
+        ({"eligibility": {"tax_above_share_of_income": 0.1}}, "stay internal"),
+        ({"eligibility": {
+            "owner_occupier": True, "tax_above_share_of_income": 0.1,
+            "age_or_income": {"pension_age": True},
+        }}, "stay internal"),
+        ({"eligibility": {
+            "owner_occupier": True, "tax_above_share_of_income": 0.1, "land_value_floor": 1,
+        }}, "stay internal"),
+    ],
+)
+def test_only_the_tax_share_design_can_be_published(tmp_path, change, message):
     with pytest.raises(ValueError, match="found 0"):
         load_deferral(tmp_path)
     data = json.loads((PARAMS_DIR / "deferral.json").read_text())
-    (tmp_path / "one.json").write_text(json.dumps({**data, "rate": 0.01}))
-    with pytest.raises(ValueError, match="revenue-neutral rate"):
-        load_deferral(tmp_path)
-    (tmp_path / "two.json").write_text(json.dumps(data))
-    with pytest.raises(ValueError, match="found 2"):
+    (tmp_path / "deferral.json").write_text(json.dumps({**data, **change}))
+    with pytest.raises(ValueError, match=message):
         load_deferral(tmp_path)

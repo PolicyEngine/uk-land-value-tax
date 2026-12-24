@@ -14,13 +14,18 @@ from synthetic_transition_households import (
 
 from uk_land_value_tax.swap import SwapResult, get_scenario, revenue_neutral_swap
 from uk_land_value_tax.transition import (
+    DEFAULT_PARAMS_DIR,
     AgeOrIncomeTest,
     AlternativeRatesParams,
     DeferralEligibility,
     DeferralParams,
     PhaseInParams,
     deferral_eligibility,
+    deferral_support,
+    load_deferral,
     params_from_dict,
+    pension_age_test,
+    regions_not_covered,
     run_alternative_rates,
     run_deferral,
     run_phase_in,
@@ -65,7 +70,7 @@ def test_explicit_rate_is_used_as_given(households):
 # --- Validation -------------------------------------------------------------
 
 
-@pytest.mark.parametrize("field", ["land_value", "direct_land_value"])
+@pytest.mark.parametrize("field", ["land_value", "supplied_home_land"])
 def test_validator_reports_missing_fields(households, field):
     del households[field]
     with pytest.raises(ValueError, match=f"missing fields: {field}"):
@@ -89,10 +94,12 @@ def test_validator_needs_stamp_duty_only_when_replacing_it(households, field):
         ("direct_land_value", [np.inf, 0, 0, 0, 0], "non-finite"),
         ("direct_land_value", [-1, 0, 0, 0, 0], "negative"),
         ("direct_land_value", [100000.000001, 0, 0, 0, 0], "direct_land_value"),
+        ("supplied_home_land", [100000.1, 0, 0, 0, 0], "must not exceed direct_land_value"),
+        ("supplied_home_land", [-1, 0, 0, 0, 0], "negative"),
         ("council_tax", [1.0, -2.0, 1.0, 1.0, 0.0], "weighted total of 'council_tax' is negative"),
         ("tenure", ["owner_outright"] * 4 + ["houseboat"], "unknown tenure"),
         ("is_pension_age", [0, 1, 2, 0, 0], "boolean"),
-        ("household_income", ["a", "b", "c", "d", "e"], "numeric"),
+        ("baseline_net_income", ["a", "b", "c", "d", "e"], "numeric"),
         ("weight", [0.0] * 5, "sum to zero"),
     ],
 )
@@ -124,6 +131,7 @@ def test_validator_rejects_empty_arrays(households):
 def test_direct_land_within_roundoff_of_total_land_is_accepted(households):
     households["direct_land_value"][0] += 5e-8
     households["direct_land_value"][1] = -1e-13
+    households["supplied_home_land"][1] = 0
     result = run_deferral(households, DeferralParams())
     assert result.tax_due_now[0] == 0
     assert result.amount_deferred[0] == result.tax_due_before_deferral[0]
@@ -144,6 +152,7 @@ def test_validator_accepts_lists_and_zero_one_flags(households):
 def test_zero_land_base_has_no_revenue_neutral_rate(households):
     households["land_value"] = np.zeros(5)
     households["direct_land_value"] = np.zeros(5)
+    households["supplied_home_land"] = np.zeros(5)
     with pytest.raises(ValueError, match="land base must be positive"):
         run_deferral(households, DeferralParams())
     explicit = run_deferral(households, DeferralParams(rate=0.02))
@@ -169,7 +178,7 @@ def test_deferral_totals_use_the_weight_of_each_clone():
     households = synthetic_threshold_households([1, 1, 1, 0])
     ids = households["source_household_id"]
     ids[2] = ids[1]
-    households["household_income"][:] = [15000, 100000, 26000, 15000]
+    households["baseline_net_income"][:] = [15000, 100000, 26000, 15000]
     params = DeferralParams(
         deferred_amount_mode="above_share_of_income",
         deferred_amount_share_of_income=0.05,
@@ -227,13 +236,13 @@ def test_deferral_with_no_tests_lets_everyone_with_tax_defer_it_all(households):
     "mode, expected",
     [
         ("all", [0, 1000, 500, 0, 1000]),
-        ("above_share_of_income", [0, 900, 500, 0, 1000]),
+        ("above_share_of_income", [0, 400, 200, 0, 1000]),
     ],
 )
-def test_deferral_caps_the_full_tax_or_its_excess_at_direct_tax(
-    households, mode, expected
-):
-    households["direct_land_value"] = np.array([0, 100000, 50000, 0, 100000])
+def test_only_the_tax_on_the_main_home_can_be_deferred(households, mode, expected):
+    # Row 0 has company land only, and rows 1 and 2 have other land beside the home.
+    households["direct_land_value"] = np.array([0, 150000, 200000, 0, 100000])
+    households["supplied_home_land"] = np.array([0, 100000, 50000, 0, 100000])
     params = DeferralParams(
         deferred_amount_mode=mode, deferred_amount_share_of_income=0.01
     )
@@ -245,8 +254,8 @@ def test_deferral_caps_the_full_tax_or_its_excess_at_direct_tax(
     )
 
 
-def test_company_land_does_not_count_towards_the_floor(households):
-    households["direct_land_value"][2] = 149999
+def test_other_land_does_not_count_towards_the_floor(households):
+    households["supplied_home_land"][2] = 149999
     params = DeferralParams(eligibility=DeferralEligibility(land_value_floor=150000))
     result = run_deferral(households, params)
     assert result.eligible.tolist() == [False, True, False, False, False]
@@ -323,9 +332,9 @@ def _synthetic_boundary_households(income, land):
         "illustrative": True,
         "tenure": np.array(["owner_outright"] * 4),
         "is_pension_age": np.zeros(4, dtype=bool),
-        "household_income": np.array(income, dtype=float),
+        "baseline_net_income": np.array(income, dtype=float),
         "land_value": np.array(land, dtype=float),
-        "direct_land_value": np.array(land, dtype=float),
+        "supplied_home_land": np.array(land, dtype=float),
     }
 
 
@@ -365,8 +374,7 @@ def _synthetic_boundary_households(income, land):
 )
 def test_eligibility_boundaries(eligibility, income, land, expected):
     households = _synthetic_boundary_households(income, land)
-    tax_due = np.full(4, 1000.0)
-    eligible = deferral_eligibility(households, eligibility, tax_due, tax_due)
+    eligible = deferral_eligibility(households, eligibility, np.full(4, 1000.0))
     assert eligible.tolist() == expected
 
 
@@ -378,9 +386,8 @@ def test_roundoff_counts_as_a_tie_at_strict_and_inclusive_thresholds():
         age_or_income=AgeOrIncomeTest(income_below=0.1 + 0.2),
         land_value_floor=0.1 + 0.2,
     )
-    tax_due = np.ones(4)
-    direct_tax = np.array([1.0, 1.0, 1.0, 1e-13])
-    eligible = deferral_eligibility(households, eligibility, tax_due, direct_tax)
+    home_tax = np.array([1.0, 1.0, 1.0, 1e-13])
+    eligible = deferral_eligibility(households, eligibility, home_tax)
     assert eligible.tolist() == [False, True, False, False]
 
 
@@ -415,7 +422,7 @@ def test_separate_amount_share_only_defers_a_real_excess(council_tax, excess):
 
 def test_income_equal_to_the_threshold_fails_end_to_end(households):
     # Row 0 has income 15,000; row 2 is given an income of exactly zero.
-    households["household_income"] = np.array([15000.0, 60000.0, 0.0, 10000.0, -500.0])
+    households["baseline_net_income"] = np.array([15000.0, 60000.0, 0.0, 10000.0, -500.0])
 
     def eligible(threshold):
         test = AgeOrIncomeTest(income_below=threshold)
@@ -429,7 +436,7 @@ def test_income_equal_to_the_threshold_fails_end_to_end(households):
 
 def test_tax_equal_to_the_share_of_income_fails_end_to_end(households):
     # Row 2 owes 3,000 at the 1% rate; at an income of 12,000 that is a quarter.
-    households["household_income"] = np.array(
+    households["baseline_net_income"] = np.array(
         [15000.0, 60000.0, 12000.0, 10000.0, -500.0]
     )
     swap = revenue_neutral_swap(households, get_scenario("council_tax_swap"))
@@ -452,6 +459,110 @@ def test_a_second_part_widens_the_age_or_income_test_under_or(households):
     assert eligible(pension_age=True, join="or") == [True, False, True, False, True]
     # Row 4 is not pension age: "and" drops it.
     assert eligible(pension_age=True, join="and") == [True, False, False, False, False]
+
+
+# --- The published design and its internal comparison ------------------------
+
+
+@pytest.fixture
+def tax_share():
+    return load_deferral(DEFAULT_PARAMS_DIR).params
+
+
+def test_the_tax_share_test_on_the_main_home(households, tax_share):
+    # At 1%, homes owe 1,000, 1,500, 3,000, 0 and 1,000. Only owner-occupiers may defer.
+    households["land_value"][0] += 50_000  # Company land: more tax, but none to defer.
+    households["council_tax"][0] += 500
+    households["baseline_net_income"] = np.array([9_999.0, 15_000.0, 20_000.0, 0.0, 0.0])
+    result = run_deferral(households, tax_share)
+    assert result.swap.rate == pytest.approx(0.01)
+    # Row 1 owes exactly 10% of its income, so it isn't above the share.
+    assert result.eligible.tolist() == [True, False, True, False, False]
+    np.testing.assert_allclose(result.amount_deferred, [0.1, 0, 1_000, 0, 0], atol=1e-9)
+    np.testing.assert_allclose(result.tax_due_now, [1_499.9, 1_500, 2_000, 0, 1_000])
+
+
+@pytest.mark.parametrize("income", [0.0, -0.01, -5_000.0])
+def test_without_net_income_all_the_tax_on_the_home_can_be_deferred(
+    households, tax_share, income
+):
+    households["baseline_net_income"][2] = income
+    households["supplied_home_land"][2] = 200_000
+    result = run_deferral(households, tax_share)
+    assert result.eligible[2]
+    assert result.amount_deferred[2] == pytest.approx(2_000)
+    assert result.tax_due_now[2] == pytest.approx(1_000)
+
+
+def test_home_land_above_direct_land_by_the_engines_rounding_is_accepted(households, tax_share):
+    """The engine stores the home in 64 bits and the total that includes it in 32."""
+    households["supplied_home_land"][2] = 299_999.99
+    for name in ("land_value", "direct_land_value"):
+        households[name] = households[name].copy()
+        households[name][2] = np.float32(299_999.97)
+    assert households["supplied_home_land"][2] > households["direct_land_value"][2]
+    households["baseline_net_income"][2] = 0
+    result = run_deferral(households, tax_share)
+    assert result.amount_deferred[2] == result.tax_due_before_deferral[2]
+    assert result.tax_due_now[2] == 0
+
+
+def test_the_pension_age_file_is_the_comparison_the_code_makes(tax_share):
+    path = DEFAULT_PARAMS_DIR / "d13_pension_age" / "deferral.json"
+    assert params_from_dict(json.loads(path.read_text())) == pension_age_test(tax_share)
+
+
+def test_internal_support_counts_each_test_and_both(tax_share):
+    households = {
+        "weight": np.array([1.0, 2.0, 4.0, 8.0, 16.0, 0.0, 32.0, 64.0]),
+        "region": np.array(["R1"] * 6 + ["R2"] * 2),
+        # Rows 0 and 1 are clones of one survey household.
+        "source_household_id": np.array(["a", "a", "b", "c", "d", "e", "f", "g"]),
+        "tenure": np.array(["owner_outright"] * 7 + ["social_rent"]),
+        "is_pension_age": np.array([True, True, True, False, False, True, True, True]),
+        "council_tax": np.full(8, 1_000.0),
+        "land_value": np.full(8, 100_000.0),
+        "direct_land_value": np.full(8, 100_000.0),
+        # Nobody in R2 has a value for a main home they own.
+        "supplied_home_land": np.array([1e5, 1e5, 1e5, 1e5, 0, 1e5, 0, 1e5]),
+        # Tax is 1,000. Row 2 is pension age but below the 10% share.
+        "baseline_net_income": np.array([6e3, 6e3, 5e4, -10.0, 0.0, 0.0, 0.0, 0.0]),
+    }
+    assert regions_not_covered(households) == ["R2"]
+    great_britain, one, two = deferral_support(households, tax_share)
+    assert [each["area_code"] for each in (great_britain, one, two)] == ["K03000001", "R1", "R2"]
+
+    def count(survey, weighted):
+        return {"survey_households": survey, "weighted_households": weighted}
+
+    none = count(0, 0.0)
+    assert one["tests"] == great_britain["tests"] == {
+        "tax_share": {
+            "eligible": count(2, 11.0), "deferring": count(2, 11.0),
+            "eligible_with_zero_or_negative_income": count(1, 8.0),
+            "total_deferred": pytest.approx(3 * 400 + 8 * 1_000),
+        },
+        "pension_age": {
+            "eligible": count(2, 7.0), "deferring": count(1, 3.0),
+            "eligible_with_zero_or_negative_income": none,
+            "total_deferred": pytest.approx(3 * 400),
+        },
+        "either_test": {
+            "eligible": count(3, 15.0), "deferring": count(2, 11.0),
+            "eligible_with_zero_or_negative_income": count(1, 8.0),
+            "total_deferred": pytest.approx(3 * 400 + 8 * 1_000),
+        },
+        "both_tests": {
+            "eligible": count(1, 3.0), "deferring": count(1, 3.0),
+            "eligible_with_zero_or_negative_income": none,
+            "total_deferred": pytest.approx(3 * 400),
+        },
+    }
+    assert one["owner_occupiers_without_home_land"] == count(1, 16.0)
+    assert two["owner_occupiers_without_home_land"] == count(1, 32.0)
+    assert all(
+        test["eligible"] == none and test["total_deferred"] == 0 for test in two["tests"].values()
+    )
 
 
 # --- Phase-in ---------------------------------------------------------------

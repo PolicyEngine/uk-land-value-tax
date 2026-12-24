@@ -1,16 +1,13 @@
 {
   "design": "deferral",
   "illustrative": true,
-  "description": "Illustrative deferral for owner occupiers who meet the pension age or income test. They defer the excess of first-year tax over the specified share of income, capped at the tax on directly owned land. Interest accrues for year one only.",
+  "description": "Illustrative tax share test from the D13 proposal, and the one design that can be published. Owner-occupiers may defer the part of the land value tax on their main home above 10% of household net income. They still owe the deferred amount. It assumes the whole swap happens at once. Not a decision.",
+  "scenario": "council_tax_swap",
   "rate": "revenue_neutral",
   "eligibility": {
     "owner_occupier": true,
-    "age_or_income": {
-      "pension_age": true,
-      "income_below": 20000,
-      "join": "or"
-    },
-    "tax_above_share_of_income": 0.05,
+    "age_or_income": null,
+    "tax_above_share_of_income": 0.1,
     "land_value_floor": null
   },
   "deferred_amount": {
@@ -18,7 +15,7 @@
     "share_of_income": null
   },
   "interest": {
-    "annual_rate": 0.04,
+    "annual_rate": 0.0,
     "year_one_accrual_fraction": 0.5
   }
 }

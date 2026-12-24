@@ -7,9 +7,9 @@ includes land a household owns directly and its share of company land.
 
 Each JSON file under ``params/transition/`` describes one design.
 
-1. Deferral. Eligible households may defer all the tax on directly owned
-   land, or the excess of total tax over a share of income up to that same
-   cap. The land value floor uses directly owned land alone.
+1. Deferral. Eligible households may defer the tax on their main home, or
+   the part of it above a share of net income. Company land, second homes and
+   other land never count.
 2. Phase-in. The swap takes effect over N years, on a linear or a given
    schedule. The design returns each year's household net change.
 3. Alternative rates. Each factor scales the revenue-neutral rate. The design
@@ -25,8 +25,14 @@ Ireland before solving the swap. ``publish.py`` publishes deferral only.
   phase-in keeps the same underlying rate every year.
 * The model records deferral and accrued interest for year one only. Interest
   increases the deferred balance and stays out of first-year receipts.
-* Negative household incomes count as zero in every share-of-income test and
-  in the deferred amount.
+* Income is baseline household net income. Net income after the reform already
+  has the land value tax taken off, so testing the tax against it would count
+  the tax twice. Baseline net income is after council tax, which the swap
+  abolishes, so a few more households pass than if it were added back.
+* Net income below zero counts as zero in the share-of-income test and in the
+  deferred amount. All the tax on the main home is then above the share.
+* The land under a main home is ``supplied_home_land``, the value the dataset
+  supplies. A home without one can't defer. Nothing is estimated for it.
 * Deferral treats amounts within 1e-12 plus 1e-12 times the absolute threshold
   as equal. This keeps rounding in the weighted rate from creating an excess
   when tax equals a share of income.
@@ -49,8 +55,8 @@ from typing import Any
 
 import numpy as np
 
+from .constituency import GREAT_BRITAIN_CODE
 from .swap import (
-    SCENARIOS,
     STAMP_DUTY_LAND_TAX,
     SwapResult,
     SwapScenario,
@@ -93,7 +99,8 @@ _NON_NEGATIVE_FIELDS = (
     "land_value",
 )
 _FLOAT_FIELDS = (
-    *_NON_NEGATIVE_FIELDS, "council_tax", "direct_land_value", "household_income"
+    *_NON_NEGATIVE_FIELDS, "council_tax", "direct_land_value", "supplied_home_land",
+    "baseline_net_income",
 )
 
 
@@ -111,7 +118,8 @@ def required_fields(scenario: str = DEFAULT_SCENARIO) -> tuple[str, ...]:
         "council_tax",
         "land_value",
         "direct_land_value",
-        "household_income",
+        "supplied_home_land",
+        "baseline_net_income",
         "tenure",
         "is_pension_age",
     ]
@@ -127,11 +135,11 @@ def validate_households(
 
     Raises ``ValueError`` on a missing field, unequal lengths, an empty input,
     a non-finite number, a negative weight, stamp duty or land value, a
-    negative weighted total of council tax, direct land above the total, an
-    unknown tenure, a non-boolean pension-age flag, or a total weight of zero.
-    Council tax is net of its reduction, so a household's own amount may be
-    negative. Roundoff at either bound
-    on directly owned land is clipped to the bound.
+    negative weighted total of council tax, direct land above the total,
+    main-home land above direct land, an unknown tenure, a non-boolean
+    pension-age flag, or a total weight of zero. Council tax is net of its
+    reduction, so a household's own amount may be negative. Roundoff at either
+    bound on direct and main-home land is clipped to the bound.
     """
     fields = required_fields(scenario)
     missing = [name for name in fields if name not in households]
@@ -169,7 +177,16 @@ def validate_households(
         raise ValueError("direct_land_value has negative values")
     if np.any(_threshold_difference(direct, total) > 0):
         raise ValueError("direct_land_value must not exceed land_value")
-    arrays["direct_land_value"] = np.clip(direct, 0.0, total)
+    arrays["direct_land_value"] = direct = np.clip(direct, 0.0, total)
+
+    # The engine stores direct land in 32 bits and main-home land in 64, so
+    # the home can come out above the total that includes it.
+    home = arrays["supplied_home_land"]
+    if np.any(home < 0):
+        raise ValueError("supplied_home_land has negative values")
+    if np.any(home - direct > np.maximum(1e-6, 4 * np.spacing(direct.astype(np.float32)))):
+        raise ValueError("supplied_home_land must not exceed direct_land_value")
+    arrays["supplied_home_land"] = np.minimum(home, direct)
 
     if float(np.sum(arrays["weight"])) <= 0:
         raise ValueError("household weights sum to zero")
@@ -306,8 +323,8 @@ class AgeOrIncomeTest:
     ``income_below`` by ``None``. With ``join="or"`` a household passes if any
     enabled part passes; with ``join="and"`` it must pass every enabled part.
     So once one part is on, enabling the other widens the test under ``"or"``
-    (it can add households) and narrows it under ``"and"``. Annual gross
-    household income must be strictly below the threshold.
+    (it can add households) and narrows it under ``"and"``. Annual baseline
+    net income must be strictly below the threshold.
     """
 
     pension_age: bool = False
@@ -350,16 +367,16 @@ class DeferralEligibility:
 
     * ``owner_occupier``: tenure is ``owner_outright`` or ``owner_mortgage``.
     * ``age_or_income``: ``None`` gives a disabled :class:`AgeOrIncomeTest`.
-    * ``tax_above_share_of_income``: first-year land value tax is strictly
-      above this share of gross household income (negative income counts as
-      zero); tax exactly equal to the share fails.
-    * ``land_value_floor``: directly owned land value meets or exceeds the
-      floor. Land held through shares does not count.
+    * ``tax_above_share_of_income``: first-year land value tax on the main
+      home is strictly above this share of net income (negative income counts
+      as zero); tax exactly equal to the share fails.
+    * ``land_value_floor``: the land value of the main home meets or exceeds
+      the floor.
 
     ``None`` switches any test off; the yes-or-no tests (``owner_occupier``
     and ``age_or_income.pension_age``) are also switched off by ``False``.
-    With every test off, every household with tax to pay on directly owned
-    land is eligible. A household with only company land has nothing to defer.
+    With every test off, every household with tax to pay on its main home is
+    eligible. A household with only other land has nothing to defer.
     """
 
     owner_occupier: bool = False
@@ -425,10 +442,9 @@ class DeferralEligibility:
 class DeferralParams:
     """Parameters for the deferral design.
 
-    * ``deferred_amount_mode``: ``"all"`` defers the tax on directly owned land.
-      ``"above_share_of_income"`` defers the excess of the full tax over a
-      share of gross household income, capped at the tax on directly owned
-      land. That share is
+    * ``deferred_amount_mode``: ``"all"`` defers the tax on the main home.
+      ``"above_share_of_income"`` defers the part of that tax above a share of
+      net income. That share is
       ``deferred_amount_share_of_income`` when it is set; when it is ``None``
       it is the eligibility test's ``tax_above_share_of_income``, and one of
       the two must be set. :attr:`amount_share_of_income` gives the share in
@@ -526,13 +542,16 @@ class DeferralParams:
 class DeferralResult:
     """Per-household arrays and weighted totals for deferral.
 
-    * ``eligible``: passes every test and owes tax on directly owned land.
+    * ``eligible``: passes every test and owes tax on the main home. It may
+      still have nothing above the share of income to defer.
     * ``tax_due_before_deferral``: first-year land value tax under the swap.
     * ``tax_due_now``: what the household pays in year one after deferral.
     * ``amount_deferred``: ``tax_due_before_deferral - tax_due_now``.
     * ``interest_year_one``: interest accrued on the deferred sum by the end
       of year one (added to the household's deferred balance, not paid).
-    * ``net_change_first_year``: tax replaced minus ``tax_due_now``.
+    * ``net_change_first_year``: tax replaced minus ``tax_due_now``. This is
+      the change in cash paid, with a plus for paying less. The household
+      still owes ``amount_deferred``.
 
     ``totals`` holds weighted totals for internal analysis.
     """
@@ -559,13 +578,9 @@ def _threshold_difference(
 def deferral_eligibility(
     households: Mapping[str, Any],
     eligibility: DeferralEligibility,
-    tax_due: np.ndarray,
-    direct_tax: np.ndarray,
+    home_tax: np.ndarray,
 ) -> np.ndarray:
-    """Households that pass every enabled test and owe tax on direct holdings.
-
-    The share-of-income test compares the full ``tax_due`` with income.
-    Only ``direct_tax``, the liability on directly owned land, can be deferred.
+    """Households that pass every enabled test and owe tax on their main home.
 
     Each test is monotone in its threshold: raising ``income_below`` never
     removes a household, and raising ``tax_above_share_of_income`` or
@@ -575,8 +590,8 @@ def deferral_eligibility(
     the test under ``join="or"``, so it can add households, and narrows it
     under ``join="and"``.
     """
-    tax_due = np.asarray(tax_due, dtype=float)
-    eligible = _threshold_difference(np.asarray(direct_tax, dtype=float), 0.0) > 0
+    home_tax = np.asarray(home_tax, dtype=float)
+    eligible = _threshold_difference(home_tax, 0.0) > 0
 
     if eligibility.owner_occupier:
         eligible &= np.isin(
@@ -589,7 +604,7 @@ def deferral_eligibility(
         if test.pension_age:
             parts.append(np.asarray(households["is_pension_age"], dtype=bool))
         if test.income_below is not None:
-            income = np.asarray(households["household_income"], dtype=float)
+            income = np.asarray(households["baseline_net_income"], dtype=float)
             parts.append(_threshold_difference(income, test.income_below) < 0)
         combine = np.logical_or if test.join == "or" else np.logical_and
         passed = parts[0]
@@ -599,13 +614,13 @@ def deferral_eligibility(
 
     if eligibility.tax_above_share_of_income is not None:
         income = np.maximum(
-            np.asarray(households["household_income"], dtype=float), 0.0
+            np.asarray(households["baseline_net_income"], dtype=float), 0.0
         )
         threshold = eligibility.tax_above_share_of_income * income
-        eligible &= _threshold_difference(tax_due, threshold) > 0
+        eligible &= _threshold_difference(home_tax, threshold) > 0
 
     if eligibility.land_value_floor is not None:
-        land = np.asarray(households["direct_land_value"], dtype=float)
+        land = np.asarray(households["supplied_home_land"], dtype=float)
         eligible &= _threshold_difference(land, eligibility.land_value_floor) >= 0
 
     return eligible
@@ -617,20 +632,19 @@ def run_deferral(
     """Model first-year deferral for eligible households."""
     arrays, swap, replaced = _design_inputs(households, params.scenario, params.rate)
     tax = swap.land_value_tax
-    direct_tax = land_value_tax(arrays["direct_land_value"], swap.rate)
-    eligible = deferral_eligibility(arrays, params.eligibility, tax, direct_tax)
+    home_tax = land_value_tax(arrays["supplied_home_land"], swap.rate)
+    eligible = deferral_eligibility(arrays, params.eligibility, home_tax)
 
     if params.deferred_amount_mode == "all":
-        tax_now = np.where(eligible, 0.0, tax)
+        home_tax_now = np.where(eligible, 0.0, home_tax)
     else:
-        income = np.maximum(arrays["household_income"], 0.0)
-        kept = params.amount_share_of_income * income
-        above_share = _threshold_difference(tax, kept) > 0
-        tax_now = np.where(eligible & above_share, kept, tax)
-    # Bound both amounts directly. Subtracting the capped amount back from
-    # tax would lose precision on an uncapped payment near zero.
-    deferred = np.minimum(tax - tax_now, direct_tax)
-    tax_now = np.maximum(tax_now, tax - direct_tax)
+        kept = params.amount_share_of_income * np.maximum(arrays["baseline_net_income"], 0.0)
+        above_share = _threshold_difference(home_tax, kept) > 0
+        home_tax_now = np.where(eligible & above_share, kept, home_tax)
+    deferred = home_tax - home_tax_now
+    # Add the tax due on other land. Taking the deferred amount off the whole
+    # tax would lose precision on a payment near zero.
+    tax_now = np.where(deferred > 0, (tax - home_tax) + home_tax_now, tax)
     interest = deferred * params.annual_interest_rate * params.year_one_accrual_fraction
 
     weight = arrays["weight"]
@@ -940,23 +954,24 @@ def run_from_file(households: Mapping[str, Any], path: str | Path) -> DesignResu
 
 @dataclass(frozen=True)
 class DeferralFile:
-    """The deferral design to publish, with the file it came from."""
+    """A deferral design, with the file it came from."""
 
     params: DeferralParams
-    scenarios: tuple[str, ...]
     contents: dict[str, Any]
     sha256: str
 
-    def run(self, households: Mapping[str, Any], scenario: str) -> DeferralResult:
-        return run_deferral(households, replace(self.params, scenario=scenario))
+    def run(self, households: Mapping[str, Any]) -> DeferralResult:
+        return run_deferral(households, self.params)
 
 
 def load_deferral(directory: str | Path) -> DeferralFile:
     """Read the one deferral file in a folder, checking any other designs.
 
-    It applies to both swaps unless it names a ``scenario``. Two deferral
-    designs published side by side would show, by subtraction, the amount
-    deferred by the few households that only one of them covers.
+    Only one design can be published: owner-occupiers defer the part of the
+    tax on their main home above a share of net income, under the council tax
+    swap. A second design beside it, such as the pension age test, would show
+    by subtraction the amount deferred by the few households that only one of
+    them covers.
     """
     found = []
     for path in sorted(Path(directory).glob("*.json")):
@@ -964,12 +979,104 @@ def load_deferral(directory: str | Path) -> DeferralFile:
         data = json.loads(raw)
         params = params_from_dict(data)
         if isinstance(params, DeferralParams):
-            scenarios = (params.scenario,) if "scenario" in data else tuple(
-                scenario.id for scenario in SCENARIOS.values()
-            )
-            found.append(DeferralFile(params, scenarios, data, hashlib.sha256(raw).hexdigest()))
+            found.append(DeferralFile(params, data, hashlib.sha256(raw).hexdigest()))
     if len(found) != 1:
         raise ValueError(f"{directory} needs exactly one deferral file, found {len(found)}")
-    if found[0].params.rate != REVENUE_NEUTRAL:
+    params = found[0].params
+    if params.rate != REVENUE_NEUTRAL:
         raise ValueError("published deferral uses the revenue-neutral rate")
+    if params.scenario != DEFAULT_SCENARIO:
+        raise ValueError(f"published deferral covers {DEFAULT_SCENARIO} only")
+    share = params.eligibility.tax_above_share_of_income
+    tax_share_test = DeferralEligibility(owner_occupier=True, tax_above_share_of_income=share)
+    if (
+        share is None
+        or params.eligibility != tax_share_test
+        or params.deferred_amount_mode != "above_share_of_income"
+        or params.amount_share_of_income != share
+    ):
+        raise ValueError(
+            "published deferral is the tax share test alone: owner-occupiers defer the part "
+            "of the tax above that share. Other designs, such as pension age, stay internal"
+        )
     return found[0]
+
+
+# ---------------------------------------------------------------------------
+# Internal comparison of the two deferral tests
+# ---------------------------------------------------------------------------
+
+
+def pension_age_test(params: DeferralParams) -> DeferralParams:
+    """The pension age test, with the same rule for how much is deferred."""
+    return replace(
+        params,
+        eligibility=DeferralEligibility(
+            owner_occupier=True, age_or_income=AgeOrIncomeTest(pension_age=True)
+        ),
+        deferred_amount_share_of_income=params.amount_share_of_income,
+    )
+
+
+def _covered_owners(households: Mapping[str, Any]) -> tuple[np.ndarray, np.ndarray]:
+    """Owner-occupiers with weight, and which of them have main-home land."""
+    owners = np.isin(
+        np.asarray(households["tenure"]).astype(str), list(OWNER_OCCUPIER_TENURES)
+    ) & (np.asarray(households["weight"]) > 0)
+    return owners, owners & (np.asarray(households["supplied_home_land"]) > 0)
+
+
+def regions_not_covered(households: Mapping[str, Any]) -> list[str]:
+    """Regions where no owner-occupier has a main-home land value to defer tax on."""
+    regions = np.asarray(households["region"]).astype(str)
+    _, covered = _covered_owners(households)
+    return sorted(set(regions) - set(regions[covered]))
+
+
+def deferral_support(households: Mapping[str, Any], params: DeferralParams) -> list[dict]:
+    """How many households each test covers and how much they defer, by region.
+
+    For internal use only: these counts have no disclosure checks. Survey
+    households count once however many clones they have. ``either_test`` equals
+    the two tests added together, less ``both_tests``.
+    """
+    share, pension = (
+        run_deferral(households, each) for each in (params, pension_age_test(params))
+    )
+    amounts = share.amount_deferred, pension.amount_deferred
+    tests = {
+        "tax_share": (share.eligible, amounts[0]),
+        "pension_age": (pension.eligible, amounts[1]),
+        "either_test": (share.eligible | pension.eligible, np.maximum(*amounts)),
+        "both_tests": (share.eligible & pension.eligible, np.minimum(*amounts)),
+    }
+    weight = np.asarray(households["weight"], dtype=float)
+    sources = np.asarray(households["source_household_id"]).astype(str)
+    regions = np.asarray(households["region"]).astype(str)
+    zero_income = np.asarray(households["baseline_net_income"], dtype=float) <= 0
+    owners, covered = _covered_owners(households)
+
+    def count(chosen):
+        return {
+            "survey_households": len(set(sources[chosen & (weight > 0)])),
+            "weighted_households": float(weight[chosen].sum()),
+        }
+
+    everywhere = [(GREAT_BRITAIN_CODE, np.ones(len(weight), dtype=bool))]
+    return [
+        {
+            "area_code": code,
+            # Either not supplied, or supplied as zero: the arrays don't say which.
+            "owner_occupiers_without_home_land": count(here & owners & ~covered),
+            "tests": {
+                name: {
+                    "eligible": count(here & eligible),
+                    "deferring": count(here & (amount > 0)),
+                    "eligible_with_zero_or_negative_income": count(here & eligible & zero_income),
+                    "total_deferred": _weighted_sum(amount[here], weight[here]),
+                }
+                for name, (eligible, amount) in tests.items()
+            },
+        }
+        for code, here in everywhere + [(code, regions == code) for code in sorted(set(regions))]
+    ]

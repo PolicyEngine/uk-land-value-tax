@@ -16,11 +16,14 @@ from synthetic_transition_households import (
 
 from uk_land_value_tax.swap import get_scenario, replaced_revenue, revenue_neutral_swap
 from uk_land_value_tax.transition import (
+    DEFAULT_PARAMS_DIR,
     AgeOrIncomeTest,
     AlternativeRatesParams,
     DeferralEligibility,
     DeferralParams,
     PhaseInParams,
+    load_deferral,
+    pension_age_test,
     run_alternative_rates,
     run_deferral,
     run_phase_in,
@@ -107,7 +110,7 @@ def test_deferral_never_raises_a_first_year_payment(households, params):
     assert np.all(result.tax_due_now >= 0)
     assert np.all(result.amount_deferred >= 0)
     assert np.all(result.amount_deferred <= full.land_value_tax)
-    assert np.all(result.amount_deferred <= full.rate * households["direct_land_value"])
+    assert np.all(result.amount_deferred <= full.rate * households["supplied_home_land"])
     assert np.all(result.amount_deferred[~result.eligible] == 0)
     assert np.all(result.net_change_first_year >= full.net_change)
     assert np.all(result.interest_year_one >= 0)
@@ -120,10 +123,11 @@ def test_deferral_never_raises_a_first_year_payment(households, params):
     amount_share=_optional(st.floats(0.0, 0.5, **_FLOATS)),
     floor=st.floats(0.0, 2e6, **_FLOATS),
 )
-def test_without_company_land_deferral_matches_uncapped_payments_exactly(
+def test_with_only_a_main_home_deferral_matches_uncapped_payments_exactly(
     households, scenario, amount_share, floor
 ):
     households["direct_land_value"] = households["land_value"].copy()
+    households["supplied_home_land"] = households["land_value"].copy()
     params = DeferralParams(
         scenario=scenario,
         eligibility=DeferralEligibility(land_value_floor=floor),
@@ -138,7 +142,7 @@ def test_without_company_land_deferral_matches_uncapped_payments_exactly(
     land = households["land_value"]
     at_floor = (land > floor) | np.isclose(land, floor, rtol=1e-12, atol=1e-12)
     eligible = at_floor & (tax > 1e-12)
-    kept = (amount_share or 0.0) * np.maximum(households["household_income"], 0)
+    kept = (amount_share or 0.0) * np.maximum(households["baseline_net_income"], 0)
     excess = (tax > kept) & ~np.isclose(tax, kept, rtol=1e-12, atol=1e-12)
     due = np.where(eligible & excess, kept, tax)
     deferred = tax - due
@@ -300,8 +304,8 @@ def test_a_second_age_or_income_part_widens_under_or_and_narrows_under_and(
 def test_a_household_on_a_threshold_falls_on_the_documented_side(households, data):
     i = data.draw(st.integers(0, len(households["weight"]) - 1))
     swap = revenue_neutral_swap(households, get_scenario("council_tax_swap"))
-    tax = swap.land_value_tax
-    income = households["household_income"]
+    tax = swap.rate * households["supplied_home_land"]
+    income = households["baseline_net_income"]
 
     def eligible(eligibility, arrays=households):
         return run_deferral(arrays, DeferralParams(eligibility=eligibility)).eligible
@@ -313,17 +317,42 @@ def test_a_household_on_a_threshold_falls_on_the_documented_side(households, dat
     assert np.all(income[at_income] < income[i])
 
     # Land value equal to the floor passes: the floor is inclusive.
-    floor = float(households["direct_land_value"][i])
+    floor = float(households["supplied_home_land"][i])
     at_floor = eligible(DeferralEligibility(land_value_floor=floor))
     assert at_floor[i] == (swap.rate * floor > 1e-12)
 
     # Tax equal to the share of income fails: the share test is strict. An
     # income of four times the tax makes a quarter of it equal the tax exactly.
     changed = dict(households)
-    changed["household_income"] = income.copy()
-    changed["household_income"][i] = 4.0 * tax[i]
+    changed["baseline_net_income"] = income.copy()
+    changed["baseline_net_income"][i] = 4.0 * tax[i]
     at_share = eligible(DeferralEligibility(tax_above_share_of_income=0.25), changed)
     assert not at_share[i]
+
+
+@PROPERTY_SETTINGS
+@given(
+    households=synthetic_households(),
+    raises=st.lists(st.floats(0.0, 50000.0, **_FLOATS), min_size=25, max_size=25),
+)
+def test_the_published_design_keeps_to_the_tax_on_the_home(households, raises):
+    params = load_deferral(DEFAULT_PARAMS_DIR).params
+    result = run_deferral(households, params)
+    deferred = result.amount_deferred
+    home_tax = result.swap.rate * households["supplied_home_land"]
+    income = np.maximum(households["baseline_net_income"], 0)
+    owner = np.isin(households["tenure"], ["owner_outright", "owner_mortgage"])
+    expected = np.where(owner, np.maximum(home_tax - 0.1 * income, 0), 0)
+    np.testing.assert_allclose(deferred, expected, rtol=1e-9, atol=1e-9)
+    assert np.all(deferred <= home_tax)
+    np.testing.assert_array_equal(result.eligible, deferred > 0)
+    # A higher income never raises the amount, and the rate doesn't depend on it.
+    richer = dict(households)
+    richer["baseline_net_income"] = households["baseline_net_income"] + raises[: len(income)]
+    assert np.all(run_deferral(richer, params).amount_deferred <= deferred)
+    # The pension age test has the same amount rule, so it never defers more.
+    pension = run_deferral(households, pension_age_test(params)).amount_deferred
+    np.testing.assert_array_equal(pension, np.where(households["is_pension_age"], deferred, 0))
 
 
 # --- Phase-in ---------------------------------------------------------------
