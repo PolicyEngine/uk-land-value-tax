@@ -224,6 +224,23 @@ for (const [viewport, width] of [[320, 232], [375, 287], [1280, 800]]) {
   });
 }
 
+test("a finger moving up or down leaves a zoomed map still, and moving sideways drags it", () => {
+  const { choose, map, svg } = start();
+  choose(rows[0]);
+  map();
+  svg().ref.current = { getBoundingClientRect: () => ({ width: 300, height: 600 }) };
+  const before = svg().viewBox;
+  expect(svg().style.touchAction).toBe("pan-y");
+  const touch = (clientX, clientY) => ({ clientX, clientY, pointerType: "touch", pointerId: 1, button: 0 });
+  svg().onPointerDown(touch(100, 100));
+  svg().onPointerMove(touch(102, 140));
+  expect(svg().viewBox).toBe(before);
+  svg().onPointerCancel();
+  svg().onPointerDown(touch(100, 100));
+  svg().onPointerMove(touch(140, 102));
+  expect(svg().viewBox).not.toBe(before);
+});
+
 test("loading a local file remounts the results and preserves the picker confirmation", async () => {
   const previous = process.env.NODE_ENV;
   process.env.NODE_ENV = "development";
