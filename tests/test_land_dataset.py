@@ -181,7 +181,7 @@ def test_rounding_keeps_the_row_sum_and_the_unrounded_share():
     assert row["land_value_gbp"] == "400"
     assert row["building_value_gbp"] == "600"
     assert float(row["land_share"]) == 449 / 1049
-    assert float(row["land_per_dwelling_gbp"]) == 44.9
+    assert float(row["land_per_dwelling_gbp"]) == 40
     # Rounding 1,602 on its own would give 1,600, which would break the sum.
     row = rows["E99000004"]
     assert (row["home_value_gbp"], row["land_value_gbp"]) == ("3200", "1500")
@@ -189,6 +189,16 @@ def test_rounding_keeps_the_row_sum_and_the_unrounded_share():
     assert rows["W99000001"][ld.LOWER_LEVEL_COLUMN] == "100"
     assert rows["E99000001"][ld.COMPARISON_COLUMN] == "400"
     assert rows["E99000002"][ld.COMPARISON_COLUMN] == ""
+
+
+def test_rounding_can_make_building_value_minus_one_multiple():
+    source = invented_source()
+    source["variants"]["central"]["value"][0] = 1499.5
+    source["variants"]["central"]["land"][0] = 1500.5
+    row = main_rows(source, round_gbp=1000)["E99000001"]
+    assert (row["home_value_gbp"], row["land_value_gbp"]) == ("1000", "2000")
+    assert row["building_value_gbp"] == "-1000"
+    assert "minus one multiple" in metadata_of(source, round_gbp=1000)["rounding"]
 
 
 def test_rounding_applies_to_the_alternatives():
@@ -204,7 +214,7 @@ def test_metadata():
     metadata = metadata_of(source, lower_level="own_value", round_gbp=1000)
     assert metadata["status"] == "draft"
     assert metadata["source"] == {
-        "repository": "PolicyEngine/microcosm",
+        "repository": None,
         "commit": None,
         "path": None,
         "sha256": hashlib.sha256(encode(source)).hexdigest(),
@@ -247,6 +257,7 @@ def test_pinned_source_records_where_it_came_from(monkeypatch):
         files = ld.build_files(payload, allow_unpinned=allow_unpinned)
         recorded = json.loads(files[ld.METADATA_FILE])["source"]
         assert recorded["pinned"] is True
+        assert recorded["repository"] == "PolicyEngine/microcosm"
         assert recorded["commit"] == ld.SOURCE_COMMIT
         assert recorded["path"] == ld.SOURCE_PATH
 
@@ -413,6 +424,22 @@ def test_command_passes_every_option_on_and_reruns_are_identical(tmp_path):
         round_gbp=10,
         include_comparison=True,
     )
+
+
+def test_failed_write_leaves_the_earlier_files_alone(tmp_path, monkeypatch):
+    before = build(invented_source())
+    ld.write_files(before, tmp_path)
+    write_bytes = ld.Path.write_bytes
+
+    def fail_on_metadata(path, content):
+        if ld.METADATA_FILE in path.name:
+            raise OSError("disk full")
+        return write_bytes(path, content)
+
+    monkeypatch.setattr(ld.Path, "write_bytes", fail_on_metadata)
+    with pytest.raises(OSError, match="disk full"):
+        ld.write_files(build(invented_source(), round_gbp=100), tmp_path)
+    assert {file.name: file.read_bytes() for file in tmp_path.iterdir()} == before
 
 
 def test_command_refuses_an_unpinned_file(tmp_path, capsys):

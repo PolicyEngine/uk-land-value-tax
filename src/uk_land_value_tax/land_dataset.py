@@ -78,13 +78,13 @@ MAIN_COLUMNS = {
     ),
     "land_value_gbp": "Value of the land under homes, in the central setting.",
     "building_value_gbp": (
-        "Home value less land value, both as shown in this file. It can be "
-        "slightly negative, because the source's format lets land exceed value by "
-        "up to £1, before any rounding."
+        "Home value less land value, both as shown in this file. The source's "
+        "format lets land exceed value by up to £1, so this can be negative: by up "
+        "to £1 unrounded, or by one rounding multiple if the values are rounded."
     ),
     "land_share": _SHARE_DESCRIPTION,
     "land_per_dwelling_gbp": (
-        "Land value divided by dwellings, from the unrounded numbers and not "
+        "Land value as shown in this file, divided by dwellings. The result isn't "
         "rounded. Empty where dwellings is 0."
     ),
     "source_flags": (
@@ -349,7 +349,11 @@ def main_table(
             "building_value_gbp": shown_value - shown_land,
             "land_share": _share(land, value),
             "land_per_dwelling_gbp": _ratio(
-                land, source.dwellings, if_zero=np.nan, what="Land per dwelling"
+                # From the land shown, so it can't give back the unrounded land.
+                shown_land.to_numpy(dtype=float),
+                source.dwellings,
+                if_zero=np.nan,
+                what="Land per dwelling",
             ),
             "source_flags": [FLAG_SEPARATOR.join(flags) for flags in source.flags],
         }
@@ -408,13 +412,15 @@ def _metadata(
         rounding = (
             f"Land and home values are rounded to the nearest £{round_gbp:,}, with "
             "ties to the even multiple. Building value is the difference of the "
-            "rounded values. Shares and land per dwelling use the unrounded values."
+            "rounded values, so where land almost equals home value it can be minus "
+            "one multiple. Land per dwelling uses the rounded land. Shares use the "
+            "unrounded values."
         )
     return {
         "status": "draft",
         "source": {
-            "repository": SOURCE_REPOSITORY,
             # An unpinned file's origin is unknown, so don't claim the pinned one.
+            "repository": SOURCE_REPOSITORY if pinned else None,
             "commit": SOURCE_COMMIT if pinned else None,
             "path": SOURCE_PATH if pinned else None,
             "sha256": sha256,
@@ -506,6 +512,23 @@ def _csv(table: pd.DataFrame) -> bytes:
     return table.to_csv(index=False, lineterminator="\n").encode("utf-8")
 
 
+def write_files(files: Mapping[str, bytes], output_dir: Path) -> None:
+    """Write every file under a temporary name, then rename them all.
+
+    A failed write then leaves an earlier run's files as they were.
+    """
+    output_dir.mkdir(parents=True, exist_ok=True)
+    parts = {name: output_dir / f".{name}.part" for name in files}
+    try:
+        for name, content in files.items():
+            parts[name].write_bytes(content)
+        for name, part in parts.items():
+            part.replace(output_dir / name)
+    finally:
+        for part in parts.values():
+            part.unlink(missing_ok=True)
+
+
 def download_source() -> bytes:
     with urllib.request.urlopen(SOURCE_URL, timeout=60) as response:
         return response.read()
@@ -565,9 +588,7 @@ def main(argv: list[str] | None = None) -> int:
             include_comparison=args.include_comparison,
         )
         # Everything has passed by now, so a refusal never leaves files behind.
-        args.output_dir.mkdir(parents=True, exist_ok=True)
-        for name, content in files.items():
-            (args.output_dir / name).write_bytes(content)
+        write_files(files, args.output_dir)
     except (LandDatasetError, OSError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1
