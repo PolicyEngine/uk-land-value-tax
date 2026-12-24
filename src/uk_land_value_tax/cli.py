@@ -24,6 +24,10 @@ def _add_sdlt_method(parser: argparse.ArgumentParser) -> None:
             "charges the households marked as this year's buyers the whole tax."
         ),
     )
+    parser.add_argument(
+        "--allow-sdlt-gap", action="store_true",
+        help="Accept annualised stamp duty far above or below the drawn total.",
+    )
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -84,10 +88,6 @@ def build_parser() -> argparse.ArgumentParser:
     )
     _add_sdlt_method(constituencies)
     constituencies.add_argument(
-        "--allow-sdlt-gap", action="store_true",
-        help="Accept annualised stamp duty far above or below the drawn total.",
-    )
-    constituencies.add_argument(
         "--output-dir", type=Path, default=Path(".internal/constituency"),
         help="Write the internal table inside .internal/.",
     )
@@ -132,6 +132,7 @@ def run_publish(args: argparse.Namespace) -> int:
             internal_dir=args.internal_dir,
             home_land_factor=args.home_land_factor,
             sdlt_method=args.sdlt_method,
+            allow_sdlt_gap=args.allow_sdlt_gap,
             confirm_public=args.confirm_public,
         )
     except (ValueError, RuntimeError, ReleaseVerificationError, NotImplementedError) as error:

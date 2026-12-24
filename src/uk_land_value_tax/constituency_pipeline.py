@@ -169,6 +169,7 @@ def publish(
     land_variable: str = DEFAULT_LAND_VARIABLE,
     home_land_factor: float = 1.0,
     sdlt_method: str = DEFAULT_SDLT_METHOD,
+    allow_sdlt_gap: bool = False,
     confirm_public: bool = False,
     engine: Engine | None = None,
     version_lookup: Callable[[str], str | None] | None = None,
@@ -199,6 +200,7 @@ def publish(
         land_variable=land_variable,
         home_land_factor=home_land_factor,
         sdlt_method=sdlt_method,
+        allow_sdlt_gap=allow_sdlt_gap,
     )
     support = {
         "internal": True,
@@ -208,6 +210,10 @@ def publish(
         "year": year,
         "home_land_factor": home_land_factor,
         "sdlt_method": sdlt_method,
+        # Never public: the drawn total can rest on few buyers.
+        "main_home_sdlt_totals_gbp": {
+            result.swap.scenario.id: result.main_home_sdlt_totals for result in results
+        },
         "income_groups_within_constituencies": seat_group_support(results),
     }
     paths = write_table(

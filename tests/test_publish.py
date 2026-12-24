@@ -847,4 +847,8 @@ def test_the_command_withholds_everything_from_three_survey_households(
     [support] = (tmp_path / ".internal").iterdir()
     assert support.name.endswith(f"_sdlt-{method}.support.json")
     assert json.loads(support.read_text())["sdlt_method"] == method
+    totals = json.loads(support.read_text())["main_home_sdlt_totals_gbp"]
+    assert totals["council_tax_swap"] is None
+    assert (totals["council_tax_sdlt_swap"] is None) == (method == "drawn")
+    assert "total" not in json.dumps(meta)
     assert json.loads(support.read_text())["internal"] is True
