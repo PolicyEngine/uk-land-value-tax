@@ -415,6 +415,8 @@ def test_rounding_in_a_very_large_land_value_tax_is_allowed(tmp_path):
 def test_rounding_in_very_large_stamp_duty_is_allowed(tmp_path, columns, amounts):
     engine = very_large_landowner()
     engine.households.loc[4, columns] = amounts
+    engine.households.loc[4, "tenure_type"] = "OWNED_OUTRIGHT"
+    engine.households.loc[4, "main_residence_purchase_probability"] = 1.0
     result = simulate(synthetic_release(tmp_path), SCENARIOS["B"], year=2026, engine=engine)
     gap = result.arrays["reform_net_income"] - result.arrays["baseline_net_income"]
     gap -= result.swap.net_change
