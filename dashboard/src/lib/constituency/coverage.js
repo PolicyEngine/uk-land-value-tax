@@ -6,7 +6,7 @@ const COUNCIL_TAX =
 export const COVERAGE = {
   council_tax_swap: COUNCIL_TAX,
   council_tax_sdlt_swap:
-    `${COUNCIL_TAX} It also replaces residential stamp duty land tax, which covers England and Northern Ireland. Wales and Scotland keep their own taxes on home purchases, and results leave out Northern Ireland, so only purchases in England count.`,
+    `${COUNCIL_TAX} It also replaces residential stamp duty land tax, which covers England and Northern Ireland. Wales and Scotland keep their own taxes on home purchases, and results leave out Northern Ireland, so only purchases in England count. Stamp duty that companies pay on homes is shared out among the households that own them.`,
 };
 
 // Both swaps share the land they tax.
