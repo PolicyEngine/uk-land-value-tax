@@ -43,7 +43,7 @@ With one amount rule, a household over State Pension age that defers anything al
 | `description` | Plain-English summary of the design |
 | `scenario` | `council_tax_swap` replaces council tax net of council tax reduction. `council_tax_sdlt_swap` also replaces residential stamp duty land tax. |
 
-`deferral.json` and `phase_in.json` also accept `rate`. Use `revenue_neutral` (revenue replaced divided by the weighted land base) or an explicit annual rate on land value. Published deferral uses the static swap's rate so that adding the deferred amount to the static net change gives the change in cash paid in year one. `alternative_rates.json` rejects `rate` because that design always scales the revenue-neutral rate.
+`deferral.json` and `phase_in.json` also accept `rate`. Use `revenue_neutral` (revenue replaced divided by the weighted land base) or an explicit annual rate on land value. Published deferral uses the static swap's rate so that adding the deferred amount to the static net change gives the cash saving in year one. `alternative_rates.json` rejects `rate` because that design always scales the revenue-neutral rate.
 
 ## `deferral.json`
 
@@ -72,7 +72,7 @@ Negative incomes count as zero in both share-of-income rules. For every eligibil
 
 The model adds year-one interest to the deferred balance and excludes it from revenue received. Every eligible household takes up the available deferral. The rate stays at the full swap's rate, so deferral reduces first-year revenue by the total deferred.
 
-The result gives each household's `eligible` flag, `tax_due_before_deferral`, `tax_due_now`, `amount_deferred`, `interest_year_one` and `net_change_first_year`, which is the change in cash paid. Weighted `totals` include `weighted_eligible_households` and `first_year_revenue_effect` (minus the total deferred).
+The result gives each household's `eligible` flag, `tax_due_before_deferral`, `tax_due_now`, `amount_deferred`, `interest_year_one` and `net_change_first_year`, which is the cash saving in year one (above zero means paying less than before the swap). Weighted `totals` include `weighted_eligible_households` and `first_year_revenue_effect` (minus the total deferred).
 
 ## `phase_in.json`
 

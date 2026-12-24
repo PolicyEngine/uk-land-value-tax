@@ -1059,7 +1059,9 @@ def test_deferral_goes_to_its_own_file_and_leaves_the_static_one_alone(tmp_path)
     frame = pd.read_csv(paths["transitions"])
     assert set(frame["reform"]) == {transitions["reform"]}
     assert set(frame["outcome"]) == set(transitions["measures"])
-    assert "cash paid in year one" in transitions["measures"]["average_change"]
+    assert transitions["measures"]["average_change"] == (
+        "Average cash saving in year one, in pounds (above zero = pays less than before the swap)"
+    )
     assert "still owed" in transitions["notes"][0]
     assert "at once" in transitions["notes"][1]
     assert transitions["regions_not_covered"] == []

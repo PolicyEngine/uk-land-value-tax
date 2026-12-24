@@ -550,8 +550,8 @@ class DeferralResult:
     * ``interest_year_one``: interest accrued on the deferred sum by the end
       of year one (added to the household's deferred balance, not paid).
     * ``net_change_first_year``: tax replaced minus ``tax_due_now``. This is
-      the change in cash paid, with a plus for paying less. The household
-      still owes ``amount_deferred``.
+      the cash saving in year one: above zero means paying less than before
+      the swap. The household still owes ``amount_deferred``.
 
     ``totals`` holds weighted totals for internal analysis.
     """

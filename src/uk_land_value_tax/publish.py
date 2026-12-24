@@ -34,7 +34,7 @@ published. They add up to the change, which would let readers solve for a
 withheld one.
 
 ``transitions.csv`` is optional and holds the first year of one deferral design,
-under the council tax swap only: the change in cash paid in year one. A reader
+under the council tax swap only: the cash saving in year one. A reader
 can subtract the static table from it, which leaves the average amount deferred
 and still owed. So a deferral figure appears only where ``results.csv`` shows
 the static one, and only if the amount deferred passes the same rules. The
@@ -107,14 +107,13 @@ FLOORS_COMPARED = (10, 3)
 # mean for deferral.
 DEFERRAL_MEASURES = {
     AVERAGE_CHANGE: (
-        "Average change in cash paid in year one, in pounds. Above zero means paying less than "
-        "before the swap."
+        "Average cash saving in year one, in pounds (above zero = pays less than before the swap)"
     ),
-    RELATIVE_CHANGE: "The same change as a share of baseline net income.",
-    FAMILY_LOSING: "Share of households paying more cash in year one than before the swap.",
+    RELATIVE_CHANGE: "The same saving as a share of baseline net income",
+    FAMILY_LOSING: "Share of households paying more cash in year one than before the swap",
 }
 DEFERRAL_NOTES = [
-    "Deferred tax is still owed, so paying less cash in year one is not a gain. The average amount "
+    "Deferred tax is still owed, so a cash saving in year one is not a gain. The average amount "
     "still owed is this file's average change less the one in results.csv, before any interest. "
     "Great Britain's average there is withheld, but it is zero because the swap is revenue "
     "neutral.",
@@ -759,7 +758,7 @@ def build_transitions(
 ) -> tuple[pd.DataFrame, dict]:
     """The first year of deferral, beside the ``static`` rows already settled.
 
-    It has the average change in cash paid and the share still losing, for the
+    It has the average cash saving in year one and the share still losing, for the
     council tax swap only. A region where no main home has a land value is left
     out, because nobody there can defer. The share gaining is left out too:
     with it, a reader could work out how many households deferral moves in or

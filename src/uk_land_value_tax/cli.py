@@ -93,7 +93,7 @@ def build_parser() -> argparse.ArgumentParser:
     publish.add_argument(
         "--transition-params", type=Path,
         help=(
-            "Folder with the tax share deferral design: also writes the change in cash paid in "
+            "Folder with the tax share deferral design: also writes the average cash saving in "
             "year one to transitions.csv, for the council tax swap."
         ),
     )
