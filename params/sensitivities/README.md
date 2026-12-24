@@ -14,11 +14,11 @@ A real run would replace this file with regional yields built from official stat
 
 - `discount_rate_grid`: annual fractions, real and net of the growth expected in land values.
 - `theta_grid`: shares, each in [0, 1], of the present value of the new tax's future payments that comes off land prices.
-- `relief_share_grid`: shares, each in [0, 1], of the present value of the abolished taxes that raises land prices. 0 leaves this effect out, and results then show the land value tax alone. This is the same kind of share as theta: when the two are equal, an owner-occupier whose annual tax doesn't change keeps their land value.
+- `relief_share_grid`: shares, each in [0, 1], of the present value of the abolished taxes that raises land prices. 0 leaves this effect out, and results then show the land value tax alone. This is the same kind of share as theta. When the two are equal for all their land, an owner-occupier whose annual tax doesn't change keeps their land value, provided council tax is the only tax they stop paying. If they also stop paying stamp duty, their land falls by that share of its present value, because its relief is reported separately and not given to them.
 
 Every value is a placeholder.
 
-Relief on social housing, on other homes that aren't owner-occupied and from stamp duty belongs to owners the data can't identify, so no household's figures include it. Report `land_change.total`, which counts it, rather than the average change per household, which mostly shows what was left out. Relief on social housing needs a choice, `social_housing_in_base`, about whether the rise in its land value is taxed. The other rises are always taxed.
+Relief on social housing, on other homes that aren't owner-occupied and from stamp duty belongs to owners the data can't identify, so no household's figures include it. Report `land_change.total`, which counts it, rather than the average change per household, which mostly shows what was left out. Relief on social housing needs a choice, `social_housing_in_base`, about whether the rise in its land value is taxed. The other rises are always taxed. Owner-occupiers with no recorded land still gain some from the relief and are taxed on it; `owners_without_land` counts them.
 
 The mean annual change is zero by construction, or equals the tax on land outside the household figures. The share of households gaining more than a set amount (`share_gaining_b`, with `zero_band` as the amount) says more.
 

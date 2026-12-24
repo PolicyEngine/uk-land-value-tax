@@ -902,6 +902,8 @@ def solve_capitalised_rate(
     if land_shares is None:
         thetas, shares = np.array([_check_theta(theta)]), np.ones(1)
     else:
+        if np.ndim(theta) != 1:
+            raise SensitivityInputError("land_shares needs a list of thetas")
         thetas = np.array([_check_theta(value) for value in theta])
         shares = _checked_weights(land_shares, thetas.size)
         thetas, shares = thetas[shares > 0], shares[shares > 0] / shares.sum()
@@ -957,8 +959,8 @@ class LandChange:
     nor owner-occupied); and ``stamp_duty``.
 
     Quote ``total``. ``households`` or a household average alone mostly shows
-    what the household figures leave out. With equal shares ``theta`` and
-    ``relief_share``, ``total`` is that share of
+    what the household figures leave out. If ``relief_share`` equals ``theta``
+    for all taxed land, company land included, ``total`` is that share of
     ``negative_council_tax_left_out / discount_rate``: zero without negative
     council tax, even when households lose on average.
     """
@@ -986,7 +988,8 @@ class CapitalisationResult:
     ``price_effects`` says in words which price changes are included. Quote it
     with every figure: without the relief, ``land_wealth_change`` is the
     effect of the land value tax alone, not of the whole swap. It says when
-    only part of the relief, or none, reached a household. Quote land changes
+    only part of the relief, or none, reached a household, and when relief
+    that reached none still lowers the rate. Quote land changes
     from ``land_change``, whose ``total`` includes land outside the household
     figures, and not as an average of ``land_wealth_change``.
 
@@ -1009,11 +1012,13 @@ class CapitalisationResult:
     ``land_change`` holds weighted totals of the change in land value (see
     :class:`LandChange`). For relief whose owner the data can't identify, all
     zero when ``relief_share`` is: ``unallocated_relief`` (the capitalised
-    share, £ a year); ``social_housing_in_base`` (whether the part on social
-    housing is taxed; the rest always is); and ``unallocated_tax`` (£ a year
-    on the taxed part). Household tax plus ``unallocated_tax`` equals
+    share, £ a year); and ``unallocated_tax`` (£ a year on the taxed part).
+    ``social_housing_in_base`` is the caller's choice, None if not given.
+    Household tax plus ``unallocated_tax`` equals
     ``revenue``. ``negative_council_tax_left_out``
-    is the total net credit, £ a year, that the relief counts as zero.
+    is the total net credit, £ a year, that any relief counts as zero.
+    ``owners_without_land`` is the weighted number of owner-occupiers with no
+    recorded land who gain some from the relief and are taxed on it.
     """
 
     scenario: str
@@ -1037,9 +1042,10 @@ class CapitalisationResult:
     net_change: np.ndarray
     land_change: LandChange
     unallocated_relief: float
-    social_housing_in_base: bool
+    social_housing_in_base: bool | None
     unallocated_tax: float
     negative_council_tax_left_out: float
+    owners_without_land: float
     illustrative: bool | None
 
 
@@ -1079,11 +1085,11 @@ def _split_relief(
 
 
 def _price_effects(
-    theta_bar: float, relief_share: float, reached: bool, unallocated: bool
+    *, taxed: bool, relief: bool, reached: bool, unallocated: bool, lowers_rate: bool
 ) -> str:
     """Say which price changes the household figures include."""
     effects = []
-    if theta_bar > 0:
+    if taxed:
         effects.append("land value tax")
     if reached:
         part = "part of the " if unallocated else ""
@@ -1091,8 +1097,10 @@ def _price_effects(
     label = " and ".join(effects) or "none"
     if len(effects) == 1:
         label += " only"
-    if relief_share > 0 and not reached:
+    if relief and not reached:
         label += "; relief reached no household"
+        if lowers_rate:
+            label += " but lowers the rate"
     return label
 
 
@@ -1121,8 +1129,13 @@ def capitalisation_swap(
       line with land values. ``relief_share`` is 0 unless the caller sets it.
     - A share ``theta`` of the present value of the new tax, ``rate *
       land_after / r``, comes off at once, so ``land_after = lifted * r / (r +
-      theta * rate)``. Both shares are of a present value: if they are equal,
-      an owner-occupier whose annual tax doesn't change keeps their land value.
+      theta * rate)``. Both shares are of a present value, so an
+      owner-occupier's land changes by ``(relief_share * council tax - theta
+      * new tax) / r``, counting negative council tax as zero. With equal
+      shares on all their land, one whose annual tax doesn't change keeps
+      their land value if council tax is all they stop paying. If they also
+      stop paying stamp duty, they lose that share of its present value,
+      because its relief is not allocated to them.
       ``theta`` is a number in ``[0, 1]`` for all land, or a
       mapping from region to such a number for directly owned land. A mapping
       needs one national ``company_theta`` for land held through companies.
@@ -1177,6 +1190,10 @@ def capitalisation_swap(
     relief_share = _check_share(relief_share, "relief share")
     if company_theta is not None:
         company_theta = _check_theta(company_theta)
+    if not isinstance(social_housing_in_base, (bool, type(None))):
+        raise SensitivityInputError(
+            "social_housing_in_base must be True, False or None"
+        )
     taxes = replaced_fields(
         arrays, scenario, allow_missing_corporate_sdlt=allow_missing_corporate_sdlt
     )
@@ -1197,15 +1214,14 @@ def capitalisation_swap(
     # Relief, as a rise in land value before the new tax lowers it.
     nothing = np.zeros_like(land)
     owned = social = other = duty = companies = nothing
-    left_out = 0.0
+    left_out = float(np.sum(weights * np.maximum(-data["council_tax"], 0.0)))
     if relief_share > 0:
         owned, social, other, duty, companies = _split_relief(data)
-        left_out = float(np.sum(weights * np.maximum(-data["council_tax"], 0.0)))
     unallocated_relief = relief_share * float(
         np.sum(weights * (social + other + duty + companies))
     )
     social_relief = relief_share > 0 and bool(np.any(weights * social > 0))
-    if social_relief and not isinstance(social_housing_in_base, bool):
+    if social_relief and social_housing_in_base is None:
         raise SensitivityInputError(
             "some relief is on social housing; pass social_housing_in_base=True to "
             "tax the rise in its land value or False not to"
@@ -1227,6 +1243,10 @@ def capitalisation_swap(
     local = lifted - company + other + duty + (social if in_base else 0.0)
     national = company + companies
 
+    if not np.any(weights * land > 0):
+        raise SensitivityInputError(
+            "no household has any land before the relief, so there is no static rate"
+        )
     static_rate, revenue = revenue_neutral_rate(weights, land, replaced)
     start = static_rate
     if relief_share > 0:
@@ -1269,14 +1289,17 @@ def capitalisation_swap(
     unallocated_taxed = land_change.other_homes + land_change.stamp_duty
     if in_base:
         unallocated_taxed += land_change.social_housing
+    unallocated_tax = rate * unallocated_taxed
+    capitalised = (lifted - company) * household_theta + company * other_theta
     return CapitalisationResult(
         scenario=scenario,
         replaced_taxes=taxes,
         price_effects=_price_effects(
-            theta_bar,
-            relief_share,
+            taxed=rate > 0 and bool(np.any(weights * capitalised > 0)),
+            relief=relief_share > 0,
             reached=bool(np.any(weights * uplift > 0)),
             unallocated=unallocated_relief > 0,
+            lowers_rate=unallocated_tax > 0,
         ),
         discount_rate=r,
         theta_bar=theta_bar,
@@ -1296,9 +1319,10 @@ def capitalisation_swap(
         net_change=replaced - tax,
         land_change=land_change,
         unallocated_relief=unallocated_relief,
-        social_housing_in_base=in_base,
-        unallocated_tax=rate * unallocated_taxed,
+        social_housing_in_base=social_housing_in_base,
+        unallocated_tax=unallocated_tax,
         negative_council_tax_left_out=left_out,
+        owners_without_land=float(np.sum(weights[(land == 0) & (uplift > 0)])),
         illustrative=illustrative,
     )
 
@@ -1326,7 +1350,7 @@ def capitalisation_scenarios(
 ) -> list[CapitalisationScenario]:
     """Run :func:`capitalisation_swap` for each theta and compare with the static swap.
 
-    ``discount_rate`` and ``relief_share`` may be lists. Results then cover
+    ``discount_rate`` and ``relief_share`` may be lists or arrays. Results then cover
     every combination: all thetas for the first discount rate and relief
     share, then the next relief share, then the next discount rate. Report the
     range over discount rates, since price changes depend heavily on it. A
@@ -1335,8 +1359,8 @@ def capitalisation_scenarios(
     options = {"allow_missing_corporate_sdlt": allow_missing_corporate_sdlt}
     static = capital_basis_swap(arrays, scenario, **options)
     weights = np.asarray(arrays["weight"], dtype=np.float64)
-    discount_rates = discount_rate if isinstance(discount_rate, Sequence) else [discount_rate]
-    relief_shares = relief_share if isinstance(relief_share, Sequence) else [relief_share]
+    discount_rates = [discount_rate] if np.ndim(discount_rate) == 0 else discount_rate
+    relief_shares = [relief_share] if np.ndim(relief_share) == 0 else relief_share
     scenarios = []
     for r, share, theta in product(discount_rates, relief_shares, thetas):
         result = capitalisation_swap(

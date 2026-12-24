@@ -785,6 +785,8 @@ def test_solver_refuses_a_bad_list_of_shares():
         solve_capitalised_rate(0.01, [0.5], 0.05, land_shares=[1.0, 1.0])
     with pytest.raises(SensitivityInputError):
         solve_capitalised_rate(0.01, [0.5, 0.5], 0.05, land_shares=[1.0, -1.0])
+    with pytest.raises(SensitivityInputError, match="list of thetas"):
+        solve_capitalised_rate(0.01, 0.5, 0.05, land_shares=[1.0])
 
 
 def test_solver_converges_at_household_precision():
@@ -1098,6 +1100,33 @@ def test_land_changes_by_the_shares_of_present_values(
     )
 
 
+def test_an_unchanged_owner_loses_the_present_value_of_stamp_duty_relief():
+    # At a rate of 1 per cent and r of 4 per cent, land falls to 8/9 of its
+    # lifted value. The first owner's 172,500 rises by 12,500 of council tax
+    # relief, so ends at 1,480,000 / 9 and pays that at 1 per cent. Set the
+    # stamp duty so this equals what they stop paying.
+    duty = 14_800 / 9 - 1_000
+    data = {
+        "weight": np.array([1.0, 1.0]),
+        "land_value": np.array([172_500.0, 0.0]),
+        "council_tax": np.array([1_000.0, 1_500.0]),
+        "sdlt_annualised": np.array([duty, 0.0]),
+        "residential_corporate_sdlt": np.zeros(2),
+        "tenure": np.array(["owner_outright", "owner_mortgage"]),
+    }
+    # With equal shares total land is unchanged, so revenue is 1 per cent of it.
+    data["land_value"][1] = 100 * (2_500.0 + duty) - 172_500.0
+    result = capitalisation_swap(data, 0.5, 0.04, "B", relief_share=0.5)
+    assert result.rate == pytest.approx(0.01)
+    assert result.net_change[0] == pytest.approx(0.0, abs=POUNDS_ATOL)
+    assert result.land_wealth_change[0] == pytest.approx(-0.5 * duty / 0.04)
+    np.testing.assert_allclose(
+        result.land_wealth_change,
+        0.5 * (data["council_tax"] - result.tax) / 0.04,
+    )
+    assert result.land_change.total == pytest.approx(0.0, abs=POUNDS_ATOL)
+
+
 def test_price_falls_across_discount_rates_match_the_readme():
     data = two_owner_occupiers()
     runs = capitalisation_scenarios(data, [1.0], [0.05, 0.035, 0.015])
@@ -1162,7 +1191,15 @@ def test_only_relief_on_social_housing_can_stay_outside_the_base():
             for choice in (None, True, False)
         ]
         assert [run.rate for run in runs] == [runs[0].rate] * 3
-        assert not any(run.social_housing_in_base for run in runs)
+        assert [run.social_housing_in_base for run in runs] == [None, True, False]
+
+    # A social tenant who stands for nobody needs no choice, but it must be valid.
+    data["tenure"] = np.array(["social_rent", "owner_outright"])
+    data["weight"] = np.array([0.0, 1.0])
+    capitalisation_swap(data, 1.0, 0.05, relief_share=1.0)
+    for bad in ("yes", 1, np.bool_(True)):
+        with pytest.raises(SensitivityInputError, match="True, False or None"):
+            capitalisation_swap(data, 1.0, 0.05, social_housing_in_base=bad)
 
 
 def test_stamp_duty_relief_is_unallocated_even_for_owner_occupiers():
@@ -1188,13 +1225,66 @@ def test_the_label_says_when_relief_reached_no_household():
         run = capitalisation_swap(data, theta, 0.05, "B", relief_share=share)
         return run.price_effects
 
-    assert label(1.0, 1.0) == "land value tax only; relief reached no household"
-    assert label(0.0, 1.0) == "none; relief reached no household"
+    missed = "; relief reached no household but lowers the rate"
+    assert label(1.0, 1.0) == "land value tax only" + missed
+    assert label(0.0, 1.0) == "none" + missed
     assert label(1.0, 0.0) == "land value tax only"
     # A household that stands for nobody doesn't count.
     data["council_tax"] = np.array([0.0, 1_000.0])
     data["weight"] = np.array([1.0, 0.0])
-    assert label(1.0, 1.0) == "land value tax only; relief reached no household"
+    assert label(1.0, 1.0) == "land value tax only" + missed
+
+    # Untaxed social housing leaves the rate alone.
+    data = dict(two_owner_occupiers(), tenure=np.full(2, "social_rent"))
+    untaxed = capitalisation_swap(
+        data, 1.0, 0.05, relief_share=1.0, social_housing_in_base=False
+    )
+    assert untaxed.rate == capitalisation_swap(data, 1.0, 0.05).rate
+    assert untaxed.price_effects == "land value tax only; relief reached no household"
+
+
+def test_the_label_leaves_out_a_tax_that_lowers_no_households_land():
+    data = two_owner_occupiers()
+    data["council_tax"] = np.array([500.0, -500.0])
+    assert capitalisation_swap(data, 1.0, 0.05).price_effects == "none"
+    run = capitalisation_swap(data, 1.0, 0.05, relief_share=1.0)
+    assert run.price_effects == "relief from the abolished taxes only"
+
+    # Only the unallocated land has a theta above zero.
+    data["council_tax"] = np.array([1_000.0, 1_000.0])
+    data["land_value"] = data["direct_land_value"] = np.array([100_000.0, 0.0])
+    data["tenure"] = np.array(["owner_outright", "private_rent"])
+    data["region"] = np.array(["LONDON", "WALES"])
+    run = capitalisation_swap(
+        data, {"LONDON": 0.0, "WALES": 1.0}, 0.05, company_theta=0.0, relief_share=1.0
+    )
+    assert run.theta_bar > 0
+    assert run.price_effects == "part of the relief from the abolished taxes only"
+
+
+def test_owners_without_land_are_counted_and_taxed_on_the_relief():
+    data = two_owner_occupiers()
+    data["weight"] = np.array([3.0, 1.0])
+    data["land_value"] = np.array([0.0, 300_000.0])
+    result = capitalisation_swap(data, 0.5, 0.05, relief_share=1.0)
+    assert result.owners_without_land == 3.0
+    assert result.land_after[0] > 0 and result.tax[0] > 0
+    assert capitalisation_swap(data, 0.5, 0.05).owners_without_land == 0.0
+    data["land_value"] = np.zeros(2)
+    with pytest.raises(SensitivityInputError, match="before the relief"):
+        capitalisation_swap(data, 0.5, 0.05, relief_share=1.0)
+
+
+def test_grids_may_be_numpy_arrays():
+    data = two_owner_occupiers()
+    grids = [0.5, 1.0], [0.04, 0.05], [0.0, 1.0]
+    thetas_, rates, shares = grids
+    listed = capitalisation_scenarios(data, thetas_, rates, relief_share=shares)
+    arrays = capitalisation_scenarios(
+        data, np.array(thetas_), np.array(rates), relief_share=np.array(shares)
+    )
+    assert len(arrays) == 8
+    assert [a.result.rate for a in arrays] == [b.result.rate for b in listed]
 
 
 def test_negative_council_tax_is_not_a_price_fall():
@@ -1204,6 +1294,11 @@ def test_negative_council_tax_is_not_a_price_fall():
     np.testing.assert_allclose(result.relief_uplift, [0.0, 40_000.0])
     assert result.negative_council_tax_left_out == pytest.approx(300.0)
     assert result.revenue == pytest.approx(1_700.0)
+    data["weight"] = np.array([3.0, 1.0])
+    for share in (0.0, 1.0):
+        weighted = capitalisation_swap(data, 0.0, 0.05, relief_share=share)
+        assert weighted.negative_council_tax_left_out == pytest.approx(900.0)
+    data["weight"] = np.array([1.0, 1.0])
     # So equal shares raise total land value by the credit's present value.
     equal = capitalisation_swap(data, 1.0, 0.05, relief_share=1.0)
     assert equal.land_change.total == pytest.approx(300 / 0.05)
