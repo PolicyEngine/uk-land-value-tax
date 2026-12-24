@@ -10,11 +10,11 @@ losses depends on two of that analysis's choices:
    capital value. Rental value is land value times a yield: the region's
    yield for land the household owns directly, and one national yield for
    land it holds through companies, which could be anywhere.
-2. **Capitalisation.** Land prices fall by a share ``theta`` of the fall that
-   full capitalisation of the new tax would bring. Optionally, they also rise
-   by a share of the present value of the taxes abolished. The tax base
-   changes, so the revenue-neutral rate does too. By default only the new tax
-   capitalises, and every result says which effects it includes.
+2. **Capitalisation.** Land prices fall by a share ``theta`` of the present
+   value of the new tax. Optionally, they also rise by a share of the present
+   value of the taxes abolished. The tax base changes, so the revenue-neutral
+   rate does too. By default only the new tax capitalises, and every result
+   says which effects it includes.
 
 Neither sensitivity models behaviour. Nobody moves, sells, builds or changes
 what they consume; council tax and stamp duty are the amounts already
@@ -822,70 +822,83 @@ def capitalisation_contraction(
 
 def solve_capitalised_rate(
     static_rate: float,
-    theta_bar: float,
+    theta: float | np.ndarray,
     discount_rate: float,
     *,
+    base: np.ndarray | None = None,
     tol: float = 1e-12,
     max_iter: int = 2000,
 ) -> tuple[float, int]:
     """Solve the revenue-neutral annual rate after capitalisation.
 
-    Returns ``(rate, iterations)``.
+    Returns ``(rate, iterations)``. ``theta`` is one number for all land, or
+    an array with one entry per piece of land. An array needs ``base``, the
+    weighted value of each piece before the new tax lowers it. The mean theta
+    is not enough, because the price fall is not linear in theta.
 
-    Set-up. Household ``i`` has weight ``w_i`` and land value ``V_i``; let
-    ``L = sum(w_i V_i) > 0`` and let ``R`` be the revenue replaced, so the
-    static rate is ``tau0 = R / L``. An annual rate ``tau`` on capital value,
-    with discount rate ``r``, lowers each household's land value to
-    ``V_i * (1 - theta_i * tau / (r + tau))``: ``V tau / (r + tau)`` is the
-    full fall in price when a perpetual tax at ``tau`` on the lower value is
-    discounted at ``r``, and ``theta_i`` is the share of that fall that
-    happens. It is not a share of the present value of the tax actually paid.
-    ``r`` is real and net of the growth expected in land values, because a tax
-    on value grows with it. If the relief from the abolished taxes capitalises
-    too, ``V_i`` is the land value after that rise. ``theta_bar = sum(w_i
-    theta_i V_i) / L`` is the land-weighted mean share (just ``theta`` when it
-    is the same for everyone).
+    Set-up. Piece ``i`` has weighted value ``B_i``; let ``L = sum(B_i) > 0``
+    and let ``R`` be the revenue replaced, so the static rate is ``tau0 = R /
+    L``. An annual rate ``tau`` on capital value, with discount rate ``r``,
+    lowers the value to ``P_i = B_i * r / (r + theta_i * tau)``. This solves
+    ``P_i = B_i - theta_i * tau * P_i / r``: the fall is the share
+    ``theta_i`` of the present value of the tax actually paid, ``tau * P_i``
+    a year for ever. ``r`` is real and net of the growth expected in land
+    values, because a tax on value grows with it. If the relief from the
+    abolished taxes capitalises too, ``B_i`` is the land value after that
+    rise. ``theta_bar = sum(theta_i B_i) / L`` is the land-weighted mean share.
 
-    Revenue neutrality on the reduced base, ``tau * sum(w_i V_i (1 - theta_i
-    tau / (r + tau))) = R``, divides by ``L`` to give the fixed point
+    Revenue neutrality on the reduced base, ``tau * sum(P_i) = R``, divides
+    by ``L`` to give the fixed point
 
-        tau = T(tau) = tau0 / (1 - theta_bar * tau / (r + tau)).
+        tau = T(tau) = tau0 / sum(b_i * r / (r + theta_i * tau)),
 
-    Existence and uniqueness. Allowed: ``0 <= theta_bar <= 1``,
+    where ``b_i = B_i / L``. With one theta for all land this is ``tau =
+    tau0 * (1 + theta * tau / r)``, so ``tau = tau0 / (1 - q)`` with ``q =
+    theta * tau0 / r``, and land falls to ``1 - q`` of its value before.
+
+    Existence and uniqueness. Allowed: ``0 <= theta_i <= 1``,
     ``0 < r <= 1``, ``tau0 >= 0`` and ``q = theta_bar * tau0 / r <=
     MAX_CONTRACTION < 1``. The inclusive limit uses the rounding margin in
     ``_above_threshold``, which still keeps the modulus strictly below 1.
 
-    - ``T`` is defined on ``[tau0, inf)``: ``tau / (r + tau) < 1`` and
-      ``theta_bar <= 1`` keep the denominator at least ``r / (r + tau) > 0``.
-    - ``T(tau) >= tau0`` because the denominator is at most 1, so ``T`` maps
-      ``[tau0, inf)`` into itself, and every fixed point on ``[0, inf)`` lies
-      in that interval.
-    - ``T'(tau) = tau0 * theta_bar * r / (r + (1 - theta_bar) tau) ** 2``
-      falls as ``tau`` rises, so on ``[tau0, inf)`` it is at most
-      ``T'(tau0) <= theta_bar * tau0 / r = q < 1``.
+    - ``T(tau) >= tau0`` because the denominator is above 0 and at most 1,
+      so ``T`` maps ``[tau0, inf)`` into itself, and every fixed point on
+      ``[0, inf)`` lies in that interval.
+    - ``T`` is ``tau0`` times the weighted harmonic mean of the lines ``1 +
+      theta_i * tau / r``. A weighted harmonic mean is concave and rises with
+      each of its arguments, so ``T`` rises with ``tau`` and is concave.
+    - Its slope is therefore never negative and is largest at ``tau = 0``,
+      where it is ``tau0 * theta_bar / r = q < 1``.
 
     So ``T`` is a contraction with modulus ``q`` on a closed interval, and
     Banach's theorem gives exactly one fixed point, reached by iterating from
     ``tau0`` with error at most ``q / (1 - q)`` times the last step. The
     solver stops when that bound is below ``tol`` relative to the rate. It
     refuses parameters outside the allowed ranges rather than iterate where
-    the argument does not hold. (For ``theta_bar < 1`` a solution exists
-    beyond ``q < 1`` too, and for ``theta_bar = 1`` none exists once
-    ``tau0 >= r``; the bound ``MAX_CONTRACTION`` also keeps convergence fast
-    and accurate in floating point.)
+    the argument does not hold. (With one theta for all land no solution
+    exists once ``q >= 1``. A mix can have one beyond that. The bound
+    ``MAX_CONTRACTION`` also keeps convergence fast and accurate in floating
+    point.)
 
-    Monotonicity. ``T`` rises with ``theta_bar`` at every ``tau``, so the
-    iterates, and hence the solution, rise with ``theta_bar``; strictly when
-    ``tau0 > 0``. With ``theta_bar = 0``, ``T`` is the constant ``tau0`` and
-    the solver returns the static rate exactly.
+    Monotonicity. ``T`` rises with each ``theta_i`` at every ``tau``, so the
+    iterates, and hence the solution, do too; strictly when ``tau0 > 0`` and
+    ``B_i > 0``. With every ``theta_i = 0``, ``T`` is the constant ``tau0``
+    and the solver returns the static rate exactly.
     """
     if not _is_real_number(static_rate):
         raise CapitalisationDomainError(f"static rate must be a number; got {static_rate!r}")
     tau0 = float(static_rate)
     if not math.isfinite(tau0) or tau0 < 0:
         raise CapitalisationDomainError(f"static rate must be finite and >= 0; got {static_rate}")
-    theta_bar = _check_theta(theta_bar)
+    if base is None:
+        theta_bar = _check_theta(theta)
+        theta, base = np.array([theta_bar]), np.ones(1)
+    else:
+        base = _checked_weights(base, np.size(base))
+        theta = _as_checked_vector(theta, "theta", base.size)
+        if np.any((theta < 0) | (theta > 1)):
+            raise CapitalisationDomainError("every theta must be in [0, 1]")
+        theta_bar = float(np.sum(base * theta) / np.sum(base))
     r = _check_discount_rate(discount_rate)
     q = capitalisation_contraction(tau0, theta_bar, r)
     if _above_threshold(q, MAX_CONTRACTION):
@@ -899,11 +912,13 @@ def solve_capitalised_rate(
     if tau0 == 0.0:
         return tau0, 1
     bound_factor = q / (1.0 - q)
+    base_total = np.sum(base)
     tau = tau0
     for iteration in range(1, max_iter + 1):
-        # Write tau / (r + tau) as 1 / (1 + r / tau). Each operation
-        # is monotone in its input, so rounding cannot create a cycle.
-        following = tau0 / (1.0 - theta_bar / (1.0 + r / tau))
+        # Each operation is monotone in tau, so rounding cannot create a
+        # cycle. The ratio is exactly 1 when no land has a theta above 0.
+        reduced = np.sum(base * capitalisation_factor(tau, theta, r))
+        following = tau0 * float(base_total / reduced)
         step = abs(following - tau)
         tau = following
         if step == 0.0 or bound_factor * step <= tol * tau:
@@ -918,11 +933,13 @@ def capitalisation_factor(
 ) -> np.ndarray:
     """Land value after capitalisation as a share of land value before.
 
-    ``1 - theta * rate / (r + rate)``, which lies in ``[1 - theta, 1]`` and
-    so in ``[0, 1]`` for ``theta`` in ``[0, 1]`` and ``r > 0``.
+    ``r / (r + theta * rate)``, which lies in ``(0, 1]`` for ``theta`` in
+    ``[0, 1]`` and ``r > 0``. The fall is the share ``theta`` of the present
+    value of the tax on the lower value: with ``P`` for that value and ``V``
+    for the value before, ``P = V - theta * rate * P / r``.
     """
     theta_array = np.asarray(theta, dtype=np.float64)
-    return 1.0 - theta_array * (rate / (discount_rate + rate))
+    return discount_rate / (discount_rate + theta_array * rate)
 
 
 @dataclass(frozen=True)
@@ -1048,11 +1065,14 @@ def capitalisation_swap(
       / r``, where ``relief`` is the abolished tax a year. It is discounted
       like the new tax, so the abolished taxes are assumed to have grown in
       line with land values. ``relief_share`` is 0 unless the caller sets it.
-    - A share ``theta`` of the full price fall ``lifted * rate / (r + rate)``
-      also happens at once, so ``land_after = lifted * (1 - theta * rate / (r
-      + rate))``. ``theta`` is a number in ``[0, 1]`` for all land, or a
-      mapping from region to such a number for directly owned land. A mapping
-      needs one national ``company_theta`` for land held through companies.
+    - A share ``theta`` of the present value of the new tax, ``rate *
+      land_after / r``, comes off the price at once, so ``land_after = lifted
+      * r / (r + theta * rate)``. ``theta`` and ``relief_share`` are shares
+      of the same thing, so with both equal an owner-occupier whose new tax
+      equals the old council tax keeps the same land value. ``theta`` is a
+      number in ``[0, 1]`` for all land, or a mapping from region to such a
+      number for directly owned land. A mapping needs one national
+      ``company_theta`` for land held through companies.
     - The rate is re-solved so tax on ``land_after`` raises the replaced
       revenue. This is :func:`solve_capitalised_rate` started from revenue
       over lifted land, so its proof still holds.
@@ -1164,7 +1184,18 @@ def capitalisation_swap(
         theta_bar = min(1.0, max(0.0, theta_bar))
     # Resolve the rate to near machine precision before subtracting annual
     # payments from similar-sized amounts at the unchanged band.
-    rate, iterations = solve_capitalised_rate(start, theta_bar, r, tol=math.ulp(1.0))
+    if uniform:
+        rate, iterations = solve_capitalised_rate(
+            start, theta_bar, r, tol=math.ulp(1.0)
+        )
+    else:
+        rate, iterations = solve_capitalised_rate(
+            start,
+            np.concatenate([household_theta, np.full_like(land, other_theta)]),
+            r,
+            base=np.concatenate([weights * local, weights * national]),
+            tol=math.ulp(1.0),
+        )
 
     factor = capitalisation_factor(rate, household_theta, r)
     company_factor = capitalisation_factor(rate, other_theta, r)

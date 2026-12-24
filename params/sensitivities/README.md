@@ -13,8 +13,8 @@ A real run would replace this file with regional yields built from official stat
 ## `capitalisation.illustrative.json`
 
 - `discount_rate_grid`: annual fractions, real and net of the growth expected in land values.
-- `theta_grid`: shares, each in [0, 1], of the price fall that full capitalisation of the new tax would bring.
-- `relief_share_grid`: shares, each in [0, 1], of the present value of the abolished taxes that raises land prices. 0 leaves this effect out, and results then show the land value tax alone.
+- `theta_grid`: shares, each in [0, 1], of the present value of the new tax that lowers land prices. The tax is the amount paid on the lower price.
+- `relief_share_grid`: shares, each in [0, 1], of the present value of the abolished taxes that raises land prices. 0 leaves this effect out, and results then show the land value tax alone. With equal shares, an owner-occupier whose new tax equals the old council tax keeps the same land value.
 
 Every value is a placeholder.
 
