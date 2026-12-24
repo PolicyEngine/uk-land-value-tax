@@ -9,13 +9,12 @@ reader could work out by adding or subtracting published ones.
 * Regions and Great Britain also get income and wealth groups.
 * Great Britain also gets income and wealth tenths, tenure and age.
 
-Each area gets the average change, the relative change and the share losing. The
-shares gaining and seeing no change are left out everywhere, as few households
-see no change in most areas. With both, a reader could work that share out, so
-each of the three would need enough households. With one share, only the
-households losing and all the others do. A total with all three shares would
-give the missing ones away by subtraction, so regions and Great Britain leave
-them out too.
+Each area gets the average change, the relative change and the share losing.
+Few households see no change in most areas, and the shares gaining and losing
+would give that share away. Then all three would need enough households. With
+the share losing alone, only the households losing and all the others do.
+Regions and Great Britain leave the other shares out too, because a reader
+could subtract the published areas from them.
 
 Withheld figures can still add up to something a reader can work out. Within a
 total, that is the total less the published areas. Withheld totals can be known
