@@ -1,7 +1,7 @@
 {
   "illustrative": true,
   "synthetic": true,
-  "description": "Synthetic regional land rental yields for tests and examples only. The values step evenly by region code order and are not estimates of any real yield.",
+  "description": "Synthetic regional land rental yields for tests and examples only. The values step evenly by region order, and the company land yield is a round number. They are not estimates of any real yield.",
   "units": "annual land rental value as a fraction of land capital value",
   "yields": {
     "NORTH_EAST": 0.03,
@@ -16,5 +16,6 @@
     "WALES": 0.0525,
     "SCOTLAND": 0.055,
     "NORTHERN_IRELAND": 0.0575
-  }
+  },
+  "company_yield": 0.04
 }
