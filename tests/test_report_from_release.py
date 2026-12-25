@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import csv
 import hashlib
 import importlib.util
@@ -62,12 +63,14 @@ def deferral_rows():
     ]
 
 
-def write(folder, rows=None, deferral=None, rates=(0.0051, 0.0062), **meta):
+def write(folder, rows=None, deferral=None, rates=(0.0051, 0.0062), rule=None, **meta):
     folder.mkdir()
     files = {"results": rows or invented_rows()}
     if deferral:
         files["transitions"] = deferral
-        meta["transitions"] = {"reform": "council_tax_swap.deferral"}
+        meta["transitions"] = {
+            "reform": "council_tax_swap.deferral", "params": copy.deepcopy(fr.DEFERRAL_RULE), **(rule or {}),
+        }
     for name, each in files.items():
         text = io.StringIO()
         writer = csv.DictWriter(text, COLUMNS, lineterminator="\n")
@@ -135,6 +138,7 @@ def test_withheld_figures_stay_withheld(tmp_path):
     assert "Invented E14000007" not in json.dumps(data)
     # A withheld seat might be one where most gain, so there is no exact count.
     assert "resSeatsMostBetter" in missing and "resSeatsMostBetterSdlt" not in missing
+    assert "resSeatsHalfBetter" in missing and "resSeatsHalfBetterSdlt" not in missing
     assert "resTabDeferralIncome" in missing
 
 
@@ -159,7 +163,8 @@ def test_files_that_do_not_fit_are_refused(tmp_path, capsys, change, message):
 
 
 @pytest.mark.parametrize(("meta", "message"), [
-    ({"home_land_factor": 1.0}, "below 1"),
+    ({"home_land_factor": 1.0}, "a home land factor of 0.933"),
+    ({"home_land_factor": 0.9}, "a home land factor of 0.933"),
     ({"home_land_factor": 0.933, "microcosm_release": "invented-2"}, "differs in microcosm_release"),
 ])
 def test_route_b_must_be_the_same_run_with_less_land(tmp_path, meta, message):
@@ -215,30 +220,81 @@ def invented_land_file():
     }
 
 
-def test_the_land_file_adds_ten_figures(tmp_path):
+def invented_provenance():
+    """Private homes needn't be the authorities' homes less the social ones."""
+    return {"receipts": {"assignment": {"private_homes": 905.4}, "tenure": {"social_homes": 100.4}}}
+
+
+def test_the_land_files_add_ten_figures(tmp_path):
     main_run = fr.Release(write(tmp_path / "a"))
-    route_b = fr.Release(write(tmp_path / "b", home_land_factor=0.9))
+    route_b = fr.Release(write(tmp_path / "b", home_land_factor=0.933))
     land = invented_land_file()
     before = fr.fill(STUB, main_run, route_b)[1]
-    data, missing = fr.fill(STUB, main_run, route_b, land)
+    data, missing = fr.fill(STUB, main_run, route_b, land, invented_provenance())
     assert len(before) - len(missing) == 10
     value = {name: spec.get("value") for name, spec in data["values"].items()}
-    assert value["resHomesPrivate"] == 900 and value["resHomesSocial"] == 100
+    assert value["resHomesPrivate"] == 905 and value["resHomesSocial"] == 100
     assert value["resLandHomesEW"] == 4 and value["resLandHomesEngland"] == 3.5
-    assert value["resLandHomesEWRouteB"] == pytest.approx(3.6)
+    assert value["resLandHomesEWRouteB"] == pytest.approx(4 * 0.933)
     assert value["resLandValueRatio"] == 0.4 and value["resCostLevel"] == 0.8
     # Wales has no figure to compare, so both correlations are over England.
     assert value["resLandTpaRankCorr"] == pytest.approx(1)
     assert value["resLandMhclgRankCorr"] == pytest.approx(0.5)
-    assert "resLandHomesEWRouteB" in fr.fill(STUB, main_run, None, land)[1]
+    assert {"resLandHomesEWRouteB", "resHomesPrivate"} <= set(fr.fill(STUB, main_run, None, land)[1])
+    for other, message in (({}, "stock_cells.provenance.json"), (
+        {"receipts": {"assignment": {"private_homes": 905.4}, "tenure": {"social_homes": 90.0}}}, "different social homes",
+    )):
+        with pytest.raises(fr.mm.ResultsError, match=message):
+            fr.fill(STUB, main_run, None, land, {"other": 1, **other})
     with pytest.raises(fr.mm.ResultsError, match="--land needs"):
         fr.fill(STUB, main_run, None, {**land, "kind": "another file"})
     with pytest.raises(fr.mm.ResultsError, match="one row for each authority"):
         fr.fill(STUB, main_run, None, {**land, "rows": land["rows"][:3]})
 
 
-def test_the_file_records_which_land_file_it_used(tmp_path):
-    land, output = tmp_path / "land.json", tmp_path / "results.json"
+def test_the_file_records_its_inputs(tmp_path):
+    land, provenance, output = (tmp_path / name for name in ("land.json", "provenance.json", "results.json"))
     land.write_text(json.dumps(invented_land_file()))
-    assert fr.main([str(write(tmp_path / "a")), str(output), "--land", str(land)]) == 0
-    assert hashlib.sha256(land.read_bytes()).hexdigest() in json.loads(output.read_text())["description"]
+    provenance.write_text(json.dumps(invented_provenance()))
+    route_b = write(tmp_path / "b", rates=(0.0055, 0.0067), home_land_factor=0.933)
+    folders = [str(write(tmp_path / "a")), str(output), "--route-b", str(route_b)]
+    assert fr.main([*folders, "--land", str(land), "--land-provenance", str(provenance)]) == 0
+    description = json.loads(output.read_text())["description"]
+    for path in (land, provenance):
+        assert hashlib.sha256(path.read_bytes()).hexdigest() in description
+    assert "by 0.933" in description
+    with pytest.raises(SystemExit):
+        fr.main([*folders, "--land-provenance", str(provenance)])
+
+
+def test_shares_that_round_to_half_are_counted_apart(tmp_path):
+    rows = invented_rows()
+    shares = {"E14000001": 0.5, "E14000002": 0.5, "E14000003": 0.45, "E14000004": 0.55}
+    for each in rows:
+        if each["outcome"] == "share_gaining" and each["reform"] == fr.WITH_SDLT:
+            each["value"] = shares.get(each["area_code"], each["value"])
+    values = fr.fill(STUB, fr.Release(write(tmp_path / "a", rows)))[0]["values"]
+    assert (values["resSeatsMostBetterSdlt"]["value"], values["resSeatsHalfBetterSdlt"]["value"]) == (629, 2)
+    assert (values["resSeatsMostBetter"]["value"], values["resSeatsHalfBetter"]["value"]) == (632, 0)
+
+
+def test_seats_level_with_the_fifth_are_all_listed(tmp_path):
+    rows = invented_rows()
+    moves = {f"E14{n:06d}": value for n, value in enumerate((900, 800, 700, 600, 500, 500, 500, 400), 100)}
+    for each in rows:
+        if each["outcome"] == "average_change" and each["area_code"] in moves:
+            each["value"] = moves[each["area_code"]]
+    values = fr.fill(STUB, fr.Release(write(tmp_path / "a", rows)))[0]["values"]
+    shown = [each["values"][0]["value"] for each in values["resTabSeatsGain"]["rows"]]
+    assert shown == [900, 800, 700, 600, 500, 500, 500]
+    assert len(values["resTabSeatsLoss"]["rows"]) == 3
+
+
+@pytest.mark.parametrize("change", [
+    {"eligibility": {**fr.DEFERRAL_RULE["eligibility"], "tax_above_share_of_income": 0.25}},
+    {"deferred_amount": {"mode": "above_share_of_income", "share_of_income": 0.25}},
+])
+def test_deferral_under_another_rule_is_refused(tmp_path, change):
+    folder = write(tmp_path / "a", deferral=deferral_rows(), rule={"params": {**fr.DEFERRAL_RULE, **change}})
+    with pytest.raises(fr.mm.ResultsError, match="used another rule"):
+        fr.fill(STUB, fr.Release(folder))

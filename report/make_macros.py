@@ -289,6 +289,7 @@ LIMITS = {
 SEAT_COUNTS = {
     "resSeatsPublished", "resSeatsWithheld", "resSeatsMostBetter", "resSeatsMostBetterSdlt",
     "resSeatsMostBetterRouteB", "resSeatsMostBetterSdltRouteB", "resSeatsMostBetterMhclg",
+    "resSeatsHalfBetter", "resSeatsHalfBetterSdlt", "resSeatsHalfBetterRouteB", "resSeatsHalfBetterSdltRouteB",
 }
 # Separate groups of households, whose shares cannot pass 100 per cent together.
 PARTS = (("resSensRentalGainToLoss", "resSensRentalLossToGain"),)
@@ -559,7 +560,7 @@ def drawn_buyer_shares(data: dict) -> list[str]:
     found = []
     for name, spec in data["values"].items():
         rows = spec.get("rows", [])
-        if name.startswith("resSeatsMostBetterSdlt"):
+        if name.startswith(("resSeatsMostBetterSdlt", "resSeatsHalfBetterSdlt")):
             if spec.get("value") is not None:
                 found.append(name)
         elif name.startswith("resTabUK"):

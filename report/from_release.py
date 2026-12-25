@@ -4,8 +4,9 @@
 
 Reads results.csv, results.meta.json and, if there, transitions.csv. It copies
 published figures only and calculates nothing from households. ``--land`` adds
-ten figures on land under homes from Microcosm's file for local authorities.
-Figures none of these hold keep the value in ``--base``, and are listed at the end.
+nine figures on land under homes from Microcosm's file for local authorities,
+and ``--land-provenance`` its count of private homes. Figures none of these hold
+keep the value in ``--base``, and are listed at the end.
 See report/README.md.
 """
 
@@ -75,6 +76,15 @@ SWAPS = {COUNCIL_TAX: "Council tax", WITH_SDLT: "Council tax and residential SDL
 
 
 LAND_KIND = "uk_la_land_shares"
+# The report describes this lower level and this deferral design. Change them with its text.
+ROUTE_B_FACTOR = 0.933
+DEFERRAL_RULE = {
+    "eligibility": {
+        "owner_occupier": True, "age_or_income": None, "tax_above_share_of_income": 0.1,
+        "land_value_floor": None,
+    },
+    "deferred_amount": {"mode": "above_share_of_income", "share_of_income": None},
+}
 
 
 class Release:
@@ -147,12 +157,22 @@ def _national_shares(release: Release, name: str, old: dict) -> dict:
     return _table(name, rows, old)
 
 
-def _most_gain(release: Release, reform: str) -> int | None:
-    """Seats whose published share gaining is above half, or None if any seat's is withheld."""
-    shares = release.seats(reform, "share_gaining")
-    if any(row["tier"] == "withheld" for row in shares):
-        return None
-    return sum(float(row["value"]) > 0.5 for row in shares)
+def _most_gain(release: Release, reform: str) -> tuple[int | None, int | None]:
+    """Seats whose published share gaining is above half, and those where it is exactly half.
+
+    Published shares are rounded, so a share shown as half can be on either
+    side. Both are None if any seat's share is withheld.
+    """
+    rows = release.seats(reform, "share_gaining")
+    if any(row["tier"] == "withheld" for row in rows):
+        return None, None
+    shares = [float(row["value"]) for row in rows]
+    return sum(share > 0.5 for share in shares), shares.count(0.5)
+
+
+def _largest(rows: list[dict]) -> list[dict]:
+    """The first five seats, and any level with the fifth."""
+    return [row for row in rows if float(row["value"]) in {float(each["value"]) for each in rows[:5]}]
 
 
 def land_figures(source: dict, route_b_factor: float | None = None) -> dict[str, float]:
@@ -180,7 +200,6 @@ def land_figures(source: dict, route_b_factor: float | None = None) -> dict[str,
     social, total = sum(row["social_homes"] for row in rows), sum(land)
     figures = {
         "resCostLevel": central["kappa"],
-        "resHomesPrivate": round(sum(row["dwellings"] for row in rows) - social),
         "resHomesSocial": round(social),
         "resLandHomesEW": total / 1e12,
         "resLandHomesEngland": sum(part for part, inside in zip(land, england) if inside) / 1e12,
@@ -194,8 +213,21 @@ def land_figures(source: dict, route_b_factor: float | None = None) -> dict[str,
     return figures
 
 
+def private_homes(provenance: dict, land: dict) -> int:
+    """The stock table's private homes, from the record Microcosm keeps beside the land file."""
+    try:
+        receipts = provenance["receipts"]
+        private, social = receipts["assignment"]["private_homes"], receipts["tenure"]["social_homes"]
+    except (KeyError, TypeError):
+        raise mm.ResultsError("--land-provenance needs Microcosm's stock_cells.provenance.json") from None
+    if abs(social - sum(dict(zip(land["columns"], row))["social_homes"] for row in land["rows"])) > 1:
+        raise mm.ResultsError("the land file and its provenance count different social homes")
+    return round(private)
+
+
 def fill(
-    base: dict, release: Release, route_b: Release | None = None, land: dict | None = None
+    base: dict, release: Release, route_b: Release | None = None, land: dict | None = None,
+    provenance: dict | None = None,
 ) -> tuple[dict, list[str]]:
     """The results file, and the names of the figures the release can't give."""
     meta = release.meta
@@ -230,7 +262,11 @@ def fill(
             _row(release.cells, reform, level, code, label, ids) for code, label in rows.items()
         ], values[name]))
     if release.deferral:
-        reform = meta["transitions"]["reform"]
+        reform, params = meta["transitions"]["reform"], meta["transitions"]["params"]
+        if any(params.get(key) != rule for key, rule in DEFERRAL_RULE.items()):
+            raise mm.ResultsError(
+                "the report describes deferral of tax above 10 per cent of net income, and this run used another rule"
+            )
         for name, (level, rows) in DEFERRAL_TABLES.items():
             put(name, _table(name, [
                 _row(release.deferral, reform, level, code, label, mm.TABLES[name][1])
@@ -255,7 +291,7 @@ def fill(
             put(name, _table(name, [
                 _row(release.cells, COUNCIL_TAX, "constituency", row["area_code"], row["area_name"],
                      mm.TABLES[name][1])
-                for row in rows[:5]
+                for row in _largest(rows)
             ], values[name]))
 
     runs = [("", release)]
@@ -268,21 +304,26 @@ def fill(
             raise mm.ResultsError("the route (b) run differs in sdlt_method")
         if route_b.scenarios[COUNCIL_TAX]["year"] != data["year"]:
             raise mm.ResultsError("the route (b) run differs in year")
-        if not route_b.meta["home_land_factor"] < 1:
-            raise mm.ResultsError("the route (b) run needs a home land factor below 1")
+        if route_b.meta["home_land_factor"] != ROUTE_B_FACTOR:
+            raise mm.ResultsError(f"the route (b) run needs a home land factor of {ROUTE_B_FACTOR}")
+        data["description"] += f" Route (b) multiplies the land under homes by {ROUTE_B_FACTOR}."
         runs.append(("RouteB", route_b))
     if meta["home_land_factor"] != 1:
         raise mm.ResultsError("the main run needs a home land factor of 1, route (a)")
     for suffix, run in runs:
         number(f"resCtRate{suffix}", run.rates[COUNCIL_TAX])
         number(f"resCtSdltRate{suffix}", run.rates[WITH_SDLT])
-        number(f"resSeatsMostBetter{suffix}", _most_gain(run, COUNCIL_TAX))
-        number(f"resSeatsMostBetterSdlt{suffix}", _most_gain(run, WITH_SDLT))
+        for swap, reform in (("", COUNCIL_TAX), ("Sdlt", WITH_SDLT)):
+            most, half = _most_gain(run, reform)
+            number(f"resSeatsMostBetter{swap}{suffix}", most)
+            number(f"resSeatsHalfBetter{swap}{suffix}", half)
         put(f"resTabUK{suffix}", _national_shares(run, f"resTabUK{suffix}", values[f"resTabUK{suffix}"]))
 
     if land:
         for name, value in land_figures(land, route_b.meta["home_land_factor"] if route_b else None).items():
             number(name, value)
+        if provenance:
+            number("resHomesPrivate", private_homes(provenance, land))
 
     # A figure from another build must not pass under this build's stamp.
     if (kept - given) and (base["stamp"] != stamp or base["illustrative"] != meta["illustrative"]):
@@ -298,15 +339,20 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("output", type=Path, help="Results JSON to write for make_macros.py.")
     parser.add_argument("--route-b", type=Path, help="The same run with a lower --home-land-factor.")
     parser.add_argument("--land", type=Path, help="Microcosm's la_land_shares.json, at the run's land commit.")
+    parser.add_argument("--land-provenance", type=Path, help="stock_cells.provenance.json, from the same folder.")
     parser.add_argument("--base", type=Path, default=mm.DEFAULT_INPUT, help="Where other figures come from.")
     args = parser.parse_args(argv)
+    if args.land_provenance and not args.land:
+        parser.error("--land-provenance needs --land")
     try:
         base = json.loads(args.base.read_text())
         route_b = Release(args.route_b) if args.route_b else None
-        land = args.land.read_bytes() if args.land else None
-        data, missing = fill(base, Release(args.release), route_b, json.loads(land) if land else None)
-        if land:
-            data["description"] += f" Land file sha256: {hashlib.sha256(land).hexdigest()}."
+        sources = {"Land file": args.land, "Its provenance": args.land_provenance}
+        read = {name: path.read_bytes() for name, path in sources.items() if path}
+        land, provenance = (json.loads(read[name]) if name in read else None for name in sources)
+        data, missing = fill(base, Release(args.release), route_b, land, provenance)
+        for name, each in read.items():
+            data["description"] += f" {name} sha256: {hashlib.sha256(each).hexdigest()}."
         raw = (json.dumps(data, indent=2, allow_nan=False, ensure_ascii=False) + "\n").encode()
         # Let the generator check a draft first, since it refuses gaps in a final file.
         mm.build_macros({**data, "illustrative": True}, raw, str(args.output))

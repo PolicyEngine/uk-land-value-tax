@@ -61,9 +61,19 @@
       "description": "Constituencies where more than half of households are better off, council tax replaced",
       "value": null
     },
+    "resSeatsHalfBetter": {
+      "format": "count",
+      "description": "Constituencies where the share of households better off rounds to exactly half, council tax replaced",
+      "value": null
+    },
     "resSeatsMostBetterSdlt": {
       "format": "count",
       "description": "Constituencies where more than half of households are better off, council tax and stamp duty replaced",
+      "value": null
+    },
+    "resSeatsHalfBetterSdlt": {
+      "format": "count",
+      "description": "Constituencies where the share of households better off rounds to exactly half, council tax and stamp duty replaced",
       "value": null
     },
     "resSeatMeanChangeLow": {
@@ -189,9 +199,19 @@
       "description": "Constituencies where more than half of households are better off, council tax replaced, land at route (b)",
       "value": null
     },
+    "resSeatsHalfBetterRouteB": {
+      "format": "count",
+      "description": "Constituencies where the share of households better off rounds to exactly half, council tax replaced, land at route (b)",
+      "value": null
+    },
     "resSeatsMostBetterSdltRouteB": {
       "format": "count",
       "description": "Constituencies where more than half of households are better off, council tax and stamp duty replaced, land at route (b)",
+      "value": null
+    },
+    "resSeatsHalfBetterSdltRouteB": {
+      "format": "count",
+      "description": "Constituencies where the share of households better off rounds to exactly half, council tax and stamp duty replaced, land at route (b)",
       "value": null
     },
     "resLandHouseholdPctSector": {
