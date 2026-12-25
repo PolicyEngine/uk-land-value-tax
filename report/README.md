@@ -38,7 +38,7 @@ The following numbers have a defined use in the report.
   day followed by a month name and year. A three-part software version
   may include a release suffix.
 - The references list allows volume, issue, page ranges and report numbers,
-  the cited FOI identifier, project issue, draft and workstream numbers,
+  the cited FOI identifier, project issue, pull request, draft and workstream numbers,
   and “21st century” in a cited title. The data sources use the specific
   series identifiers CTSOP1.1, CTSOP3.1, CTSOP4.1, TS054, MJF7, MJF8,
   E44N, E44R and E46Y.
@@ -46,8 +46,21 @@ The following numbers have a defined use in the report.
   cover tenths 1 to 3, 4 to 7 and 8 to 10. The guard matches the wording
   around those numbers. It never exempts single digits in general.
 - [design_values.json](design_values.json) records the exact phrase and
-  reason for the annual gain or loss threshold. Each entry covers one
-  occurrence and an unused entry fails the check.
+  reason for the annual gain or loss threshold, the land cap, the proposed
+  deferral threshold, the Tax Policy Associates land total and two figures
+  quoted from Microcosm's published build readings. A sourced figure needs its
+  source in the reason and a citation in the text. Each entry covers one
+  occurrence and an unused entry fails the check. A figure quoted from one
+  Microcosm build is an object with a `reason` and the `microcosm_release` it
+  came from. Its phrase also covers any comparison in words that rests on the
+  same build, such as “over half”. A percentage set by a parameter file is an
+  object with a `reason`, the file (`parameter`) and the dotted `key`. The
+  guard compares the two once the file is on the branch, and the final check
+  needs the file.
+- Notes may cite a decision by its number, as in “D7 in issue 20”.
+
+This build leaves out the constituency map, so amounts in its legend do not
+count as hand-written figures. The release record below pins the map.
 
 Poppler cannot read numbers in images. A count that looks exactly like
 an allowed year can still pass. Review the rendered pages as well.
@@ -68,11 +81,42 @@ build exactly, including whitespace and page breaks. Use the same engine
 and packages for both. This comparison leaves the supplied PDF untouched
 and does not compare graphics or PDF metadata.
 
+The final check compares each `microcosm_release` in `design_values.json` with
+the one in the results stamp and fails unless they are identical. When a new
+build is used, read the figures again and update the text and both fields.
+
+The final check refuses second-swap shares of households, and the seat counts
+that rest on them, unless `sdlt_method` is `annualised`.
+
 The final check also requires non-illustrative results, readable text, the
 report title and the full SHA256 of the current JSON in the printed stamp. It rejects
-unfinished notes in the source, draft markers, the illustrative banner
-and missing figures. The checked-in draft intentionally fails this check.
+unfinished notes in the source, draft markers in any case, the illustrative
+banner and missing figures. The checked-in draft intentionally fails this check.
 CI runs the draft check and uploads the built PDF.
+
+### The release record
+
+A complete file with a well-formed stamp can still hold invented results. So
+the final check also needs `report/release.json`, which pins the approved
+results and figures. **No release has been approved, so this file does not
+exist and every final check fails.** Do not add one for a test or a draft.
+
+The person who approves a release adds the record in its own reviewed commit,
+taking the hashes from the release they checked and not from the working copy.
+It has exactly these fields.
+
+| Field | Content |
+| --- | --- |
+| `format`, `format_version` | `uk-lvt-report-release` and 1 |
+| `results` | Path of the results JSON from the repository root |
+| `results_sha256` | SHA-256 of that file |
+| `figures` | Object giving the SHA-256 of each figure the report includes, by its path from `report/` |
+
+The check compares the record with its committed copy, the results file and
+each figure. It also refuses the words stub, synthetic, illustrative, example
+and placeholder in the results path, the descriptions and the row labels. The
+record shows that someone approved these exact files. It does not check the
+analysis behind them.
 
 ## Update the results
 
@@ -95,8 +139,11 @@ Never edit the macros by hand.
 The report's own JSON has format `uk-lvt-report-results`, version 2.
 It carries a boolean `illustrative`, a `stamp`, the release metadata fields
 described below and the exact set of result macros the report uses in
-`values`. Each swap needs separate values for the government and NPISH
-land it excludes. The illustrative input leaves all four fields blank.
+`values`. `year` must be the year the text describes. `sdlt_method` is the
+simulation's own field: `annualised` spreads the stamp duty on each main home
+by the owner's yearly chance of buying, and `drawn` gives it to one year's
+drawn buyers. The report prints a sentence for the method wherever it shows
+second-swap shares.
 A non-illustrative stamp needs these fields.
 
 | Field | Required format |
@@ -110,6 +157,50 @@ The generator checks the format and rejects placeholder stamps. The pipeline
 must verify the underlying release and versions. Scalar formats are
 `number`, `count`, `gbp`, `gbp_bn`, `gbp_tn`, `percent` and `points`.
 Scalar percentages use percentage units.
+
+A scalar takes only these fields: `format`, `value`, `description`, `decimals`,
+`signed`, `kind`, `tier` and `reason`. The generator refuses any other field
+here, in tables and at the top level. A figure based on the survey can take the
+same `tier` as a table cell. Use `{"format": "count", "tier": "withheld"}` to
+withhold one. It prints “withheld”, and giving it a value as well is an error.
+`not_modelled` works the same way. `approximate` adds an asterisk. Leave
+`tier` out for figures that do not come from the survey. The generator cannot
+tell which figures do, so the pipeline must set it.
+
+`LIMITS` in [make_macros.py](make_macros.py) gives the allowed range of each
+percentage, ratio and correlation in the text. It refuses an annual rate below
+0.1, which is most likely a fraction, and any percentage that would print as
+zero. A small share typed as a fraction can still pass where small shares are
+possible, as for households that switch between gain and loss.
+
+The generator also refuses figures that disagree, in drafts and final files.
+It skips a check if one of its figures is missing.
+
+- `TOTALS`: rate times land base gives the revenue, the parts of a total add up
+  to it, and land divided by home value gives the ratio, all within printed
+  rounding.
+- `ORDER`: comparisons the text makes in words, such as route (b) giving less
+  land than route (a). If one fails, check the results, then the text.
+- Published and withheld seats add up to the seats modelled. Shares gaining,
+  losing and unchanged add up to 100 per cent within rounding.
+- `TEXT_YEAR` and `TEXT_POLICYENGINE_UK`: the year and the policyengine-uk
+  version the text describes. A non-illustrative file must use that version.
+  Check the text against a new version before changing the constant.
+
+Names ending in `RouteB` hold the headline results at the lower national level
+of land. The matching names without the ending use route (a), the central level
+for now. `resLandHomesEWRouteB` is route (a)'s land in the stock table times
+the route (b) factor. The other `RouteB` results come from the simulation's
+`--home-land-factor` and are approximate.
+
+Names ending in `Sdlt` replace residential SDLT as well as council tax, and
+names ending in `Mhclg` use MHCLG's land pattern in England. The `resDeferral`
+names follow a proposed design that is not agreed. The pipeline doesn't publish
+the number of households deferring or the totals paid and deferred. They need
+the same disclosure checks as the tables first. Three means are zero
+whatever the data: the national change under each swap, the change after
+capitalisation (apart from tax on land outside the household figures) and the change in each phasing year. The report says so in
+words and has no slot for them.
 
 ## Tables and disclosure
 
@@ -140,7 +231,10 @@ nulls or explicit `not_modelled` cells. An estimate in them fails generation.
 
 In [make_macros.py](make_macros.py), `TABLES` fixes the outcomes and their
 order for each table. `COLUMNS` gives each outcome's unit and printed
-heading. The generator checks the input columns against these definitions
+heading. The deferral tables use the same column names and signs as the others, but
+count cash in year one: `average_change` is the cash saving, so above zero means
+the household pays less than before the swap, and `share_losing` is the share paying more.
+The generator checks the input columns against these definitions
 and writes the headings and rows together. Mean changes use pounds per
 year. Table shares use fractions, which the generator converts to
 percentages, including both interval bounds.

@@ -7,19 +7,37 @@ We compare two swaps. For each, we divide the annual revenue to replace by the v
 
 The first swap replaces council tax on main residences after Council Tax Reduction. Replacing \resCtRevenue of revenue on a land base of \resLandBase requires a rate of \resCtRate.
 
-The first swap excludes \resCtGovernmentLandExcluded of government land and \resCtNPISHLandExcluded of NPISH land.
+A household saves its net council tax and pays land value tax on the land it owns. We hold rents fixed, so tenants gain by assumption.
 
-A household saves its net council tax and pays land value tax on the land it owns. Landlords pay the tax on the land under the homes they let. We hold rents fixed.
+Council Tax Reduction lowers council tax for some households on low incomes, and it ends with council tax. The land value tax as modelled has no reduction scheme, so an owner on a low income pays the full rate. Section~\ref{sec:deferral} describes a proposal to defer part of the tax.
+
+\subsection{Who pays on rented homes and company land}
+\label{sec:whopays}
+
+In the model, tenants hold no land in the home they rent, so they pay no land value tax on it. If another household owns the home, that household pays.
+
+Companies' land enters as one national total for financial and non-financial corporations. The model shares it among households in proportion to their shares, investment funds and private pensions. Households with those assets therefore bear the tax on homes that companies let and on companies' other land. The model does not identify which homes a company owns. It gives UK households all of this land, including the part that belongs to foreign owners.
+
+The land under most council and housing association homes is part of this total. The national accounts \href{https://www.ons.gov.uk/economy/governmentpublicsectorandtaxes/publicsectorfinance/methodologies/monthlystatisticsonthepublicsectorfinancesamethodologicalguide}{class most council housing as a public corporation, and housing associations as corporations too}. So in the model, households with shares, investment funds or private pensions bear the tax on that land, not the council or the housing association. The tenants still save their council tax.
+
+\todo{OPEN: Decide how to treat the land under council and housing association homes. We could keep it with the companies, as now, charge it to the landlords outside the household results, or leave it out of the tax base.}
+
+\subsection{Taxes that stay in place}
+\label{sec:stay}
+
+Both swaps leave council tax on second homes and empty homes in place. Where a household or company owns such a home, its land is still in the tax base, so the owner would pay both taxes. Business rates also stay, including on premises whose land is taxed \citep{swaps}. The second swap keeps the taxes on property purchases listed below.
 
 \subsection{Replacing council tax and residential stamp duty land tax}
 
 The second swap also removes residential stamp duty land tax (SDLT). \href{https://www.gov.uk/stamp-duty-land-tax}{SDLT applies in England and Northern Ireland}. We keep non-residential SDLT, Scotland's land and buildings transaction tax and Wales's land transaction tax in place \citep{swaps}.
 
+Within Great Britain, the cut in tax on home purchases therefore covers England only. The land value tax rate rises to replace that revenue, and the higher rate applies in Scotland and Wales too. In our estimates, households there gain from the SDLT cut only through their shares, investment funds and private pensions, because the model shares out companies' SDLT in the same way as their land. That depends on the open question below about who bears it.
+
 Both households and \href{https://www.gov.uk/guidance/stamp-duty-land-tax-corporate-bodies}{companies} buy homes and pay residential SDLT. Households account for \resSdltHouseholdRevenue and companies for \resSdltCompanyRevenue. We include both amounts in the total SDLT revenue to replace, \resSdltRevenue. The combined swap requires a rate of \resCtSdltRate.
 
-The combined swap excludes \resCtSdltGovernmentLandExcluded of government land and \resCtSdltNPISHLandExcluded of NPISH land.
+For main homes, we propose to show the annualised gain. This is the SDLT on each owner's home times that owner's yearly chance of buying it, so the data must include those chances. The alternative gives the whole gain to the buyers the data draw for one year. \sdltMethodStatement
 
-For households, we plan to show the annualised gain to future buyers. We multiply the SDLT on each owner's home by that owner's yearly chance of buying. Until those probabilities are available, the model assigns the gain to the buyers the dataset draws for that year.
+The two methods measure different things. With one year's buyers, few households get a large saving and the shares gaining and losing depend on who was drawn. That is too concentrated for small areas, so constituency figures for the second swap read \emph{not modelled} unless the gain is annualised.
 
 \todo{OPEN: Who bears the SDLT that companies pay? We could allocate the gain by shareholding as for company land, or report it separately without assigning it to households.}
 

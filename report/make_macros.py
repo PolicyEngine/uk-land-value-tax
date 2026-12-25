@@ -168,8 +168,50 @@ def _check_stamp(stamp, illustrative: bool) -> list[str]:
     return problems
 
 
+TOP_KEYS = {
+    "format", "format_version", "illustrative", "northern_ireland",
+    "disclosure", "description", "stamp", "values", "year", "sdlt_method",
+}
+SCALAR_KEYS = {"kind", "format", "decimals", "signed", "description", "value", "tier", "reason"}
+TABLE_KEYS = {"kind", "description", "columns", "rows"}
+ROW_KEYS = {"label", "area_code", "values"}
+# The disclosure layer's empty fields may stay on a withheld cell as nulls.
+CELL_KEYS = {"tier", "reason", "value", "lo", "hi", "direction", "support_band"}
+
+
+def _refuse_unknown(item: dict, known: set[str], where: str) -> None:
+    if unknown := sorted(map(str, item.keys() - known)):
+        raise ResultsError(f"{where}: unknown field {', '.join(unknown)}")
+
+
+def _empty_state(item: dict, where: str) -> str | None:
+    """The text for a withheld or not modelled figure, which must carry no number."""
+    tier = item.get("tier")
+    if tier not in ("withheld", "not_modelled"):
+        return None
+    reasons = (None, "disclosure_control") if tier == "withheld" else (None,)
+    if (
+        any(item.get(key) is not None for key in ("value", "lo", "hi", "direction", "support_band"))
+        or item.get("reason") not in reasons
+    ):
+        raise ResultsError(f"{where}: invalid {tier} figure: it must hold no value or other reason")
+    return "withheld" if tier == "withheld" else "not modelled"
+
+
 def _scalar_line(name: str, spec: dict) -> str:
+    _refuse_unknown(spec, SCALAR_KEYS, name)
     body = render_value(spec.get("value"), spec, name)
+    if state := _empty_state(spec, name):
+        body = rf"\emph{{{state}}}"
+    elif "tier" in spec:
+        if spec["tier"] not in ("reported", "approximate"):
+            raise ResultsError(f"{name}: unknown tier")
+        if spec.get("value") is None:
+            raise ResultsError(f"{name}: a {spec['tier']} figure needs a value")
+    if spec.get("reason") is not None and spec.get("tier") != "withheld":
+        raise ResultsError(f"{name}: only a withheld figure takes a reason")
+    if spec.get("tier") == "approximate":
+        body += r"\textsuperscript{*}"
     return f"\\newcommand{{\\{name}}}{{{body}\\xspace}}"
 
 
@@ -178,10 +220,20 @@ COLUMNS = {
     "average_change": ("gbp_per_year", r"Mean change (\pounds/year)"),
     "share_gaining": ("fraction", r"Gaining (\%)"),
     "share_losing": ("fraction", r"Losing (\%)"),
+    "share_unchanged": ("fraction", r"No change (\%)"),
 }
-OUTCOMES = tuple(COLUMNS)
+OUTCOMES = ("average_change", "share_gaining", "share_losing")
+# The national mean is zero by design, so these tables give shares alone.
+SHARES = ("share_gaining", "share_losing", "share_unchanged")
+# The first year of deferral uses the same columns and signs, but counts cash paid.
+CASH = ("average_change", "share_losing")
+CASH_HEADINGS = {
+    "average_change": r"Cash saving in year one (\pounds, above zero = pays less)",
+    "share_losing": r"Paying more cash (\%)",
+}
 TABLES = {
-    "resTabUK": ("Taxes replaced", OUTCOMES),
+    "resTabUK": ("Taxes replaced", SHARES),
+    "resTabUKRouteB": ("Taxes replaced", SHARES),
     "resTabIncomeDecile": ("Income tenth", OUTCOMES),
     "resTabWealthDecile": ("Wealth tenth", OUTCOMES),
     "resTabRegion": ("Region", OUTCOMES),
@@ -189,6 +241,15 @@ TABLES = {
     "resTabRegionWealth": ("Region and wealth group", OUTCOMES),
     "resTabTenure": ("Tenure", OUTCOMES),
     "resTabAge": ("Age", OUTCOMES),
+    "resTabRegionSdlt": ("Region", OUTCOMES),
+    "resTabIncomeDecileSdlt": ("Income tenth", OUTCOMES),
+    "resTabWealthDecileSdlt": ("Wealth tenth", OUTCOMES),
+    "resTabTenureSdlt": ("Tenure", OUTCOMES),
+    "resTabAgeSdlt": ("Age", OUTCOMES),
+    "resTabRegionMhclg": ("Region", OUTCOMES),
+    "resTabDeferralIncome": ("Income tenth", CASH),
+    "resTabDeferralWealth": ("Wealth tenth", CASH),
+    "resTabAlternativeIncome": ("Income tenth", OUTCOMES),
     "resTabSeatsGain": ("Constituency", ("average_change", "share_gaining")),
     "resTabSeatsLoss": ("Constituency", ("average_change", "share_losing")),
 }
@@ -197,6 +258,83 @@ NATIONAL = {
     "exclude": ("Great Britain", "K03000001"),
     "replace_domestic_rates": ("the United Kingdom", "K02000001"),
 }
+SEATS, NI_SEATS = 650, 18
+
+# Limits for the figures in the text, in the units printed. They catch a
+# fraction typed as a percentage and similar slips. They are not forecasts.
+# An annual tax rate below 0.1 per cent is far more likely to be a fraction.
+ANNUAL_RATE = (0.1, 10)
+LIMITS = {
+    **dict.fromkeys((
+        "resCtRate", "resCtSdltRate", "resCtRateRouteB", "resCtSdltRateRouteB",
+        "resCtRateMhclg", "resSensCapRate", "resSensCostLowRate", "resSensCostHighRate", "resAlternativeRate",
+    ), ANNUAL_RATE),
+    "resSensRentalRate": (1, 100),
+    # Land comparisons can pass 100 per cent of the national series.
+    **dict.fromkeys((
+        "resLandOwnerPctHouseholdSector", "resLandHouseholdPctSector", "resLandHouseholdPctSectorRouteB",
+    ), (1, 300)),
+    "resLandHomesPctAllLand": (1, 100),
+    "resLandHomesGapOnsDwellings": (-100, 300),
+    "resSensCapShareGainingMore": (1, 100),
+    "resSensRentalGainToLoss": (0, 100),
+    "resSensRentalLossToGain": (0, 100),
+    "resLandValueRatio": (0, 1),
+    "resLandMhclgRankCorr": (-1, 1),
+    "resLandNewBuildRankCorr": (-1, 1),
+    "resLandTpaRankCorr": (-1, 1),
+    "resMhclgSeatRankCorr": (-1, 1),
+    "resSensRentalRankCorr": (-1, 1),
+}
+SEAT_COUNTS = {
+    "resSeatsPublished", "resSeatsWithheld", "resSeatsMostBetter", "resSeatsMostBetterSdlt",
+    "resSeatsMostBetterRouteB", "resSeatsMostBetterSdltRouteB", "resSeatsMostBetterMhclg",
+}
+# Separate groups of households, whose shares cannot pass 100 per cent together.
+PARTS = (("resSensRentalGainToLoss", "resSensRentalLossToGain"),)
+
+# Figures that must agree once printed: the sum of the parts equals the product
+# of the factors times the scale. A percentage of trillions gives billions times 10.
+TOTALS = (
+    (("resCtRevenue",), ("resCtRate", "resLandBase"), 10),
+    (("resCtRevenue", "resSdltRevenue"), ("resCtSdltRate", "resLandBase"), 10),
+    (("resSdltHouseholdRevenue", "resSdltCompanyRevenue"), ("resSdltRevenue",), 1),
+    (("resLandHomesEW",), ("resLandValueRatio", "resValueHomesEW"), 1),
+)
+# Comparisons the text makes in words: the first figure must be below the second.
+ORDER = (
+    ("resLandHomesEWRouteB", "resLandHomesEW", "route (b) gives less land than route (a)"),
+    ("resLandHouseholdPctSectorRouteB", "resLandHouseholdPctSector", "route (b) gives less land than route (a)"),
+    (100, "resLandHouseholdPctSectorRouteB", "households' land exceeds the national total under both routes"),
+    ("resCtRate", "resCtRateRouteB", "less land means a higher rate"),
+    ("resCtSdltRate", "resCtSdltRateRouteB", "less land means a higher rate"),
+    ("resCtRate", "resCtSdltRate", "the rate rises to replace stamp duty as well"),
+    ("resSensCostLowRate", "resSensCostHighRate", "higher rebuilding costs leave less land to tax"),
+    ("resLandHomesEngland", "resLandHomesEW", "England is part of England and Wales"),
+    ("resSeatMeanChangeLow", "resSeatMeanChangeHigh", "the range runs from low to high"),
+)
+
+# What the text describes. Change these with the text, after checking it again.
+TEXT_YEAR = 2026
+TEXT_POLICYENGINE_UK = "3.11.1"
+
+# How a run measures households' SDLT saving on main homes. The names are the
+# simulation's own `sdlt_method`. The report prints both sentences.
+SDLT_METHODS = {
+    "annualised": (
+        ("In this run each owner's saving on their main home is annualised in that way. The saving on "
+         "additional homes and leases still goes to the buyers the data draw for one year."),
+        (r"The second swap's shares gaining and losing use the annualised SDLT saving on main homes "
+         r"(Section~\ref{sec:scenarios})."),
+    ),
+    "drawn": (
+        "In this run households' saving goes only to the buyers the data draw for one year.",
+        (r"The second swap's shares gaining and losing credit households' SDLT saving only to the buyers "
+         r"drawn for one year. Shares based on the annualised saving would measure something different "
+         r"(Section~\ref{sec:scenarios})."),
+    ),
+}
+
 # The placeholder build masks generated numbers, including the provenance stamp.
 METADATA_NUMBERS = {
     "resultsStamp", "niSeatCount", "sourceFloor", "effectiveFloor",
@@ -248,19 +386,14 @@ def _table_cell(cell, unit: str, where: str) -> str:
         return r"\TBD"  # _missing_values rejects unmarked nulls in final results.
     if not isinstance(cell, dict):
         raise ResultsError(f"{where}: expected an estimate with a tier")
+    _refuse_unknown(cell, CELL_KEYS, where)
+    if state := _empty_state(cell, where):
+        return state
     tier = cell.get("tier")
-    if tier in ("withheld", "not_modelled"):
-        empty = {"value", "lo", "hi", "direction", "support_band"}
-        reasons = (None, "disclosure_control") if tier == "withheld" else (None,)
-        if (
-            cell.keys() - empty - {"tier", "reason"}
-            or any(cell.get(key) is not None for key in empty)
-            or cell.get("reason") not in reasons
-        ):
-            raise ResultsError(f"{where}: invalid {tier} cell")
-        return "withheld" if tier == "withheld" else "not modelled"
     if tier not in ("reported", "approximate"):
         raise ResultsError(f"{where}: unknown tier")
+    if cell.get("reason") is not None:
+        raise ResultsError(f"{where}: only a withheld figure takes a reason")
     numbers = [cell.get(key) for key in ("value", "lo", "hi")]
     for number in numbers:
         if type(number) not in (int, float) or not Decimal(str(number)).is_finite():
@@ -282,9 +415,26 @@ def _table_cell(cell, unit: str, where: str) -> str:
     return rf"\shortstack[r]{{{value}{marker}\\{{\scriptsize [{lo}, {hi}]}}}}"
 
 
+def _check_shares(cells: dict, where: str) -> None:
+    """Gaining, losing and no change are separate groups, so their shares cannot pass one together."""
+    total = allowance = Decimal(0)
+    for key in SHARES:
+        value = (cells.get(key) or {}).get("value")
+        if value is not None:
+            number = Decimal(str(value))
+            total += number
+            # Each share is already rounded, so allow half a unit of its last digit.
+            allowance += min(Decimal(1).scaleb(number.as_tuple().exponent), Decimal("0.01")) / 2
+    if total > 1 + allowance:
+        raise ResultsError(f"{where}: the shares gaining, losing and seeing no change add up to more than one")
+    if total < 1 - allowance and all((cells.get(key) or {}).get("value") is not None for key in SHARES):
+        raise ResultsError(f"{where}: the shares gaining, losing and seeing no change add up to less than one")
+
+
 def _table_lines(name: str, spec: dict, exclude_ni: bool) -> list[str]:
     if name not in TABLES:
         raise ResultsError(f"{name}: unknown table")
+    _refuse_unknown(spec, TABLE_KEYS, name)
     label_heading, ids = TABLES[name]
     expected = [{"id": key, "unit": COLUMNS[key][0]} for key in ids]
     if spec.get("columns") != expected:
@@ -292,7 +442,8 @@ def _table_lines(name: str, spec: dict, exclude_ni: bool) -> list[str]:
     rows = spec.get("rows")
     if not isinstance(rows, list) or not rows:
         raise ResultsError(f"{name}: a table needs a non-empty list of rows")
-    headings = [label_heading, *(COLUMNS[key][1] for key in ids)]
+    own = CASH_HEADINGS if name.startswith("resTabDeferral") else {}
+    headings = [label_heading, *(own.get(key, COLUMNS[key][1]) for key in ids)]
     lines = [
         rf"\newcommand{{\{name}}}[1]{{%",
         r"\begin{longtable}{@{\extracolsep{\fill}}l" + "r" * len(ids) + r"@{}}",
@@ -307,6 +458,7 @@ def _table_lines(name: str, spec: dict, exclude_ni: bool) -> list[str]:
             lines.append(r"\addlinespace")
         if not isinstance(row, dict):
             raise ResultsError(f"{name}: row {i} must be an object")
+        _refuse_unknown(row, ROW_KEYS, f"{name} row {i}")
         label, values = row.get("label"), row.get("values")
         if label is not None and (not isinstance(label, str) or not label.strip()):
             raise ResultsError(f"{name}: row {i} needs a non-empty label")
@@ -319,11 +471,67 @@ def _table_lines(name: str, spec: dict, exclude_ni: bool) -> list[str]:
         cells = [r"\TBD" if label is None else latex_escape(label)]
         for key, cell in zip(ids, values):
             cells.append(_table_cell(cell, COLUMNS[key][0], f"{name} row {i} {key}"))
-        lines.append(" & ".join(cells) + r" \\")
+        _check_shares(dict(zip(ids, values)), f"{name} row {i}")
+        # Keep a short table on one page.
+        keep = "*" if len(rows) <= 12 and i < len(rows) - 1 else ""
+        lines.append(" & ".join(cells) + r" \\" + keep)
     if exclude_ni and name.startswith("resTabSeats"):
         # These seats have no rows in the release and no place in either ranking.
         lines += [r"\midrule", r"Northern Ireland (\niSeatCount{} seats) & not modelled & not modelled \\"]
     return lines + [r"\end{longtable}", "}"]
+
+
+def _check_ranges(values: dict, exclude_ni: bool) -> None:
+    """Refuse figures outside the range their unit or total allows."""
+    seats = SEATS - NI_SEATS if exclude_ni else SEATS
+    numbers = {
+        name: spec["value"] for name, spec in values.items()
+        if spec.get("kind", "scalar") == "scalar" and spec.get("value") is not None
+    }
+    problems = []
+    for name, value in numbers.items():
+        if name in LIMITS and not LIMITS[name][0] <= value <= LIMITS[name][1]:
+            low, high = LIMITS[name]
+            problems.append(f"{name}: {value} is outside {low} to {high}")
+        if name in SEAT_COUNTS and (type(value) is not int or not 0 <= value <= seats):
+            problems.append(f"{name}: {value} is not a whole number from 0 to {seats}")
+        if values[name]["format"] == "percent" and value:
+            decimals = values[name].get("decimals", FORMATS["percent"][0])
+            if not Decimal(str(value)).quantize(Decimal(1).scaleb(-decimals), rounding=ROUND_HALF_UP):
+                problems.append(f"{name}: {value} would print as zero. Percentages use percentage units")
+    for names in PARTS:
+        if sum(numbers.get(name, 0) for name in names) > 100:
+            problems.append(f"{' and '.join(names)} add up to more than 100")
+    if {"resSeatsPublished", "resSeatsWithheld"} <= numbers.keys():
+        counted = numbers["resSeatsPublished"] + numbers["resSeatsWithheld"]
+        if counted != seats:
+            problems.append(f"resSeatsPublished and resSeatsWithheld add up to {counted}, not the {seats} modelled")
+    problems += _disagreements(values, numbers)
+    if problems:
+        raise ResultsError("; ".join(problems))
+
+
+def _disagreements(values: dict, numbers: dict) -> list[str]:
+    """Figures that contradict each other or the text. A check with a missing figure is skipped."""
+    def bounds(name: str) -> tuple[float, float]:
+        spec = values[name]
+        half = 0.5 * 10 ** -spec.get("decimals", FORMATS[spec["format"]][0])
+        return numbers[name] - half, numbers[name] + half
+
+    problems = []
+    for parts, factors, scale in TOTALS:
+        if not {*parts, *factors} <= numbers.keys():
+            continue
+        low, high = (sum(ends) for ends in zip(*map(bounds, parts)))
+        least, most = (scale * math.prod(ends) for ends in zip(*map(bounds, factors)))
+        if low > most + 1e-9 or high < least - 1e-9:
+            problems.append(f"{' plus '.join(parts)} does not equal {' times '.join(factors)}")
+    for lower, higher, claim in ORDER:
+        if any(isinstance(side, str) and side not in numbers for side in (lower, higher)):
+            continue
+        if not numbers.get(lower, lower) < numbers[higher]:
+            problems.append(f"{lower} is not below {higher}, but the text says {claim}. Check both")
+    return problems
 
 
 def _missing_values(values: dict, exclude_ni: bool) -> list[str]:
@@ -339,9 +547,32 @@ def _missing_values(values: dict, exclude_ni: bool) -> list[str]:
                 for j, value in enumerate(row["values"]):
                     if value is None:
                         missing.append(f"{name} row {i} column {j}")
-        elif spec.get("value") is None:
+        elif spec.get("value") is None and spec.get("tier") not in ("withheld", "not_modelled"):
             missing.append(name)
     return missing
+
+
+def drawn_buyer_shares(data: dict) -> list[str]:
+    """Second-swap shares of households in results that credit only one year's drawn buyers."""
+    if data["sdlt_method"] == "annualised":
+        return []
+    found = []
+    for name, spec in data["values"].items():
+        rows = spec.get("rows", [])
+        if name.startswith("resSeatsMostBetterSdlt"):
+            if spec.get("value") is not None:
+                found.append(name)
+        elif name.startswith("resTabUK"):
+            rows = rows[1:]  # The first row replaces council tax alone.
+        elif not (name.startswith("resTab") and name.endswith("Sdlt")):
+            continue
+        cells = [
+            cell for row in rows for key, cell in zip((c["id"] for c in spec["columns"]), row["values"])
+            if key in SHARES
+        ]
+        if any((cell or {}).get("value") is not None for cell in cells):
+            found.append(name)
+    return found
 
 
 def _source_label(path: Path) -> str:
@@ -383,6 +614,7 @@ def build_macros(data: dict, raw: bytes, source_label: str, required_names: set[
     """
     if not isinstance(data, dict):
         raise ResultsError("results JSON must be an object")
+    _refuse_unknown(data, TOP_KEYS, "results JSON")
     problems = []
     if data.get("format") != FORMAT_ID:
         problems.append(f"format must be {FORMAT_ID!r}")
@@ -396,6 +628,10 @@ def build_macros(data: dict, raw: bytes, source_label: str, required_names: set[
     ni = data.get("northern_ireland")
     if not isinstance(ni, str) or ni not in NATIONAL:
         problems.append("northern_ireland must be exclude or replace_domestic_rates")
+    if type(data.get("year")) is not int or data["year"] != TEXT_YEAR:
+        problems.append(f"year must be {TEXT_YEAR}, the year the text describes")
+    if data.get("sdlt_method") not in list(SDLT_METHODS):
+        problems.append(f"sdlt_method must be one of {', '.join(SDLT_METHODS)}")
     values = data.get("values")
     if not isinstance(values, dict) or not values:
         problems.append("values must be a non-empty object")
@@ -420,6 +656,11 @@ def build_macros(data: dict, raw: bytes, source_label: str, required_names: set[
             problems.append("the file defines macros the report does not use: " + ", ".join(unused))
     if problems:
         raise ResultsError("; ".join(problems))
+    if not illustrative and (version := data["stamp"]["engine"]["policyengine_uk"]) != TEXT_POLICYENGINE_UK:
+        raise ResultsError(
+            f"the text describes policyengine-uk {TEXT_POLICYENGINE_UK}, but the results use {version}: "
+            "check the text against that version, then change TEXT_POLICYENGINE_UK"
+        )
 
     digest = hashlib.sha256(raw).hexdigest()
     national, code = NATIONAL[ni]
@@ -437,10 +678,12 @@ def build_macros(data: dict, raw: bytes, source_label: str, required_names: set[
         "\\newif\\ifresultsillustrative",
         "\\resultsillustrativetrue" if illustrative else "\\resultsillustrativefalse",
         rf"\newcommand{{\nationalArea}}{{{national}}}",
-        r"\newcommand{\niSeatCount}{18}",
+        rf"\newcommand{{\niSeatCount}}{{{NI_SEATS}}}",
         rf"\newcommand{{\coverageStatement}}{{{coverage}}}",
         rf"\newcommand{{\resultsStamp}}{{National area: \nationalArea{{}} ({code}). {_stamp_text(data, digest)}}}",
         *_disclosure_lines(data.get("disclosure")),
+        *(rf"\newcommand{{\{name}}}{{{text}}}" for name, text in zip(
+            ("sdltMethodStatement", "sdltShareNote"), SDLT_METHODS[data["sdlt_method"]])),
     ]
     for name in sorted(values):
         spec = values[name]
@@ -448,6 +691,7 @@ def build_macros(data: dict, raw: bytes, source_label: str, required_names: set[
             lines += _table_lines(name, spec, exclude_ni)
         else:
             lines.append(_scalar_line(name, spec))
+    _check_ranges(values, exclude_ni)
     if not illustrative:
         missing = _missing_values(values, exclude_ni)
         if missing:

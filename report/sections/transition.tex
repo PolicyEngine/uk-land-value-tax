@@ -1,20 +1,46 @@
 \section{Transition options}
 \label{sec:transition}
 
-We plan to compare three designs using the calculations in the transition draft \citep{transition}. Deferral and phasing keep the full swap's revenue-neutral rate as their starting point.
+We plan to compare three designs using the calculations in the transition draft \citep{transition}. The settings below are proposals and none is agreed. Deferral and phasing keep the full swap's revenue-neutral rate.
 
 \subsection{Deferral in the first year}
+\label{sec:deferral}
 
-The test can use owner occupation, pension age or income, the tax as a share of income and a minimum land value. Eligible households defer either the whole bill or the amount above a chosen share of income. We assume full take-up and model the first year only.
+The design we plan to model is not agreed. It applies to the council tax swap only. Owner-occupiers could defer the part of the land value tax on their main home above 10 per cent of household net income. Net income here is income before the swap, after council tax and after any stamp duty on a home bought that year. The stamp duty can let that year's buyers defer more than they otherwise would. Owner-occupiers could not defer tax on second homes, homes they let, other land or land that companies own. We assume that everyone who can defer does so, that the whole swap happens at once and that nothing is repaid in the first year.
 
-We estimate that \resDeferralEligible households qualify and \resDeferralCount defer a positive amount. Households pay \resDeferralPaid and defer \resDeferralFirstYear. Interest in the first year comes to \resDeferralInterest. The change in first-year receipts is \resDeferralRevenueChange, the negative of the amount deferred.
+Every household that qualifies would defer something, so one count covers both. We estimate that \resDeferralCount households in \nationalArea{} would defer tax. An owner-occupier with net income of zero or less would defer the whole tax on the home. Income can be low in one year for a household with savings.
+
+Scottish homes cannot defer in this run, because the data have no land value for them and the regional share is not an estimate for a single home. The figures for \nationalArea{} count these households as deferring nothing, so they understate deferral.
+
+Across \nationalArea{}, households would pay \resDeferralPaid of land value tax in the first year and defer \resDeferralFirstYear. First-year revenue would be lower by the amount deferred. Any interest would add to what households owe.
+
+\todo{OPEN: The number of households deferring and the totals paid and deferred need the same disclosure checks as the tables. The pipeline doesn't publish them yet. Remove them if they are not approved.}
+
+The tables show the cash saving in year one. This is the council tax a household no longer pays less the land value tax it pays in that year. Above zero means that the household pays less cash that year. The last column gives the share paying more cash in year one than before the swap. Deferred tax is still owed, so a cash saving in year one is not a gain of the same size.
+
+Deferral lowers what a household pays in year one, but the household may still pay more than before the swap. It still pays the tax up to the threshold, or nothing on the home if its income is zero or less. If it owns no other land, directly or through companies, it pays more cash than before unless its council tax was at least as much as the threshold.
+
+{\small
+\resTabDeferralIncome{Proposed deferral: cash saving in year one by income tenth}
+\resTabDeferralWealth{Proposed deferral: cash saving in year one by wealth tenth}
+}
+
+\todo{OPEN: Agree the deferral design, the interest rate and when households repay. One proposal is repayment on sale or death. The proposal in D13 in issue 20 also has a test for households over State Pension age. Under the rule here for the amount, adding it as an alternative test would not change the tax deferred.}
 
 \subsection{Phasing}
 
-The swap can take effect in equal steps or follow a chosen schedule. For a given year we will show the mean household payment (\resPhasePayment) and the mean change in net income (\resPhaseNetChange).
+The proposal is five equal yearly steps. In each year a household would pay part of its council tax and part of its land value tax, and revenue would stay the same. The mean change in net income is therefore zero in every year.
+
+Each household's change in a given year is that year's part of its change under the full swap. The distribution across households is the one in Section~\ref{sec:results}, scaled down, so we give no separate table. Phasing alone does not change who gains or loses in the end.
+
+We have not modelled deferral and phasing together. Tax would be lower in the first years of phasing, so fewer households would pass the deferral test.
 
 \subsection{Alternative rates}
 
-We can scale the revenue-neutral rate up or down. At a rate of \resAlternativeRate, the mean household change in net income is \resAlternativeNetChange. We compare receipts with council tax alone (\resAlternativeVsCouncilTax) and with all the taxes the swap replaces (\resAlternativeVsReplaced).
+We can scale the revenue-neutral rate up or down. Revenue then differs from the taxes replaced. At a rate of \resAlternativeRate, the mean household change in net income is \resAlternativeNetChange. We compare receipts with council tax alone (\resAlternativeVsCouncilTax) and with all the taxes the swap replaces (\resAlternativeVsReplaced).
 
-\todo{Set the eligibility tests, the share to defer, the interest rate, the schedule and the alternative rates.}
+{\small\resTabAlternativeIncome{Alternative rate, council tax replaced: change in household net income by income tenth}}
+
+\todo{OPEN: Whether to include alternative rates. The project scope promises them, and a later proposal leaves them out of the first report. Results at several rates could also let a reader work out withheld figures.}
+
+\todo{Set the interest rate and the alternative rate.}
