@@ -496,7 +496,7 @@ def tables(table: pd.DataFrame, summary: Mapping[str, Any]) -> str:
                 "Rank correlation, land per home",
                 "Rank correlation, land share",
                 "Ratio ÷ England's, 10th to 90th percentile",
-                "Within 25%",
+                "0.80 to 1.25",
             ],
             settings,
         ),
