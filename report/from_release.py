@@ -3,8 +3,9 @@
     python report/from_release.py out/ .internal/report-results.json --route-b out-route-b/
 
 Reads results.csv, results.meta.json and, if there, transitions.csv. It copies
-published figures only and calculates nothing from households. Figures those
-files don't hold keep the value in ``--base``, and are listed at the end.
+published figures only and calculates nothing from households. ``--land`` adds
+ten figures on land under homes from Microcosm's file for local authorities.
+Figures none of these hold keep the value in ``--base``, and are listed at the end.
 See report/README.md.
 """
 
@@ -15,6 +16,7 @@ import copy
 import csv
 import hashlib
 import json
+import statistics
 import sys
 from pathlib import Path
 
@@ -70,6 +72,9 @@ DEFERRAL_TABLES = {
     "resTabDeferralWealth": ("national_by_wealth", TENTHS),
 }
 SWAPS = {COUNCIL_TAX: "Council tax", WITH_SDLT: "Council tax and residential SDLT"}
+
+
+LAND_KIND = "uk_la_land_shares"
 
 
 class Release:
@@ -150,7 +155,48 @@ def _most_gain(release: Release, reform: str) -> int | None:
     return sum(float(row["value"]) > 0.5 for row in shares)
 
 
-def fill(base: dict, release: Release, route_b: Release | None = None) -> tuple[dict, list[str]]:
+def land_figures(source: dict, route_b_factor: float | None = None) -> dict[str, float]:
+    """Land under every home, from Microcosm's la_land_shares.json."""
+    if source.get("kind") != LAND_KIND or source.get("schema_version") != 1:
+        raise mm.ResultsError(f"--land needs Microcosm's {LAND_KIND} file, version 1")
+    rows = [dict(zip(source["columns"], row, strict=True)) for row in source["rows"]]
+    central, england = source["variants"]["central"], [row["local_authority"][0] == "E" for row in rows]
+    land, homes = central["land"], central["value"]
+    if not len(rows) == len(land) == len(homes) or {row["local_authority"][0] for row in rows} != {"E", "W"}:
+        raise mm.ResultsError("the land file needs one row for each authority in England and Wales")
+    shares = [part / whole for part, whole in zip(land, homes)]
+
+    def rank_correlation(others: list) -> float:
+        """Spearman's, over English authorities with both figures."""
+        pairs = [
+            pair for pair, inside in zip(zip(shares, others, strict=True), england) if inside and pair[1] is not None
+        ]
+        return statistics.correlation(*zip(*pairs), method="ranked")
+
+    appraisal = [
+        None if each is None else each / whole
+        for each, whole in zip(source["mhclg_pattern"]["central"]["land"], homes, strict=True)
+    ]
+    social, total = sum(row["social_homes"] for row in rows), sum(land)
+    figures = {
+        "resCostLevel": central["kappa"],
+        "resHomesPrivate": round(sum(row["dwellings"] for row in rows) - social),
+        "resHomesSocial": round(social),
+        "resLandHomesEW": total / 1e12,
+        "resLandHomesEngland": sum(part for part, inside in zip(land, england) if inside) / 1e12,
+        "resValueHomesEW": sum(homes) / 1e12,
+        "resLandValueRatio": total / sum(homes),
+        "resLandMhclgRankCorr": rank_correlation(appraisal),
+        "resLandTpaRankCorr": rank_correlation(source["tpa_land_share"]),
+    }
+    if route_b_factor:
+        figures["resLandHomesEWRouteB"] = total * route_b_factor / 1e12
+    return figures
+
+
+def fill(
+    base: dict, release: Release, route_b: Release | None = None, land: dict | None = None
+) -> tuple[dict, list[str]]:
     """The results file, and the names of the figures the release can't give."""
     meta = release.meta
     stamp = {key: meta[key] for key in ("microcosm_release", "engine", "land_dataset_commit", "built_at")}
@@ -234,6 +280,10 @@ def fill(base: dict, release: Release, route_b: Release | None = None) -> tuple[
         number(f"resSeatsMostBetterSdlt{suffix}", _most_gain(run, WITH_SDLT))
         put(f"resTabUK{suffix}", _national_shares(run, f"resTabUK{suffix}", values[f"resTabUK{suffix}"]))
 
+    if land:
+        for name, value in land_figures(land, route_b.meta["home_land_factor"] if route_b else None).items():
+            number(name, value)
+
     # A figure from another build must not pass under this build's stamp.
     if (kept - given) and (base["stamp"] != stamp or base["illustrative"] != meta["illustrative"]):
         raise mm.ResultsError(
@@ -247,12 +297,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("release", type=Path, help="Folder with results.csv and results.meta.json.")
     parser.add_argument("output", type=Path, help="Results JSON to write for make_macros.py.")
     parser.add_argument("--route-b", type=Path, help="The same run with a lower --home-land-factor.")
+    parser.add_argument("--land", type=Path, help="Microcosm's la_land_shares.json, at the run's land commit.")
     parser.add_argument("--base", type=Path, default=mm.DEFAULT_INPUT, help="Where other figures come from.")
     args = parser.parse_args(argv)
     try:
         base = json.loads(args.base.read_text())
         route_b = Release(args.route_b) if args.route_b else None
-        data, missing = fill(base, Release(args.release), route_b)
+        land = json.loads(args.land.read_text()) if args.land else None
+        data, missing = fill(base, Release(args.release), route_b, land)
         raw = (json.dumps(data, indent=2, allow_nan=False, ensure_ascii=False) + "\n").encode()
         # Let the generator check a draft first, since it refuses gaps in a final file.
         mm.build_macros({**data, "illustrative": True}, raw, str(args.output))

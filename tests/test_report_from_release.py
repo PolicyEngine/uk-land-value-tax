@@ -195,3 +195,43 @@ def test_a_real_run_is_not_printed_until_it_is_complete(tmp_path):
         assert data["illustrative"] is False
         with pytest.raises(fr.mm.ResultsError, match=message):
             fr.mm.build_macros(data, output.read_bytes(), "test")
+
+
+def invented_land_file():
+    """Three English authorities and one Welsh one."""
+    return {
+        "kind": "uk_la_land_shares", "schema_version": 1,
+        "columns": ["local_authority", "name", "region", "dwellings", "social_homes", "flags"],
+        "rows": [
+            ["E1", "Invented A", "R", 100.0, 20.4, []], ["E2", "Invented B", "R", 200.0, 30.0, []],
+            ["E3", "Invented C", "R", 300.0, 0.0, []], ["W1", "Invented D", "W", 400.0, 50.0, []],
+        ],
+        "variants": {"central": {
+            "kappa": 0.8, "land": [1e12, 1.5e12, 1e12, 0.5e12], "value": [2e12, 2e12, 4e12, 2e12],
+        }},
+        # As shares of value: A 0.8, B 0.6 and C 0.1. Ours are 0.5, 0.75 and 0.25, so A and B swap places.
+        "mhclg_pattern": {"central": {"land": [1.6e12, 1.2e12, 0.4e12, None]}},
+        "tpa_land_share": [0.4, 0.7, 0.2, None],
+    }
+
+
+def test_the_land_file_adds_ten_figures(tmp_path):
+    main_run = fr.Release(write(tmp_path / "a"))
+    route_b = fr.Release(write(tmp_path / "b", home_land_factor=0.9))
+    land = invented_land_file()
+    before = fr.fill(STUB, main_run, route_b)[1]
+    data, missing = fr.fill(STUB, main_run, route_b, land)
+    assert len(before) - len(missing) == 10
+    value = {name: spec.get("value") for name, spec in data["values"].items()}
+    assert value["resHomesPrivate"] == 900 and value["resHomesSocial"] == 100
+    assert value["resLandHomesEW"] == 4 and value["resLandHomesEngland"] == 3.5
+    assert value["resLandHomesEWRouteB"] == pytest.approx(3.6)
+    assert value["resLandValueRatio"] == 0.4 and value["resCostLevel"] == 0.8
+    # Wales has no figure to compare, so both correlations are over England.
+    assert value["resLandTpaRankCorr"] == pytest.approx(1)
+    assert value["resLandMhclgRankCorr"] == pytest.approx(0.5)
+    assert "resLandHomesEWRouteB" in fr.fill(STUB, main_run, None, land)[1]
+    with pytest.raises(fr.mm.ResultsError, match="--land needs"):
+        fr.fill(STUB, main_run, None, {**land, "kind": "another file"})
+    with pytest.raises(fr.mm.ResultsError, match="one row for each authority"):
+        fr.fill(STUB, main_run, None, {**land, "rows": land["rows"][:3]})
