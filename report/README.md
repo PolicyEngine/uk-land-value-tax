@@ -118,6 +118,39 @@ and placeholder in the results path, the descriptions and the row labels. The
 record shows that someone approved these exact files. It does not check the
 analysis behind them.
 
+## Fill the results from a published run
+
+```sh
+python report/from_release.py out/ .internal/report-results.json --route-b out-route-b/
+```
+
+`out/` holds what `uk-land-value-tax-build publish` wrote: `results.csv`,
+`results.meta.json` and, with a deferral design, `transitions.csv`. The second
+folder is the same run with `--home-land-factor 0.933`, and any other factor is
+refused. So is a deferral rule other than the one the text describes. The script copies
+published figures only, so a withheld figure stays withheld. It stops if a file
+doesn't match its hash, or if the two runs differ in release, versions, year,
+coverage, land measure or stamp duty method.
+
+It fills the household tables, the tax rates and the seat counts. Add `--land`
+with Microcosm's `la_land_shares.json` for nine figures on land under homes, and
+`--land-provenance` with the `stock_cells.provenance.json` beside it for the
+number of private homes. Take both from the release's `land_dataset_commit`,
+because the script can't check which commit they came from. The rest, such as
+the revenue totals and the sensitivities, comes from other work. The script
+lists what is still empty. `--base` takes a results file that already has those
+figures, and refuses one made for a different release.
+
+A run on real households gives a file marked as not illustrative.
+`make_macros.py` refuses it until every figure is there and the text describes
+its policyengine-uk version. Don't mark it as illustrative to get round this.
+Git ignores `.internal/`, so keep the file there until its release is approved.
+
+The range of constituency means and the two tables of five cover only the
+seats with a published mean, so a larger change could be among those withheld.
+The count of seats where most households gain is left empty if any seat's share
+gaining is withheld, because that seat might be one of them.
+
 ## Update the results
 
 [results/synthetic_stub.json](results/synthetic_stub.json) supplies the

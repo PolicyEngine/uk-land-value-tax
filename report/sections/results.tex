@@ -6,7 +6,7 @@ We count a gain or loss when net income rises or falls by more than \pounds{}1 a
 
 The results in this section use route (a) for the national level of land, our central level for now. Section~\ref{sec:level} gives the headline results for route (b) beside them.
 
-The annual rates that replace the same revenue are \resCtRate for council tax alone and \resCtSdltRate with residential SDLT. Most households gain in \resSeatsMostBetter constituencies under the first swap and \resSeatsMostBetterSdlt under the second.
+The annual rates that replace the same revenue are \resCtRate for council tax alone and \resCtSdltRate with residential SDLT. Most households gain in \resSeatsMostBetter constituencies under the first swap and \resSeatsMostBetterSdlt under the second. We round each constituency's share before we count, so the count leaves out constituencies where the share rounds to exactly half. There are \resSeatsHalfBetter under the first swap and \resSeatsHalfBetterSdlt under the second, and most households may gain in some of them.
 
 \todo{Compare the council tax rate with the one in the July 2026 paper, and explain the difference in land base, data and model version.}
 
@@ -38,8 +38,8 @@ For each swap, the downloadable tables will give the mean and relative changes a
 \begingroup
 \footnotesize
 \renewcommand{\arraystretch}{1.08}
-\resTabSeatsGain{Constituencies with the largest mean gains}
-\resTabSeatsLoss{Constituencies with the largest mean losses}
+\resTabSeatsGain{The five constituencies with the largest mean gains, and any level with the fifth after rounding}
+\resTabSeatsLoss{The five constituencies with the largest mean losses, and any level with the fifth after rounding}
 
 \subsection{By region}
 \resTabRegion{Change in household net income by region. Scotland is provisional}
@@ -50,7 +50,7 @@ For each swap, the downloadable tables will give the mean and relative changes a
 \setlength{\LTpre}{3pt}
 \setlength{\LTpost}{3pt}
 \subsection{By income and wealth}
-We use UK-wide tenths for both rankings. Before either reform we rank households across the UK, including Northern Ireland, first by equivalised net income and then by household wealth. The tables show results for \nationalArea{} within each tenth, starting with the lowest income or wealth.
+We use UK-wide tenths for both rankings. Before either reform we rank households across the UK, including Northern Ireland, first by equivalised net income and then by household wealth. When SDLT is annualised, we rank that year's home buyers on income before the SDLT on their main home, because it is a one-off charge. The tables show results for \nationalArea{} within each tenth, starting with the lowest income or wealth.
 \resTabIncomeDecile{Households by equivalised net income}
 \resTabWealthDecile{Households by wealth}
 
