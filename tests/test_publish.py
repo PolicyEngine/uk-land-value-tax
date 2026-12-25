@@ -43,8 +43,6 @@ SEATS = {
     "E14000001": "E12000007", "E14000002": "E12000007", "E14000003": "E12000007",
     "E14000004": "E12000008", "E14000005": "E12000008", "W07000001": "W92000004",
 }
-FAMILY = {"average_change": "average_change", "relative_change": "average_change",
-          "share_gaining": "share_gaining", "share_losing": "share_losing"}
 
 
 def made_up_results(sizes=(6, 84, 90, 90, 90, 40), seed=43, **overrides):
@@ -110,9 +108,9 @@ def test_the_table_holds_only_the_planned_cuts(published):
         "national_by_tenure", "national_by_age",
     }
     assert set(frame["reform"]) == {scenario.id for scenario in SCENARIOS.values()}
-    assert set(frame["outcome"]) == {
-        "average_change", "relative_change", "share_gaining", "share_losing", "share_no_change",
-    }
+    # At every level: a total with other shares would give the missing ones away.
+    for _, rows in frame.groupby("level"):
+        assert set(rows["outcome"]) == {"average_change", "relative_change", "share_losing"}
 
 
 def test_shown_figures_match_a_direct_calculation(published):
@@ -131,9 +129,7 @@ def test_shown_figures_match_a_direct_calculation(published):
                 "average_change": weight @ change[here] / weight.sum(),
                 "relative_change": weight @ change[here]
                 / (weight @ arrays["baseline_net_income"][here]),
-                "share_gaining": weight @ (change[here] > 0) / weight.sum(),
                 "share_losing": weight @ (change[here] < 0) / weight.sum(),
-                "share_no_change": weight @ (change[here] == 0) / weight.sum(),
             }[row.outcome]
             # Published values are rounded in steps set by their uncertainty.
             assert abs(row.value - expected) <= max(row.hi - row.lo, 1e-3)
@@ -150,7 +146,7 @@ def test_no_withheld_figure_can_be_solved_for(seed):
     sizes = np.random.default_rng(seed).choice([4, 8, 12, 60, 200, 300], 6)
     results = made_up_results(sizes, seed=seed)
     frame, estimates = build_table(results, year=2026)
-    labels, _ = table_levels(results[0].arrays)
+    labels, nestings = table_levels(results[0].arrays)
     # Households in the same cell at every level are interchangeable.
     atoms = pd.DataFrame(labels).astype(str).drop_duplicates().reset_index(drop=True)
 
@@ -159,7 +155,7 @@ def test_no_withheld_figure_can_be_solved_for(seed):
 
     checked = 0
     for (reform, outcome), rows in frame.groupby(["reform", "outcome"]):
-        if outcome not in ("average_change", "share_gaining", "share_losing"):
+        if outcome not in ("average_change", "share_losing"):
             continue
         family = "change" if outcome == "average_change" else outcome
         shown = rows.loc[rows["tier"] != "withheld"]
@@ -169,7 +165,7 @@ def test_no_withheld_figure_can_be_solved_for(seed):
         known = np.array(known).reshape(-1, len(atoms))
         rank = np.linalg.matrix_rank(known) if len(known) else 0
         for level, codes in labels.items():
-            tiers = estimates[level, reform].family_tiers(family)
+            tiers = estimates[level, reform, family].family_tiers(family)
             for code in set(codes):
                 if tiers[code] != "withheld" or (family == "change" and level == "national"):
                     continue
@@ -177,6 +173,16 @@ def test_no_withheld_figure_can_be_solved_for(seed):
                 stacked = np.vstack([known, vector(level, code)])
                 assert np.linalg.matrix_rank(stacked) == rank + 1, (level, code, outcome)
     assert checked
+
+    # A withheld figure never stands alone in a total, even one that passes the rules.
+    withheld = frame.assign(withheld=frame["tier"] == "withheld").set_index(
+        ["reform", "outcome", "level", "area_code"]
+    )["withheld"].sort_index()
+    for run in set(zip(frame["reform"], frame["outcome"])):
+        for child, parent in nestings:
+            for _, codes in atoms.groupby(parent)[child]:
+                each = withheld[*run, child].loc[codes.unique()]
+                assert len(each) == 1 or each.sum() != 1, (run, child)
 
     # Subtracting the swaps takes both averages, so a difference that breaks the
     # rules may be solvable from one swap's figures but not from both.
@@ -192,7 +198,7 @@ def test_no_withheld_figure_can_be_solved_for(seed):
     }
     failing = 0
     for level, codes in labels.items():
-        tiers = estimates[level, f"{second}.less.{first}"].family_tiers("change")
+        tiers = estimates[level, f"{second}.less.{first}", "change"].family_tiers("change")
         for code in set(codes):
             if tiers[code] == "withheld" and level != "national":
                 failing += 1
@@ -285,11 +291,9 @@ def test_no_sum_a_reader_can_make_rests_on_a_few_households(seed):
         (averages, (rates[1] * one - rates[0] * two) / (rates[1] - rates[0])),
     ]
     for reform, change in zip(ids, (one, two)):
-        gains, loses = (reform, "share_gaining"), (reform, "share_losing")
+        loses = (reform, "share_losing")
         figures += [
             ([(reform, "average_change")], change),
-            ([gains, loses], np.abs(change) <= 1),
-            ([gains], change > 1), ([gains], change <= 1),
             ([loses], change < -1), ([loses], change >= -1),
         ]
     checked = 0
@@ -314,7 +318,7 @@ def test_the_search_for_sums_misses_none_and_adds_none(figures, axis):
     every, nestings = table_levels(arrays)
     rng = np.random.default_rng([figures, len(axis)])
     tenths, groups = f"national_by_{axis}", f"national_by_{axis}_group"
-    keys = [("swap", "share_gaining"), ("swap", "share_losing")][:figures]
+    keys = [("one swap", "share_losing"), ("other swap", "share_losing")][:figures]
     seen = 0
     for number in range(150):
         # Three breakdowns, each with the totals it adds up to.
@@ -462,7 +466,7 @@ class SmallSum:
 
 @pytest.mark.parametrize("few_lose", [True, False])
 def test_regions_and_groups_together_cannot_give_a_small_share(few_lose):
-    """Few who lose, or few who don't: half of those gain, and half see no change."""
+    """Few who lose, or few who don't. Half of the few who don't see no change."""
     case = SmallSum()
     rng = np.random.default_rng(1)
     lose = case.chosen if few_lose else ~case.chosen
@@ -478,6 +482,74 @@ def test_regions_and_groups_together_cannot_give_a_small_share(few_lose):
     assert np.array_equal(change < -1, lose)
     frame, _ = build_table(results, year=2026)
     assert not case.is_readable(frame, "council_tax_swap", "share_losing")
+
+
+def with_changes(results, changes):
+    """The same households, with these changes under every swap."""
+    return [
+        replace(result, arrays={
+            **result.arrays, "reform_net_income": result.arrays["baseline_net_income"] + changes,
+        })
+        for result in results
+    ]
+
+
+@pytest.mark.parametrize("losing, gaining, tier", [
+    (20, 17, "reported"), (20, 7, "reported"), (17, 0, "withheld"),
+])
+def test_only_the_two_sides_of_the_share_losing_need_enough_households(losing, gaining, tier):
+    """Three households see no change in one constituency.
+
+    That share doesn't matter, but the households not losing count together.
+    """
+    count = losing + gaining + 3
+    results = made_up_results((count, 200, 200, 200, 200, 200))
+    changes = np.random.default_rng(0).choice([-300.0, 200.0], count + 1_000)
+    changes[:count] = np.repeat([-300.0, 200.0, 0.0], [losing, gaining, 3])
+    frame, _ = build_table(with_changes(results, changes), year=2026)
+    rows = frame.loc[(frame["area_code"] == "E14000001") & (frame["outcome"] == "share_losing")]
+    assert set(rows["tier"]) == {"approximate" if tier == "reported" else tier}
+
+
+@pytest.mark.parametrize("outcome", ["average_change", "share_losing"])
+def test_two_withheld_regions_together_cannot_give_one_household(outcome):
+    """One of five losing in Wales has a large weight, so another region is withheld too.
+
+    Great Britain less the third region leaves both. Less the first constituency,
+    that is mostly the one household. Nothing within a region shows it.
+    """
+    weight = np.full(1_200, 100.0)
+    weight[1_000] = 3_000.0
+    results = made_up_results((200,) * 6, weight=weight)[:1]
+    seat = results[0].arrays["constituency"]
+    changes = np.zeros(len(seat))
+    for code, count in zip(SEATS, (60, 6, 6, 80, 80, 5)):
+        changes[np.flatnonzero(seat == code)[:count]] = -300.0
+    frame, _ = build_table(with_changes(results, changes), year=2026)
+    shown = frame.loc[(frame["outcome"] == outcome) & (frame["tier"] != "withheld")]
+    assert "E12000008" in set(shown["area_code"])
+    assert not {"E14000001", "W92000004", "E12000007"} & set(shown["area_code"])
+
+
+def test_shares_say_nothing_about_who_gains_or_sees_no_change(published):
+    """Everyone who gains could see no change instead: each share row stays the same."""
+    results, frame = published
+    for amount in (0.0, 1e6):
+        others = [
+            replace(result, arrays={**result.arrays, "reform_net_income": np.where(
+                change < -1, result.arrays["reform_net_income"],
+                result.arrays["baseline_net_income"] + amount,
+            )})
+            for result in results
+            for change in [
+                result.arrays["reform_net_income"] - result.arrays["baseline_net_income"]
+            ]
+        ]
+        changed, _ = build_table(others, year=2026)
+        pd.testing.assert_frame_equal(*(
+            table.loc[table["outcome"] == "share_losing"].reset_index(drop=True)
+            for table in (frame, changed)
+        ))
 
 
 def test_groups_and_age_bands_start_where_the_readme_says():
@@ -529,11 +601,10 @@ def test_a_region_where_everyone_loses_does_not_give_its_thin_seat():
     assert (change[wales] < -1).all()
     frame = build_table(results, year=2026)[0]
     shares = frame.loc[
-        (frame["reform"] == swap) & frame["outcome"].isin(["share_gaining", "share_losing"])
-    ].set_index(["area_code", "outcome"])
-    for outcome in ("share_gaining", "share_losing"):
-        for code in ("W07000002", "W92000004"):
-            assert shares.loc[(code, outcome), "tier"] == "withheld"
+        (frame["reform"] == swap) & (frame["outcome"] == "share_losing")
+    ].set_index("area_code")
+    for code in ("W07000002", "W92000004"):
+        assert shares.loc[code, "tier"] == "withheld"
     # A place where everyone is alike is fine when no thin area sits inside it.
     wales = np.repeat([False, True], [450, 200])
     everyone = made_up_results(
@@ -545,6 +616,20 @@ def test_a_region_where_everyone_loses_does_not_give_its_thin_seat():
         & (frame["outcome"] == "share_losing")
     ]
     assert losing["value"].tolist() == [1.0]
+
+
+def test_a_region_where_nobody_loses_does_not_give_its_thin_seat():
+    # As above, but every Welsh household gains or sees no change.
+    results = made_up_results((90,) * 5 + (40,))[:1]
+    seat = results[0].arrays["constituency"].copy()
+    seat[450:456] = "W07000002"
+    changes = np.random.default_rng(0).choice([-300.0, 200.0], 490)
+    changes[450:] = np.tile([200.0, 0.0], 20)
+    results = made_up_results((90,) * 5 + (40,), constituency=seat)[:1]
+    frame, _ = build_table(with_changes(results, changes), year=2026)
+    losing = frame.loc[frame["outcome"] == "share_losing"].set_index("area_code")["tier"]
+    assert set(losing[["W07000002", "W92000004"]]) == {"withheld"}
+    assert "reported" in set(losing[["E12000007", "E12000008"]])
 
 
 def test_a_thin_seat_where_nothing_changes_is_withheld():
@@ -593,10 +678,10 @@ def test_the_order_of_households_makes_no_difference(published):
 def test_one_thin_region_group_does_not_take_the_whole_table():
     results = made_up_results((60, 60, 60, 60, 60, 24))
     frame, estimates = build_table(results, year=2026)
-    gaining = frame.loc[
-        (frame["level"] == "region_by_income") & (frame["outcome"] == "share_gaining")
+    losing = frame.loc[
+        (frame["level"] == "region_by_income") & (frame["outcome"] == "share_losing")
     ]
-    hidden = gaining["tier"] == "withheld"
+    hidden = losing["tier"] == "withheld"
     assert hidden.any() and not hidden.all()
 
 
@@ -689,16 +774,16 @@ def test_seat_group_support_matches_a_plain_count():
             if not here.any():
                 continue
             cells += 1
-            gaining = int((change[here] > 1).sum())
-            sides = (gaining, int(here.sum()) - gaining)
+            losing = int((change[here] < -1).sum())
+            sides = (losing, int(here.sum()) - losing)
             for floor in expected:
                 expected[floor] += all(side == 0 or side >= floor for side in sides)
     row = next(
         row for row in seat_group_support(results)
-        if row["measure"] == "share_gaining" and row["scenario"] == results[0].swap.scenario.id
+        if row["measure"] == "share_losing" and row["scenario"] == results[0].swap.scenario.id
     )
     assert row == {
-        "scenario": results[0].swap.scenario.id, "measure": "share_gaining",
+        "scenario": results[0].swap.scenario.id, "measure": "share_losing",
         "cells": cells, "clear_10": expected[10], "clear_3": expected[3],
     }
     assert 0 < expected[10] < expected[3]

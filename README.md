@@ -128,7 +128,7 @@ The `publish` command runs both swaps and writes `results.csv` and `results.meta
 uk-land-value-tax-build publish --manifest manifest.json --data-dir data/ --output-dir out/
 ```
 
-It has the average and relative change, and the shares gaining, losing and seeing no change (£1 a year or less):
+It has the average change, the relative change and the share of households losing more than £1 a year:
 
 | Area | Overall | Income and wealth groups | Income and wealth tenths, tenure, age |
 |---|---|---|---|
@@ -136,7 +136,9 @@ It has the average and relative change, and the shares gaining, losing and seein
 | Region | yes | yes | no |
 | Great Britain | yes | yes | yes |
 
-One rule protects it: `policyengine.disclosure` withholds a figure that rests on fewer than ten survey households, or mostly on one. Both sides of a share must clear the floor. The layer then checks whether a withheld figure can be worked out from the published ones, and more are withheld until none can. The command also checks sums. A reader who subtracts the published areas from their total gets the sum of the withheld ones, and that sum must pass the same rules as a single figure. So must sums across several withheld totals, such as the withheld constituencies in all the withheld regions. Income and wealth groups within regions add up two ways, so there it checks every sum a reader could reach by combining regions with groups. The share seeing no change is checked the same way. A withheld figure also never stands alone in a total. The floor can't be lowered here.
+One rule protects it: `policyengine.disclosure` withholds a figure that rests on fewer than ten survey households, or mostly on one. Both the households losing and all the others must clear those rules. The layer then checks whether a withheld figure can be worked out from the published ones, and more are withheld until none can. The command also checks sums. A reader who subtracts the published areas from their total gets the sum of the withheld ones, and that sum must pass the same rules as a single figure. So must sums across several withheld totals, such as the withheld constituencies in all the withheld regions. Income and wealth groups within regions add up two ways, so there it checks every sum a reader could reach by combining regions with groups. A withheld figure also never stands alone in a total. The floor can't be lowered here.
+
+The shares gaining and seeing no change aren't published at any level. In most areas few households see no change, and publishing the shares gaining and losing gives that share away. So each of the three would have to clear the floor, and many constituencies would lose a share. Regions and Great Britain leave those shares out too, because a reader could subtract the published areas from them. A share losing of 100% still shows that nobody gains.
 
 The layer also withholds an average when large gains and losses nearly cancel out, however many households it covers. That always applies to Great Britain's average change, which is zero because each swap is revenue neutral. The checks treat that zero as known to every reader, and the metadata records `revenue_neutral` for each scenario.
 
@@ -146,7 +148,7 @@ The checks assume a reader doesn't already know survey households' weights and l
 
 A figure is also withheld when it says the same of every household and covers a whole area with few survey households. If everyone in a region loses, for example, that would give the share for each of its constituencies.
 
-A reader can also combine the two swaps' averages. Subtracting them leaves the stamp duty relief less the difference in land value tax. Weighting them by the published tax rates cancels the land value tax, which leaves council tax less a share of stamp duty. Both can rest mostly on a few buyers, so both must pass the same rules, and the second swap's average is withheld where one fails. The first swap's figures don't change. This covers averages only: the difference between the two swaps' shares isn't checked. A reader who also knew an area's average council tax in this data could still work out its average stamp duty.
+A reader can also combine the two swaps' averages. Subtracting them leaves the stamp duty relief less the difference in land value tax. Weighting them by the published tax rates cancels the land value tax, which leaves council tax less a share of stamp duty. Both can rest mostly on a few buyers, so both must pass the same rules, and the second swap's average is withheld where one fails. The first swap's figures don't change. This covers averages only: the difference between the two swaps' shares losing isn't checked. A reader who also knew an area's average council tax in this data could still work out its average stamp duty.
 
 Real data needs `--confirm-public`.
 
