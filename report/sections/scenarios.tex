@@ -18,7 +18,9 @@ In the model, tenants hold no land in the home they rent, so they pay no land va
 
 Companies' land enters as one national total for financial and non-financial corporations. The model shares it among households in proportion to their shares, investment funds and private pensions. Households with those assets therefore bear the tax on homes that companies let and on companies' other land. The model does not identify which homes a company owns. It gives UK households all of this land, including the part that belongs to foreign owners.
 
-\todo{OPEN: Council and housing association homes. Say whether their land is in the national total for companies, and so who pays the tax on it. D7 in issue 20 counts housing associations and public corporations as part of company land. The capitalisation draft says that social landlords' land is not in the tax base. Check the sector definitions behind the national total.}
+The land under most council and housing association homes is part of this total. The national accounts \href{https://www.ons.gov.uk/economy/governmentpublicsectorandtaxes/publicsectorfinance/methodologies/monthlystatisticsonthepublicsectorfinancesamethodologicalguide}{class most council housing as a public corporation, and housing associations as corporations too}. So in the model, households with shares, investment funds or private pensions bear the tax on that land, not the council or the housing association. The tenants still save their council tax.
+
+\todo{OPEN: Decide how to treat the land under council and housing association homes. We could keep it with the companies, as now, charge it to the landlords outside the household results, or leave it out of the tax base.}
 
 \subsection{Taxes that stay in place}
 \label{sec:stay}
@@ -29,7 +31,7 @@ Both swaps leave council tax on second homes and empty homes in place. Where a h
 
 The second swap also removes residential stamp duty land tax (SDLT). \href{https://www.gov.uk/stamp-duty-land-tax}{SDLT applies in England and Northern Ireland}. We keep non-residential SDLT, Scotland's land and buildings transaction tax and Wales's land transaction tax in place \citep{swaps}.
 
-Within Great Britain, the cut in tax on home purchases therefore covers England only. The land value tax rate rises to replace that revenue, and the higher rate applies in Scotland and Wales too. In our estimates, households there gain from the SDLT cut only through their shareholdings, because the model shares out companies' SDLT among shareholders. That depends on the open question below about who bears it.
+Within Great Britain, the cut in tax on home purchases therefore covers England only. The land value tax rate rises to replace that revenue, and the higher rate applies in Scotland and Wales too. In our estimates, households there gain from the SDLT cut only through their shares, investment funds and private pensions, because the model shares out companies' SDLT in the same way as their land. That depends on the open question below about who bears it.
 
 Both households and \href{https://www.gov.uk/guidance/stamp-duty-land-tax-corporate-bodies}{companies} buy homes and pay residential SDLT. Households account for \resSdltHouseholdRevenue and companies for \resSdltCompanyRevenue. We include both amounts in the total SDLT revenue to replace, \resSdltRevenue. The combined swap requires a rate of \resCtSdltRate.
 
