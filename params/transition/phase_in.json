@@ -1,0 +1,8 @@
+{
+  "design": "phase_in",
+  "illustrative": true,
+  "description": "Illustrative phase-in of the revenue-neutral swap in equal steps.",
+  "rate": "revenue_neutral",
+  "years": 5,
+  "schedule": "linear"
+}
