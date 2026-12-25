@@ -76,6 +76,7 @@ def synthetic_microcosm_households() -> tuple[pd.DataFrame, pd.DataFrame]:
                     "income_tax": 0.1 * market,
                     "universal_credit": 4_000.0 if source_id == 3 else 0.0,
                     "equiv_household_net_income": market / 1.2,
+                    "household_equivalisation_bhc": 1.2,
                     "total_wealth": land + gross,
                     "council_tax": council_tax,
                     "council_tax_benefit": reduction,

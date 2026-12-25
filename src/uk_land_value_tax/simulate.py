@@ -46,8 +46,10 @@ Definitions of the fields that need one:
   scenario B takes the drawn main-home charge out of it and the annualised one
   off instead, so incomes before and after, and the relative change, are on one
   basis. ``reform_net_income`` has neither charge.
-* ``equivalised_net_income`` and ``income_tenth`` are always the engine's, so
-  both scenarios put each household in the same tenth.
+* ``equivalised_net_income`` is the engine's. When scenario B is annualised,
+  the drawn main-home charge is added back first, or this year's buyers would
+  rank on an income that no longer counts. ``income_tenth`` follows it, and
+  every scenario in the run has the same tenths.
 * ``is_pension_age`` is true when any member of the household is of state
   pension age (policyengine-uk's ``is_SP_age`` summed over the household).
   ``head_age`` gives the head's age for a head-based definition.
@@ -682,6 +684,9 @@ def simulate_scenarios(
             baseline, owners, included, uk["weight"], allow_gap=allow_sdlt_gap
         )
         drawn, annualised = main_homes.drawn[included], main_homes.annualised[included]
+        uk["equivalised_net_income"] = uk["equivalised_net_income"] + (
+            main_homes.drawn / household_values(baseline, "household_equivalisation_bhc")
+        )
     # Free each run, this one included, before the next one starts. The engine's
     # simulations sit in reference cycles, so dropping the name isn't enough.
     baseline = _SavedRun(baseline)

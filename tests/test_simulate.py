@@ -196,8 +196,13 @@ def test_scenarios_run_together_match_each_run_alone(tmp_path, keys):
         alone = simulate(release, scenario, year=2026, engine=SyntheticEngine())
         assert result.swap.rate == alone.swap.rate
         assert result.arrays.keys() == alone.arrays.keys()
-        for name, values in alone.arrays.items():
-            np.testing.assert_array_equal(result.arrays[name], values, err_msg=name)
+        # The council tax swap alone never works out the drawn charge, so nothing
+        # is added back to the income it ranks households on.
+        ranking = {"equivalised_net_income", "income_tenth"} if scenario is SCENARIOS["A"] else set()
+        for name in alone.arrays.keys() - ranking:
+            np.testing.assert_array_equal(result.arrays[name], alone.arrays[name], err_msg=name)
+    for name in ("equivalised_net_income", "income_tenth"):
+        np.testing.assert_array_equal(together[0].arrays[name], together[1].arrays[name])
 
 
 def test_the_target_counts_the_whole_reduction_even_above_the_bill(tmp_path):
@@ -843,9 +848,31 @@ def test_annualised_sdlt_replaces_the_drawn_charge_in_income_and_in_the_target(t
     assert_revenue_neutral(annualised)
     assert annualised.closed_form_gap < 0.01
     assert (drawn.sdlt_method, annualised.sdlt_method) == ("drawn", "annualised")
-    # Both rank households on the engine's own income.
-    for name in ("equivalised_net_income", "income_tenth"):
-        np.testing.assert_array_equal(annualised.arrays[name], drawn.arrays[name])
+    # Households rank on income before the drawn charge, spread over a scale of 1.2.
+    np.testing.assert_allclose(
+        annualised.arrays["equivalised_net_income"] - drawn.arrays["equivalised_net_income"],
+        [8_000 / 1.2, 0, 0, 0, 0, 0],
+    )
+
+
+def test_this_years_buyers_rank_on_income_before_the_drawn_charge(tmp_path):
+    engine = SyntheticEngine()
+    engine.households["stamp_duty_land_tax"] = [60_000.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    # The buyer has the highest income before the charge and the lowest after it.
+    engine.households["equiv_household_net_income"] = [5.0, 10.0, 20.0, 30.0, 40.0, 50.0]
+    release = synthetic_release(tmp_path)
+
+    def tenths(scenarios, method):
+        results = simulate_scenarios(
+            release, scenarios, year=2026, engine=engine, sdlt_method=method, allow_sdlt_gap=True
+        )
+        return [list(result.arrays["income_tenth"]) for result in results]
+
+    both = list(SCENARIOS.values())
+    first, second = tenths(both, "annualised")
+    assert first == second and first[0] == 10
+    # Nothing is added back where the drawn charge stays, or isn't replaced.
+    assert tenths(both, "drawn")[1][0] == tenths(both[:1], "annualised")[0][0] == 1
 
 
 def test_income_after_the_reform_has_neither_stamp_duty_charge(tmp_path):

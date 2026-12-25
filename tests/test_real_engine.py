@@ -282,8 +282,14 @@ def test_a_certain_purchase_gives_the_drawn_charge(tmp_path):
         for method in ("annualised", "drawn")
     )
     assert annualised.swap.rate == drawn.swap.rate
-    for name, values in drawn.arrays.items():
-        np.testing.assert_array_equal(annualised.arrays[name], values, err_msg=name)
+    # Only the annualised run ranks households on income before the drawn charge.
+    ranking = {"equivalised_net_income", "income_tenth"}
+    for name in drawn.arrays.keys() - ranking:
+        np.testing.assert_array_equal(annualised.arrays[name], drawn.arrays[name], err_msg=name)
+    added = annualised.arrays["equivalised_net_income"] - drawn.arrays["equivalised_net_income"]
+    # A second home's charge is in sdlt_annualised but isn't added back.
+    assert (added >= 0).all() and added.any()
+    assert not added[drawn.arrays["sdlt_annualised"] == 0].any()
 
 
 @pytest.mark.parametrize("column", PURCHASE_INPUTS)
