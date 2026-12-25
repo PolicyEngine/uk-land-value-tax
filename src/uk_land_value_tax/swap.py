@@ -41,8 +41,8 @@ STAMP_DUTY_LAND_TAX = "stamp_duty_land_tax"
 ABOLISH_COUNCIL_TAX = "gov.contrib.abolish_council_tax"
 
 # Household array that holds each replaced tax (see the shared household
-# arrays contract: council tax is net of council tax reduction, and stamp duty
-# is annualised).
+# arrays contract: council tax is net of council tax reduction). ``simulate``
+# describes the two ways stamp duty can be measured.
 REPLACED_TAX_ARRAYS = {
     COUNCIL_TAX: "council_tax",
     STAMP_DUTY_LAND_TAX: "sdlt_annualised",

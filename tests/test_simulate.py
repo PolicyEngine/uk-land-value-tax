@@ -147,7 +147,7 @@ def test_each_tenure_has_its_own_label(tmp_path):
 def test_simulate_solves_the_rate_and_runs_the_matching_reform(tmp_path):
     engine = SyntheticEngine()
     release = synthetic_release(tmp_path)
-    result = simulate(release, SCENARIOS["B"], year=2026, engine=engine)
+    result = simulate(release, SCENARIOS["B"], year=2026, engine=engine, sdlt_method="drawn")
 
     rate = expected_rate(engine.households, replaces_sdlt=True)
     assert result.swap.rate == pytest.approx(rate)
@@ -196,8 +196,13 @@ def test_scenarios_run_together_match_each_run_alone(tmp_path, keys):
         alone = simulate(release, scenario, year=2026, engine=SyntheticEngine())
         assert result.swap.rate == alone.swap.rate
         assert result.arrays.keys() == alone.arrays.keys()
-        for name, values in alone.arrays.items():
-            np.testing.assert_array_equal(result.arrays[name], values, err_msg=name)
+        # The council tax swap alone never works out the drawn charge, so nothing
+        # is added back to the income it ranks households on.
+        ranking = {"equivalised_net_income", "income_tenth"} if scenario is SCENARIOS["A"] else set()
+        for name in alone.arrays.keys() - ranking:
+            np.testing.assert_array_equal(result.arrays[name], alone.arrays[name], err_msg=name)
+    for name in ("equivalised_net_income", "income_tenth"):
+        np.testing.assert_array_equal(together[0].arrays[name], together[1].arrays[name])
 
 
 def test_the_target_counts_the_whole_reduction_even_above_the_bill(tmp_path):
@@ -415,6 +420,8 @@ def test_rounding_in_a_very_large_land_value_tax_is_allowed(tmp_path):
 def test_rounding_in_very_large_stamp_duty_is_allowed(tmp_path, columns, amounts):
     engine = very_large_landowner()
     engine.households.loc[4, columns] = amounts
+    engine.households.loc[4, "tenure_type"] = "OWNED_OUTRIGHT"
+    engine.households.loc[4, "main_residence_purchase_probability"] = 0.8
     result = simulate(synthetic_release(tmp_path), SCENARIOS["B"], year=2026, engine=engine)
     gap = result.arrays["reform_net_income"] - result.arrays["baseline_net_income"]
     gap -= result.swap.net_change
@@ -790,13 +797,16 @@ def test_non_residential_only_owner_is_in_both_the_rate_and_the_reform(tmp_path)
     )
 
 
-def test_household_sdlt_is_unscaled_and_corporate_sdlt_is_counted_once(tmp_path):
+def test_drawn_household_sdlt_is_unscaled_and_corporate_sdlt_is_counted_once(tmp_path):
     households, persons = synthetic_microcosm_households()
     households["stamp_duty_land_tax"] = [0.0, 80.0, 0.0, 0.0, 0.0, 0.0]
     households["corporate_sdlt"] = [5.0, 3.0, 0.0, 0.0, 0.0, 0.0]
     engine = SyntheticEngine(households, persons)
     a, b = [
-        simulate(synthetic_release(tmp_path), SCENARIOS[key], year=2026, engine=engine)
+        simulate(
+            synthetic_release(tmp_path), SCENARIOS[key], year=2026, engine=engine,
+            sdlt_method="drawn",
+        )
         for key in ("A", "B")
     ]
     np.testing.assert_array_equal(b.arrays["sdlt_annualised"], [0, 80, 0, 0, 0, 0])
@@ -804,6 +814,179 @@ def test_household_sdlt_is_unscaled_and_corporate_sdlt_is_counted_once(tmp_path)
         10 * (80 + 0.75 * (5 + 3))
     )
     assert b.closed_form_gap < 0.01
+
+
+def change_in(result):
+    return result.arrays["reform_net_income"] - result.arrays["baseline_net_income"]
+
+
+def test_annualised_sdlt_replaces_the_drawn_charge_in_income_and_in_the_target(tmp_path):
+    engine = SyntheticEngine()
+    engine.households["stamp_duty_land_tax"] = [8_000.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    engine.households["non_residential_sdlt"] = [30.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    release = synthetic_release(tmp_path)
+    drawn, annualised = [
+        simulate(release, SCENARIOS["B"], year=2026, engine=engine, sdlt_method=method)
+        for method in ("drawn", "annualised")
+    ]
+    # 0.8 x (0.25 x half the tax + 0.75 x the tax), on taxes of £8,000 and £500.
+    charge = [5_600.0, 350.0, 0, 0, 0, 0]
+    assert annualised.main_home_sdlt_totals == pytest.approx(
+        {"annualised": 10 * 5_950, "drawn": 10 * 8_000}
+    )
+    assert drawn.main_home_sdlt_totals is None
+    np.testing.assert_allclose(annualised.arrays["sdlt_annualised"], charge)
+    np.testing.assert_allclose(
+        annualised.arrays["baseline_net_income"] - drawn.arrays["baseline_net_income"],
+        [8_000 - 5_600, -350, 0, 0, 0, 0],
+    )
+    weight, land = annualised.arrays["weight"], annualised.arrays["land_value"]
+    replaced = council_tax_removed(engine.households).to_numpy() + charge
+    rate = weight @ replaced / (weight @ land)
+    assert annualised.swap.rate == pytest.approx(rate)
+    np.testing.assert_allclose(change_in(annualised), replaced - rate * land, atol=0.01)
+    assert_revenue_neutral(annualised)
+    assert annualised.closed_form_gap < 0.01
+    assert (drawn.sdlt_method, annualised.sdlt_method) == ("drawn", "annualised")
+    # Households rank on income before the drawn charge, spread over a scale of 1.2.
+    np.testing.assert_allclose(
+        annualised.arrays["equivalised_net_income"] - drawn.arrays["equivalised_net_income"],
+        [8_000 / 1.2, 0, 0, 0, 0, 0],
+    )
+
+
+def test_this_years_buyers_rank_on_income_before_the_drawn_charge(tmp_path):
+    engine = SyntheticEngine()
+    engine.households["stamp_duty_land_tax"] = [60_000.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    # The buyer has the highest income before the charge and the lowest after it.
+    engine.households["equiv_household_net_income"] = [5.0, 10.0, 20.0, 30.0, 40.0, 50.0]
+    release = synthetic_release(tmp_path)
+
+    def tenths(scenarios, method):
+        results = simulate_scenarios(
+            release, scenarios, year=2026, engine=engine, sdlt_method=method, allow_sdlt_gap=True
+        )
+        return [list(result.arrays["income_tenth"]) for result in results]
+
+    both = list(SCENARIOS.values())
+    first, second = tenths(both, "annualised")
+    assert first == second and first[0] == 10
+    # Nothing is added back where the drawn charge stays, or isn't replaced.
+    assert tenths(both, "drawn")[1][0] == tenths(both[:1], "annualised")[0][0] == 1
+
+
+def test_income_after_the_reform_has_neither_stamp_duty_charge(tmp_path):
+    engine = SyntheticEngine()
+    result = simulate(synthetic_release(tmp_path), SCENARIOS["B"], year=2026, engine=engine)
+    reformed = SyntheticRun(engine.households, engine.persons, engine.calls[1]["reform"])
+    np.testing.assert_allclose(
+        result.arrays["reform_net_income"], reformed.calculate("household_net_income"), atol=0.01
+    )
+
+
+PURCHASE_INPUTS = ("main_residence_purchase_probability", "main_residence_first_purchase_share")
+
+
+@pytest.mark.parametrize("column", PURCHASE_INPUTS)
+def test_annualised_sdlt_needs_both_purchase_inputs(tmp_path, column):
+    engine, release = SyntheticEngine(), synthetic_release(tmp_path)
+    # A synthetic run answers None for a column the dataset lacks.
+    engine.households = engine.households.drop(columns=column)
+    with pytest.raises(ValueError, match=f"{column}.*dataset lacks.*'drawn'"):
+        simulate(release, SCENARIOS["B"], year=2026, engine=engine)
+    assert len(engine.calls) == 1
+    assert simulate(
+        release, SCENARIOS["B"], year=2026, engine=engine, sdlt_method="drawn"
+    ).sdlt_method == "drawn"
+
+
+def test_most_owners_need_a_chance_even_if_the_totals_match(tmp_path):
+    engine = SyntheticEngine()
+    engine.households.loc[1, ["household_weight", "stamp_duty_land_tax"]] = [40.0, 0.0]
+    # An owner outside the area stamp duty covers doesn't count.
+    engine.households.loc[2, "tenure_type"] = "OWNED_OUTRIGHT"
+    engine.households["main_residence_purchase_probability"] = [1.0, 0.0, 0.5, 0.0, 0.0, 0.0]
+    with pytest.raises(ValueError, match="only 20.0% of owners.*at least 50%.*'drawn'"):
+        simulate(synthetic_release(tmp_path), SCENARIOS["B"], year=2026, engine=engine)
+
+
+def test_no_first_time_buyers_is_a_valid_share(tmp_path):
+    engine = SyntheticEngine()
+    engine.households["main_residence_first_purchase_share"] = 0.0
+    result = simulate(synthetic_release(tmp_path), SCENARIOS["B"], year=2026, engine=engine)
+    np.testing.assert_allclose(result.arrays["sdlt_annualised"], [400, 400, 0, 0, 0, 0])
+
+
+def test_annualised_sdlt_needs_an_owner_where_it_applies(tmp_path):
+    engine = SyntheticEngine()
+    engine.households.loc[[0, 1], "region"] = "WALES"
+    with pytest.raises(ValueError, match="no owner in the swap lives where stamp duty applies"):
+        simulate(synthetic_release(tmp_path), SCENARIOS["B"], year=2026, engine=engine)
+
+
+@pytest.mark.parametrize("chance, ratio", [(0.05, "0.044"), (0.8, "3.5")])
+def test_annualised_and_drawn_totals_must_be_close(tmp_path, chance, ratio):
+    engine = SyntheticEngine()
+    engine.households["main_residence_purchase_probability"] = [chance, chance, 0, 0, 0, 0]
+    if chance > 0.5:
+        # The one buyer drawn stands for few households.
+        engine.households.loc[1, ["household_weight", "stamp_duty_land_tax"]] = [40.0, 0.0]
+    release = synthetic_release(tmp_path)
+    with pytest.raises(ValueError, match=f"is {ratio} times the drawn charge, outside 0.5 to 2.0"):
+        simulate(release, SCENARIOS["B"], year=2026, engine=engine)
+    result = simulate(
+        release, SCENARIOS["B"], year=2026, engine=engine, allow_sdlt_gap=True
+    )
+    totals = result.main_home_sdlt_totals
+    assert totals["annualised"] / totals["drawn"] == pytest.approx(float(ratio), rel=0.02)
+
+
+def test_a_draw_without_buyers_only_warns(tmp_path):
+    engine = SyntheticEngine()
+    engine.households["stamp_duty_land_tax"] = 0.0
+    with pytest.warns(UserWarning, match="no owner was drawn"):
+        result = simulate(synthetic_release(tmp_path), SCENARIOS["B"], year=2026, engine=engine)
+    assert result.main_home_sdlt_totals == pytest.approx({"annualised": 7_000, "drawn": 0})
+
+
+def test_a_tenant_with_a_chance_is_not_charged(tmp_path):
+    engine = SyntheticEngine()
+    engine.households.loc[4, "main_residence_purchase_probability"] = 0.8
+    result = simulate(synthetic_release(tmp_path), SCENARIOS["B"], year=2026, engine=engine)
+    np.testing.assert_allclose(result.arrays["sdlt_annualised"], [350, 350, 0, 0, 0, 0])
+
+
+def test_a_tenant_drawn_as_a_buyer_stops_the_run(tmp_path):
+    engine = SyntheticEngine()
+    engine.households.loc[4, "stamp_duty_land_tax"] = 100.0
+    with pytest.raises(ValueError, match="isn't an owner"):
+        simulate(synthetic_release(tmp_path), SCENARIOS["B"], year=2026, engine=engine)
+
+
+def test_owners_left_out_with_northern_ireland_cannot_supply_the_inputs(tmp_path):
+    engine = SyntheticEngine()
+    engine.households.loc[0, ["region", "constituency_code_oa"]] = [
+        "NORTHERN_IRELAND", "N05000001"
+    ]
+    engine.households.loc[1, "main_residence_purchase_probability"] = 0.0
+    with pytest.raises(ValueError, match="only 0.0% of owners"):
+        simulate(synthetic_release(tmp_path), SCENARIOS["B"], year=2026, engine=engine)
+
+
+@pytest.mark.parametrize("value", [-0.1, 1.1, float("nan")])
+def test_purchase_inputs_must_be_shares(tmp_path, value):
+    engine = SyntheticEngine()
+    engine.households.loc[5, "main_residence_purchase_probability"] = value
+    with pytest.raises(ValueError, match="main_residence_purchase_probability.* must be"):
+        simulate(synthetic_release(tmp_path), SCENARIOS["B"], year=2026, engine=engine)
+
+
+def test_an_unknown_sdlt_method_is_refused_before_any_run(tmp_path):
+    engine = SyntheticEngine()
+    with pytest.raises(ValueError, match="unknown stamp duty method"):
+        simulate(synthetic_release(tmp_path), SCENARIOS["A"], year=2026, engine=engine,
+                 sdlt_method="average")
+    assert not engine.calls
 
 
 def test_simulate_refuses_an_engine_that_includes_corporate_sdlt(tmp_path, monkeypatch):
@@ -989,7 +1172,7 @@ def test_northern_ireland_is_excluded_from_both_sides_of_the_swap(tmp_path):
                  northern_ireland="replace_domestic_rates")
     assert not engine.calls
     result = simulate(release, SCENARIOS["B"], year=2026, engine=engine,
-                      northern_ireland="exclude")
+                      northern_ireland="exclude", sdlt_method="drawn")
     remaining = engine.households.iloc[1:]
     assert result.swap.rate == pytest.approx(expected_rate(remaining, replaces_sdlt=True))
     assert result.swap.land_base == remaining["household_weight"] @ remaining["land_value"]

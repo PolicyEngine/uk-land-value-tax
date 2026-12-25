@@ -29,6 +29,13 @@ published tax rates cancels the land value tax, which leaves council tax less a
 share of stamp duty. Both can rest mostly on a few buyers, so both must pass the
 same rules. Where one fails, the second swap's average is withheld.
 
+Under annualised stamp duty the second swap starts from its own income, without
+the full charge on this year's drawn buyers. Each change is measured from the
+swap's own income, but both relative changes divide by the engine's income.
+Dividing each by its own would give a reader an area's average income on both,
+and so the gap between drawn and annualised stamp duty, which points at the
+drawn buyers.
+
 The parts of each change (council tax, stamp duty, land value tax) aren't
 published. They add up to the change, which would let readers solve for a
 withheld one.
@@ -88,6 +95,11 @@ AGE_BANDS = ("under_35", "35_to_49", "50_to_64", "65_to_74", "75_and_over")
 AGE_STARTS = (35, 50, 65, 75)
 # Counts to compare on the first real run (issue 20).
 FLOORS_COMPARED = (10, 3)
+RELATIVE_CHANGE_INCOME = (
+    "Household net income before either swap as policyengine-uk calculates it, with "
+    "stamp duty charged in full to this year's drawn buyers. Every swap's relative "
+    "change divides by it, whatever its sdlt_method."
+)
 
 
 def income_or_wealth_groups(tenths) -> np.ndarray:
@@ -138,15 +150,21 @@ def _checked_arrays(results: Sequence[SimulationResult]) -> dict[str, np.ndarray
     names = [result.swap.scenario.id for result in results]
     if len(set(names)) != len(names):
         raise ValueError("each scenario can be published once")
-    first = results[0]
+    # Annualised stamp duty changes a swap's income before the reform, so take the
+    # common income from a swap that keeps the engine's.
+    first = next((each for each in results if each.sdlt_method != "annualised"), None)
+    if first is None:
+        raise ValueError("annualised stamp duty can only be published beside another swap")
     common = {**first.arrays, **validate_table_arrays(first.arrays)}
     shared = (
         "source_household_id", "weight", "constituency", "region", "baseline_net_income",
         "income_tenth", "wealth_tenth", "tenure", "head_age",
     )
-    for result in results[1:]:
+    for result in results:
         validate_table_arrays(result.arrays)
         for name in shared:
+            if name == "baseline_net_income" and result.sdlt_method == "annualised":
+                continue
             if not np.array_equal(first.arrays[name], result.arrays[name]):
                 raise ValueError(f"the scenarios differ in '{name}'")
         for setting in ("land_variable", "northern_ireland", "home_land_factor"):
@@ -158,6 +176,15 @@ def _checked_arrays(results: Sequence[SimulationResult]) -> dict[str, np.ndarray
     if (common["region"] == NATION_CODES["N"]).any():
         raise ValueError("the published table covers Great Britain, without Northern Ireland")
     return common
+
+
+def _reformed_income(result: SimulationResult, base: np.ndarray) -> np.ndarray:
+    """The common income ``base`` plus the swap's change from its own income.
+
+    Add the gap between the two incomes, which is exactly zero where they match.
+    """
+    own = result.arrays["baseline_net_income"]
+    return result.arrays["reform_net_income"] + (base - own)
 
 
 # Which of a region's three groups are in a sum, smallest first.
@@ -574,8 +601,12 @@ def build_table(
     labels, nestings = table_levels(arrays)
     # The layer's intervals draw survey households in the order it meets them.
     # Sort every column, so that the order of the input makes no difference.
+    reformed = {
+        result.swap.scenario.id: _reformed_income(result, arrays["baseline_net_income"])
+        for result in results
+    }
     order = np.lexsort((
-        *(result.arrays["reform_net_income"] for result in results),
+        *reformed.values(),
         arrays["baseline_net_income"], arrays["weight"],
         *labels.values(), arrays["source_household_id"],
     ))
@@ -585,12 +616,13 @@ def build_table(
     settings = (settings or DisclosureSettings()).revalidated()
     weights = arrays["weight"][order]
     sources = np.unique(arrays["source_household_id"][order].astype(str), return_inverse=True)[1]
-    estimates, changes = [], {}
-    for result in results:
-        change = (result.arrays["reform_net_income"] - arrays["baseline_net_income"])[order]
-        changes[result.swap.scenario.id] = np.where(
-            np.abs(change) > settings.change_tolerance, change, 0.0
-        )
+    base = arrays["baseline_net_income"][order]
+    moves = {each: income[order] - base for each, income in reformed.items()}
+    changes = {
+        each: np.where(np.abs(move) > settings.change_tolerance, move, 0.0)
+        for each, move in moves.items()
+    }
+    estimates = []
     for level, codes in labels.items():
         areas = AreaWeights.from_labels(codes, weights)
         for result in results:
@@ -600,8 +632,8 @@ def build_table(
                 year=year,
                 areas=areas,
                 source_ids=arrays["source_household_id"][order],
-                baseline=arrays["baseline_net_income"][order],
-                reformed=result.arrays["reform_net_income"][order],
+                baseline=base,
+                reformed=reformed[result.swap.scenario.id][order],
                 settings=settings,
             ))
 
@@ -636,14 +668,13 @@ def build_table(
     differences = {}
     for first, second in combinations(results, 2):
         pair = first.swap.scenario.id, second.swap.scenario.id
-        before, after = (each.arrays["reform_net_income"][order] for each in (first, second))
-        base = arrays["baseline_net_income"][order]
+        before, after = moves[pair[0]], moves[pair[1]]
         combined = {f"{pair[1]}.less.{pair[0]}": after - before}
         rates = first.swap.rate, second.swap.rate
         if rates[0] != rates[1]:
             # The rates are published, so a reader can cancel the land value tax.
             combined[f"{pair[1]}.without_land.{pair[0]}"] = (
-                rates[1] * (before - base) - rates[0] * (after - base)
+                rates[1] * before - rates[0] * after
             ) / (rates[1] - rates[0])
         for name, amounts in combined.items():
             differences[name] = pair
@@ -720,7 +751,8 @@ def seat_group_support(results: Sequence[SimulationResult]) -> list[dict]:
     index = keys.loc[held].groupby(["seat", "group"]).size().index
     rows = []
     for result in results:
-        change = result.arrays["reform_net_income"] - arrays["baseline_net_income"]
+        # From the swap's own income, as in the table.
+        change = result.arrays["reform_net_income"] - result.arrays["baseline_net_income"]
         gains, loses = change > CHANGE_THRESHOLD_GBP, change < -CHANGE_THRESHOLD_GBP
         measures = {
             "average_change": [gains | loses],
@@ -764,6 +796,7 @@ def write_table(
         "home_land_factor": first.home_land_factor,
         "company_land_share": first.company_land_share,
         "supplied_home_land_share": first.supplied_home_land_share,
+        "relative_change_income": RELATIVE_CHANGE_INCOME,
         "disclosure": settings.model_dump(
             include={
                 "min_sources", "max_top_share", "min_rest_share", "noise", "interval",
@@ -777,9 +810,12 @@ def write_table(
                 "lvt_rate": block["lvt_rate"],
                 "replaces": block["replaces"],
                 "revenue_neutral": block["revenue_neutral"],
+                "sdlt_method": method,
                 "year": year,
             }
-            for block in (result.swap.scenario_block(year) for result in results)
+            for block, method in (
+                (result.swap.scenario_block(year), result.sdlt_method) for result in results
+            )
         ],
     }
     output_dir = Path(output_dir)

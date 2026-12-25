@@ -83,8 +83,28 @@ def made_up_results(sizes=(6, 84, 90, 90, 90, 40), seed=43, **overrides):
             "land_value_tax": swap.land_value_tax,
             "reform_net_income": common["baseline_net_income"] + swap.net_change,
         }
-        results.append(SimulationResult(arrays, swap, {}, "land_value", "exclude"))
+        method = "drawn" if scenario.key == "B" else None
+        results.append(SimulationResult(
+            arrays, swap, {}, "land_value", "exclude", sdlt_method=method
+        ))
     return results
+
+
+def with_annualised_baseline(results):
+    """The same changes, with the second swap starting from its own income.
+
+    One household in 25 is a drawn buyer, whose £10,000 charge comes out.
+    """
+    first, second = results
+    count = len(first.arrays["weight"])
+    drawn = np.where(np.random.default_rng(1).random(count) < 0.04, 10_000.0, 0.0)
+    shift = drawn - second.arrays["sdlt_annualised"]
+    arrays = {
+        **second.arrays,
+        "baseline_net_income": second.arrays["baseline_net_income"] + shift,
+        "reform_net_income": second.arrays["reform_net_income"] + shift,
+    }
+    return [first, replace(second, arrays=arrays, sdlt_method="annualised")]
 
 
 def reordered(results, order):
@@ -490,7 +510,8 @@ def test_groups_and_age_bands_start_where_the_readme_says():
     assert list(labels["national_by_age"]) == [f"K03000001|{band}" for band in ages.values()]
 
 
-def test_one_buyer_cannot_be_found_by_subtracting_the_swaps():
+@pytest.mark.parametrize("annualised", [False, True])
+def test_one_buyer_cannot_be_found_by_subtracting_the_swaps(annualised):
     """One buyer in a large constituency: only the second swap's average goes."""
     sizes = (300, 300, 300, 300, 300, 600)
     land = np.repeat([400_000.0, 100_000.0], [900, 1200])
@@ -500,9 +521,10 @@ def test_one_buyer_cannot_be_found_by_subtracting_the_swaps():
     one[0] = 300_000.0
     tiers = {}
     for name, amounts in (("one", one), ("spread", 0.002 * land)):
-        frame, _ = build_table(
-            made_up_results(sizes, land_value=land, sdlt_annualised=amounts), year=2026
-        )
+        results = made_up_results(sizes, land_value=land, sdlt_annualised=amounts)
+        if annualised:
+            results = with_annualised_baseline(results)
+        frame, _ = build_table(results, year=2026)
         rows = frame.loc[
             (frame["outcome"] == "average_change") & (frame["area_code"] == "E14000001")
         ]
@@ -666,6 +688,67 @@ def test_scenarios_must_share_a_baseline():
         build_table([a, replace(made_up_results()[1], home_land_factor=0.933)], year=2026)
 
 
+def test_only_annualised_stamp_duty_may_change_the_income_before_the_reform():
+    a, b = with_annualised_baseline(made_up_results())
+    build_table([a, b], year=2026)
+    for method in ("drawn", None):
+        with pytest.raises(ValueError, match="differ in 'baseline_net_income'"):
+            build_table([a, replace(b, sdlt_method=method)], year=2026)
+    with pytest.raises(ValueError, match="differ in 'weight'"):
+        arrays = {**b.arrays, "weight": b.arrays["weight"] * 2}
+        build_table([a, replace(b, arrays=arrays)], year=2026)
+    # Alone, its relative change would divide by its own income.
+    with pytest.raises(ValueError, match="beside another swap"):
+        build_table([b], year=2026)
+
+
+@pytest.mark.parametrize("order", [1, -1])
+def test_annualised_stamp_duty_publishes_each_swaps_own_change(published, order):
+    """The same changes give the same table, whatever income the second starts from.
+
+    It fails if a change is taken from the other swap's income, or if a relative
+    change divides by the swap's own.
+    """
+    results = published[0][::order]
+    annualised = with_annualised_baseline(published[0])[::order]
+    frame, estimates = build_table(annualised, year=2026)
+    expected, exact = build_table(results, year=2026)
+    pd.testing.assert_frame_equal(frame, expected)
+    # Before rounding too, including both combinations of the swaps.
+    assert estimates.keys() == exact.keys()
+    for key, estimate in estimates.items():
+        pd.testing.assert_frame_equal(estimate._table, exact[key]._table, rtol=1e-9, atol=1e-6)
+    assert seat_group_support(annualised) == seat_group_support(results)
+
+
+def test_great_britains_average_is_zero_in_both_swaps():
+    results = with_annualised_baseline(made_up_results())
+    _, estimates = build_table(results, year=2026)
+    for result in results:
+        arrays = result.arrays
+        change = arrays["reform_net_income"] - arrays["baseline_net_income"]
+        assert abs(arrays["weight"] @ change) < 1e-9 * result.swap.revenue_replaced
+        table = estimates["national", result.swap.scenario.id]._table
+        [average] = table.loc[table["outcome"] == "average_change", "value"]
+        assert abs(average) < 0.05  # Changes of £1 or less count as none.
+
+
+def test_annualised_stamp_duty_leaves_the_council_tax_rows_alone(published):
+    council_tax = SCENARIOS["A"].id
+    # Another amount of stamp duty as well as another income before the reform.
+    others = with_annualised_baseline(
+        made_up_results(sdlt_annualised=np.full(400, 90.0))
+    )
+    np.testing.assert_array_equal(
+        others[0].arrays["reform_net_income"], published[0][0].arrays["reform_net_income"]
+    )
+    before, after = (
+        frame.loc[frame["reform"] == council_tax].reset_index(drop=True)
+        for frame in (published[1], build_table(others, year=2026)[0])
+    )
+    pd.testing.assert_frame_equal(before, after)
+
+
 def test_a_named_constituency_without_households_stops_the_table():
     names = dict.fromkeys([*SEATS, "E14000099"], "Made up")
     with pytest.raises(ValueError, match="1 named constituencies have no households"):
@@ -720,6 +803,8 @@ def test_the_written_files_pass_the_layers_own_check(tmp_path):
         assert scenario["lvt_rate"] == pytest.approx(result.swap.rate, rel=1e-9)
         assert scenario["revenue_neutral"] is True
     assert "components" not in json.dumps(meta)
+    assert [scenario["sdlt_method"] for scenario in meta["scenarios"]] == [None, "drawn"]
+    assert "drawn buyers" in meta["relative_change_income"]
 
 
 def test_real_results_need_confirmation(tmp_path):
@@ -730,7 +815,10 @@ def test_real_results_need_confirmation(tmp_path):
     assert not list(tmp_path.iterdir())
 
 
-def test_the_command_withholds_everything_from_three_survey_households(tmp_path, monkeypatch):
+@pytest.mark.parametrize("method", [None, "annualised", "drawn"])
+def test_the_command_withholds_everything_from_three_survey_households(
+    tmp_path, monkeypatch, method
+):
     (tmp_path / ".gitignore").write_text(".internal/\n")
     manifest_path, data_dir = write_synthetic_release(tmp_path)
     # Keep only the names of constituencies that have households.
@@ -746,9 +834,21 @@ def test_the_command_withholds_everything_from_three_survey_households(tmp_path,
     code = cli.main([
         "publish", "--manifest", str(manifest_path), "--data-dir", str(data_dir),
         "--output-dir", str(tmp_path / "out"), "--internal-dir", str(tmp_path / ".internal"),
+        *(["--sdlt-method", method] if method else []),
     ])
     assert code == 0
+    method = method or "annualised"
+    meta = json.loads((tmp_path / "out" / "results.meta.json").read_text())
+    assert {each["reform"]: each["sdlt_method"] for each in meta["scenarios"]} == {
+        "council_tax_swap": None, "council_tax_sdlt_swap": method,
+    }
     frame = pd.read_csv(tmp_path / "out" / "results.csv")
     assert set(frame.loc[frame["level"] == "national", "tier"]) == {"withheld"}
     [support] = (tmp_path / ".internal").iterdir()
+    assert support.name.endswith(f"_sdlt-{method}.support.json")
+    assert json.loads(support.read_text())["sdlt_method"] == method
+    totals = json.loads(support.read_text())["main_home_sdlt_totals_gbp"]
+    assert totals["council_tax_swap"] is None
+    assert (totals["council_tax_sdlt_swap"] is None) == (method == "drawn")
+    assert "total" not in json.dumps(meta)
     assert json.loads(support.read_text())["internal"] is True
