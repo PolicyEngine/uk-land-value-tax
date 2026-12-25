@@ -84,9 +84,9 @@ uv run uk-land-value-tax-land-dataset --download --output-dir out/land
 
 - `land_by_local_authority.csv` has one row per authority, with home, land and building values.
 - `land_by_local_authority_alternatives.csv` has land values under each of Microcosm's settings.
-- `metadata.json` records the source, the options used and what each column means. It marks the files as a draft.
+- `metadata.json` records the source, the options used, the proposed attribution text and what each column means. It marks the files as a draft.
 
-Use `--input PATH` instead of `--download` for a local copy. The command stops if the file isn't the pinned one, unless you pass `--allow-unpinned`. `--settings`, `--lower-level`, `--round-gbp` and `--include-comparison` change what the files hold; `--help` explains them. Don't commit the output.
+Use `--input PATH` instead of `--download` for a local copy. The command stops if the file isn't the pinned one, unless you pass `--allow-unpinned`. `--settings`, `--lower-level`, `--lower-level-factor`, `--round-gbp`, `--round-share`, `--round-per-dwelling-gbp` and `--include-comparison` change what the files hold; `--help` explains them. For a rounded release use all three rounding options, because unrounded shares can give back the unrounded values. The [methods note](docs/land-dataset-methods.md) has the proposed choices. Don't commit the output.
 
 ## Deployment
 

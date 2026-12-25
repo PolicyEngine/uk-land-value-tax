@@ -8,6 +8,7 @@ import hashlib
 import io
 import json
 import math
+from pathlib import Path
 
 import pytest
 from hypothesis import given
@@ -155,7 +156,10 @@ def test_open_options_add_nothing_unless_given():
     assert list(plain) == list(ld.MAIN_COLUMNS)
     metadata = metadata_of(source)
     assert metadata["lower_level_setting"] is None
+    assert metadata["lower_level_factor"] is None
     assert metadata["round_gbp"] is None
+    assert metadata["round_share"] is None
+    assert metadata["round_per_dwelling_gbp"] is None
     assert metadata["includes_mhclg_comparison"] is False
 
 
@@ -167,6 +171,81 @@ def test_lower_level_and_comparison_columns():
     assert float(rows["E99000004"][ld.COMPARISON_COLUMN]) == 1530
     assert float(rows["E99000003"][ld.COMPARISON_COLUMN]) == 0
     assert rows["E99000002"][ld.COMPARISON_COLUMN] == ""
+
+
+def test_lower_level_factor_scales_central_land():
+    source = invented_source()
+    plain = main_rows(source)
+    rows = main_rows(source, lower_level_factor=0.9)
+    for code, land in zip(rows, source["variants"]["central"]["land"], strict=True):
+        assert float(rows[code].pop(ld.LOWER_LEVEL_COLUMN)) == land * 0.9
+    assert rows == plain
+    metadata = metadata_of(source, lower_level_factor=0.9)
+    assert metadata["lower_level_factor"] == 0.9
+    assert metadata["lower_level_setting"] is None
+    described = metadata["columns"][ld.MAIN_FILE][ld.LOWER_LEVEL_COLUMN]
+    assert "central land value times 0.9" in described
+
+
+def test_lower_level_factor_applies_before_rounding():
+    # 449 x 0.8 = 359.2 gives 400. Rounding 449 first would give 320, then 300.
+    row = main_rows(invented_source(), lower_level_factor=0.8, round_gbp=100)[
+        "E99000001"
+    ]
+    assert row[ld.LOWER_LEVEL_COLUMN] == "400"
+
+
+def test_rounded_shares_and_land_per_dwelling():
+    options = {"round_share": 3, "round_per_dwelling_gbp": 10}
+    source = invented_source()
+    rows = main_rows(source, **options)
+    assert rows["E99000001"]["land_share"] == "0.428"
+    # 449 / 10 = 44.9 unrounded.
+    assert rows["E99000001"]["land_per_dwelling_gbp"] == "40"
+    assert rows["E99000003"]["land_share"] == "0.0"
+    assert rows["E99000003"]["land_per_dwelling_gbp"] == ""
+    alternatives = alternative_rows(source, round_share=3)
+    assert alternatives["shared_value", "E99000001"]["land_share"] == "0.095"
+
+    metadata = metadata_of(source, **options)
+    assert metadata["round_share"] == 3
+    assert metadata["round_per_dwelling_gbp"] == 10
+    assert metadata["rounding"] == (
+        "Land and home values are as in the source. The shares themselves are rounded "
+        "to 3 decimal places. Land per dwelling is rounded to the nearest £10, with "
+        "ties to the even multiple."
+    )
+    both = metadata_of(source, round_gbp=100, round_share=1)["rounding"]
+    assert both.endswith(
+        "Shares use the unrounded values. The shares themselves are rounded to 1 "
+        "decimal place."
+    )
+    main = metadata["columns"][ld.MAIN_FILE]
+    assert "Rounded to 3" in main["land_share"]
+    assert "Rounded to 3" in metadata["columns"][ld.ALTERNATIVES_FILE]["land_share"]
+    assert "nearest £10." in main["land_per_dwelling_gbp"]
+
+
+# sha256 of the CSVs from the exporter as first merged (d2fdd39).
+FIRST_CSVS = [
+    (
+        {},
+        "6c462f2cd2f416a6388ef3d963ad73f5aa679dc56940970f3996b6bbaf74f5a1",
+        "9bac5d6d3e5143d642da718cd1e6ed038f96ecbe244e4431ec3cae09413677a9",
+    ),
+    (
+        {"lower_level": "own_value", "include_comparison": True, "round_gbp": 100},
+        "4f231024cccc291871bbd02546f846202052658b5d3513ddd870bca90d8644b0",
+        "480b3b47c28b0bf26539dd4802d15f7d060eb613e1bc374e67e8f835f936ea6f",
+    ),
+]
+
+
+@pytest.mark.parametrize("options, main, alternatives", FIRST_CSVS)
+def test_csvs_are_unchanged_without_the_newer_options(options, main, alternatives):
+    files = build(invented_source(), **options)
+    assert hashlib.sha256(files[ld.MAIN_FILE]).hexdigest() == main
+    assert hashlib.sha256(files[ld.ALTERNATIVES_FILE]).hexdigest() == alternatives
 
 
 def test_rounding_keeps_the_row_sum_and_the_unrounded_share():
@@ -270,7 +349,11 @@ def test_metadata():
 
 @pytest.mark.parametrize(
     "options",
-    [{}, {"lower_level": "own_value", "include_comparison": True, "round_gbp": 10}],
+    [
+        {},
+        {"lower_level": "own_value", "include_comparison": True, "round_gbp": 10},
+        {"lower_level_factor": 0.9, "round_share": 3, "round_per_dwelling_gbp": 10},
+    ],
 )
 def test_metadata_describes_every_column(options):
     files = build(invented_source(), **options)
@@ -278,6 +361,44 @@ def test_metadata_describes_every_column(options):
     for name in (ld.MAIN_FILE, ld.ALTERNATIVES_FILE):
         header = files[name].decode("utf-8").splitlines()[0].split(",")
         assert header == list(described[name])
+
+
+def test_metadata_lists_flags_on_every_row_only_if_they_are():
+    source = invented_source()
+    assert metadata_of(source)["flags_on_every_row"] == []
+    source["rows"][1][5] = ["c", "a"]
+    assert metadata_of(source)["flags_on_every_row"] == ["a"]
+
+
+def test_metadata_lists_settings_that_repeat_central_only_if_they_do():
+    source = invented_source()
+    central = source["variants"]["central"]
+    source["variants"]["repeat"] = {"kappa": 0.8, "land": central["land"]}
+    source["variants"]["other_value"] = {**central, "value": [9e3] * 5}
+    assert metadata_of(source)["settings_same_as_central"] == ["repeat"]
+    source["variants"]["repeat"]["land"] = [*central["land"][:4], 333.0]
+    assert metadata_of(source)["settings_same_as_central"] == []
+
+
+def test_metadata_gives_current_codes_for_the_flagged_authorities():
+    source = invented_source()
+    assert metadata_of(source)["superseded_codes"] == {}
+    source["rows"][0][0] = "E08000016"
+    source["rows"][0][5] = ["code_alias"]
+    source["rows"][1][5] = ["code_alias"]
+    assert metadata_of(source)["superseded_codes"] == {
+        "E08000016": "E08000038",
+        "E99000002": None,
+    }
+    assert next(iter(main_rows(source))) == "E08000016"
+
+
+def test_attribution_is_the_text_in_the_methods_note():
+    note = (Path(__file__).parents[1] / "docs/land-dataset-methods.md").read_text(
+        encoding="utf-8"
+    )
+    quoted = [line[1:].strip() for line in note.splitlines() if line.startswith(">")]
+    assert "\n".join(quoted) == ld.ATTRIBUTION
 
 
 # The pin
@@ -293,6 +414,16 @@ def test_pinned_source_records_where_it_came_from(monkeypatch):
         assert recorded["repository"] == "PolicyEngine/microcosm"
         assert recorded["commit"] == ld.SOURCE_COMMIT
         assert recorded["path"] == ld.SOURCE_PATH
+        metadata = json.loads(files[ld.METADATA_FILE])
+        assert metadata["status"] == "draft"
+        assert metadata["attribution"] == ld.ATTRIBUTION
+        assert "awaiting legal confirmation" in metadata["attribution_status"]
+
+
+def test_unpinned_source_gets_no_attribution():
+    metadata = metadata_of(invented_source())
+    assert metadata["attribution"] is None
+    assert "isn't it" in metadata["attribution_status"]
 
 
 def test_refuses_an_unpinned_source():
@@ -412,6 +543,13 @@ def test_refuses_a_file_that_is_not_a_json_object(payload):
         ({"lower_level": "nope"}, "Unknown setting 'nope'"),
         ({"round_gbp": 0}, "whole number of pounds"),
         ({"round_gbp": -100}, "whole number of pounds"),
+        ({"round_per_dwelling_gbp": 0}, "whole number of pounds"),
+        ({"round_share": 0}, "decimal places"),
+        ({"lower_level_factor": 0.0}, "above 0 and below 1"),
+        ({"lower_level_factor": 1.0}, "above 0 and below 1"),
+        ({"lower_level_factor": -0.9}, "above 0 and below 1"),
+        ({"lower_level_factor": math.nan}, "above 0 and below 1"),
+        ({"lower_level": "central", "lower_level_factor": 0.9}, "not both"),
     ],
 )
 def test_refuses_bad_options(options, message):
@@ -430,7 +568,16 @@ def test_refuses_a_comparison_the_source_does_not_have():
 # The command
 
 
-def test_command_passes_every_option_on_and_reruns_are_identical(tmp_path):
+@pytest.mark.parametrize(
+    ("arguments", "options"),
+    [
+        (["--lower-level", "shared_value"], {"lower_level": "shared_value"}),
+        (["--lower-level-factor", "0.9"], {"lower_level_factor": 0.9}),
+    ],
+)
+def test_command_passes_every_option_on_and_reruns_are_identical(
+    arguments, options, tmp_path
+):
     path = tmp_path / "source.json"
     path.write_bytes(encode(invented_source()))
     outputs = []
@@ -441,8 +588,10 @@ def test_command_passes_every_option_on_and_reruns_are_identical(tmp_path):
                 [
                     "--input", str(path), "--output-dir", str(out), "--allow-unpinned",
                     "--settings", "own_value", "central",
-                    "--lower-level", "shared_value",
+                    *arguments,
                     "--round-gbp", "10",
+                    "--round-share", "2",
+                    "--round-per-dwelling-gbp", "5",
                     "--include-comparison",
                 ]
             )
@@ -453,10 +602,25 @@ def test_command_passes_every_option_on_and_reruns_are_identical(tmp_path):
     assert outputs[0] == build(
         invented_source(),
         settings=["own_value", "central"],
-        lower_level="shared_value",
         round_gbp=10,
+        round_share=2,
+        round_per_dwelling_gbp=5,
         include_comparison=True,
+        **options,
     )
+
+
+def test_command_refuses_two_lower_levels(tmp_path, capsys):
+    out = tmp_path / "out"
+    with pytest.raises(SystemExit):
+        ld.main(
+            [
+                "--download", "--output-dir", str(out),
+                "--lower-level", "central", "--lower-level-factor", "0.9",
+            ]
+        )  # fmt: skip
+    assert "not allowed with" in capsys.readouterr().err
+    assert not out.exists()
 
 
 def test_failed_write_leaves_the_earlier_files_alone(tmp_path, monkeypatch):
@@ -563,7 +727,9 @@ def test_reordering_the_source_never_mixes_authorities_up(data, source, round_gb
     order = data.draw(st.permutations(range(len(source["rows"]))))
     options = {
         "round_gbp": round_gbp,
-        "lower_level": "own_value",
+        "round_share": 3,
+        "round_per_dwelling_gbp": 100,
+        "lower_level_factor": 0.9,
         "include_comparison": True,
     }
     moved = reordered(source, order)
@@ -594,6 +760,17 @@ def test_totals_and_every_number_survive_the_export(source):
             row = alternatives[name, code]
             assert float(row["land_value_gbp"]) == entry["land"][i]
             assert float(row["home_value_gbp"]) == values[i]
+
+
+@given(
+    source=sources(),
+    round_gbp=st.none() | st.integers(1, 10**6),
+    factor=st.floats(0, 1, exclude_min=True, exclude_max=True),
+)
+def test_lower_level_from_a_factor_is_never_above_central(source, round_gbp, factor):
+    rows = main_rows(source, round_gbp=round_gbp, lower_level_factor=factor)
+    for row in rows.values():
+        assert 0 <= float(row[ld.LOWER_LEVEL_COLUMN]) <= float(row["land_value_gbp"])
 
 
 @given(source=sources(), round_gbp=st.none() | st.integers(1, 10**6))
