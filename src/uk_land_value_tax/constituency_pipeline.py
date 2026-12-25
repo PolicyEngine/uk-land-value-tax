@@ -161,14 +161,23 @@ def publish(
     engine: Engine | None = None,
     version_lookup: Callable[[str], str | None] | None = None,
     built_at: str | None = None,
+    transition_params: Path | None = None,
 ) -> dict[str, Path]:
-    """Run both swaps, then write the public table and private support counts."""
+    """Run both swaps, then write the public table and private support counts.
+
+    ``transition_params`` is a folder with a deferral design to publish too. The
+    support counts then compare its test with the pension age test.
+    """
     # policyengine is an optional dependency, needed only here.
     from .publish import seat_group_support, write_table
+    from .transition import deferral_support, load_deferral
 
     internal_dir = ensure_internal_dir(internal_dir)
     if INTERNAL_DIR_NAME in Path(public_dir).expanduser().resolve().parts:
         raise OutputLocationError("write the public table outside .internal/")
+    deferral = load_deferral(transition_params) if transition_params else None
+    if not deferral and (Path(public_dir) / "transitions.csv").exists():
+        raise ValueError("remove the old transitions.csv, which these results wouldn't match")
     manifest = load_manifest(manifest_path)
     # Refuse before the long run, not after it.
     if not manifest.illustrative and not confirm_public:
@@ -196,9 +205,12 @@ def publish(
         "home_land_factor": home_land_factor,
         "income_groups_within_constituencies": seat_group_support(results),
     }
+    if deferral:
+        [swap] = [each for each in results if each.swap.scenario.id == deferral.params.scenario]
+        support["deferral"] = deferral_support(swap.arrays, deferral.params)
     paths = write_table(
         results, manifest, year=year, output_dir=public_dir, constituency_names=names,
-        confirm_public=confirm_public, built_at=built_at,
+        confirm_public=confirm_public, built_at=built_at, deferral=deferral,
     )
     internal_dir.mkdir(parents=True, exist_ok=True)
     parts = [manifest.release, year, land_variable, f"homes-x{home_land_factor}"]

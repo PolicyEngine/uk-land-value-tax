@@ -32,6 +32,19 @@ same rules. Where one fails, the second swap's average is withheld.
 The parts of each change (council tax, stamp duty, land value tax) aren't
 published. They add up to the change, which would let readers solve for a
 withheld one.
+
+``transitions.csv`` is optional and holds the first year of one deferral design,
+under the council tax swap only: the cash saving in year one. A reader
+can subtract the static table from it, which leaves the average amount deferred
+and still owed. So a deferral figure appears only where ``results.csv`` shows
+the static one, and only if the amount deferred passes the same rules. The
+static table is settled first and never changes.
+
+``results.csv`` also has the second swap. For a household that defers, tax on
+the home is the amount deferred plus a known share of its income. So where most
+defer, a reader can cancel council tax and land value tax between the two
+swaps, which leaves mostly stamp duty. That must pass the same rules too, and
+the deferral figure is withheld where it fails.
 """
 
 from __future__ import annotations
@@ -63,6 +76,7 @@ from policyengine.disclosure.schema import (
     FAMILY_LOSING,
     RECOVERABLE_PARENT,
     RECOVERABLE_REMAINDER,
+    RELATIVE_CHANGE,
     TOTAL_CHANGE,
     UNCHECKED_OVERLAP,
     WITHHELD,
@@ -80,6 +94,7 @@ from .constituency import (
 )
 from .release import ReleaseManifest, sha256_of
 from .simulate import SimulationResult
+from .transition import OWNER_OCCUPIER_TENURES, DeferralFile, regions_not_covered
 
 SCHEMA_VERSION = "3"
 AXES = ("income", "wealth")
@@ -88,6 +103,26 @@ AGE_BANDS = ("under_35", "35_to_49", "50_to_64", "65_to_74", "75_and_over")
 AGE_STARTS = (35, 50, 65, 75)
 # Counts to compare on the first real run (issue 20).
 FLOORS_COMPARED = (10, 3)
+# The layer fixes the outcome names in the file, so the metadata says what they
+# mean for deferral.
+DEFERRAL_MEASURES = {
+    AVERAGE_CHANGE: (
+        "Average cash saving in year one, in pounds (above zero = pays less than before the swap)"
+    ),
+    RELATIVE_CHANGE: "The same saving as a share of baseline net income",
+    FAMILY_LOSING: "Share of households paying more cash in year one than before the swap",
+}
+DEFERRAL_NOTES = [
+    "Deferred tax is still owed, so a cash saving in year one is not a gain. The average amount "
+    "still owed is this file's average change less the one in results.csv, before any interest. "
+    "Great Britain's average there is withheld, but it is zero because the swap is revenue "
+    "neutral.",
+    "Deferral assumes that the whole swap happens at once. If the tax were phased in, less of it "
+    "would be due in year one and fewer households would pass the test.",
+    "A home without a supplied land value can't defer. Regions where no owner-occupier has one "
+    "are left out, but Great Britain's figures count their households as deferring nothing, "
+    "which understates deferral.",
+]
 
 
 def income_or_wealth_groups(tenths) -> np.ndarray:
@@ -158,6 +193,44 @@ def _checked_arrays(results: Sequence[SimulationResult]) -> dict[str, np.ndarray
     if (common["region"] == NATION_CODES["N"]).any():
         raise ValueError("the published table covers Great Britain, without Northern Ireland")
     return common
+
+
+def _sorted_levels(arrays, results, *others):
+    """The levels of ``table_levels``, and the order their households are in.
+
+    The layer's intervals draw survey households in the order it meets them.
+    Sort every column, so that the order of the input makes no difference.
+    """
+    labels, nestings = table_levels(arrays)
+    order = np.lexsort((
+        *others,
+        *(result.arrays["reform_net_income"] for result in results),
+        arrays["baseline_net_income"], arrays["weight"],
+        *labels.values(), arrays["source_household_id"],
+    ))
+    # Households that stand for nobody add nothing to any figure.
+    order = order[arrays["weight"][order] > 0]
+    labels = {level: np.asarray(codes)[order].astype(str) for level, codes in labels.items()}
+    return labels, nestings, order
+
+
+def _estimates(arrays, labels, order, reforms, year, settings) -> list:
+    """The layer's estimates at every level, for each reform's net incomes."""
+    estimates = []
+    for level, codes in labels.items():
+        areas = AreaWeights.from_labels(codes, arrays["weight"][order])
+        for reform, reformed in reforms.items():
+            estimates.append(estimate_change(
+                level=level,
+                reform=reform,
+                year=year,
+                areas=areas,
+                source_ids=arrays["source_household_id"][order],
+                baseline=arrays["baseline_net_income"][order],
+                reformed=reformed[order],
+                settings=settings,
+            ))
+    return estimates
 
 
 # Which of a region's three groups are in a sum, smallest first.
@@ -548,6 +621,93 @@ class _Checks:
         return pd.concat(frames).drop_duplicates(["level", "area_code", "reform", "outcome"])
 
 
+class _DeferralChecks(_Checks):
+    """Withholds each deferral figure together with the difference behind it.
+
+    ``difference`` is the name of the difference between deferral and its
+    static swap, and ``differs`` the households that make it.
+    """
+
+    def __init__(self, difference, differs, estimates, *args):
+        self.difference = difference
+        self.differs = differs
+        self.unseen = set()  # Cells whose static figure is withheld.
+        self.reforms = {estimate.reform for estimate in estimates}
+        super().__init__(estimates, *args)
+
+    def withhold(self, cells) -> bool:
+        return super().withhold({
+            (level, code, reform, year, family)
+            for level, code, _, year, family in cells for reform in self.reforms
+        })
+
+    def known(self, level, code, reform, year, family) -> bool:
+        if (level, code, reform, year, family) not in self.hidden:
+            return True
+        if reform not in self.reforms:
+            return False  # The second swap's figure.
+        # Where nobody defers, the difference is zero and the figure is the
+        # static one, whether or not this file shows them.
+        return not self.differs[self.labels[level] == code].any() and (
+            reform == self.difference or (level, code) not in self.unseen
+        )
+
+    def for_lone_figures(self):
+        """Another figure wherever a difference that breaks the rules can be solved for.
+
+        One unknown for each set of households that share every label, and one
+        equation for each published figure. The static figures count as known,
+        and so does zero wherever nobody defers, such as a tenure that can't.
+        """
+        [family], [year] = self.families, {year for *_, year in self.by_run}
+        yield from self.for_lone_zeros(year, family)
+        broken = {
+            (level, code) for (level, *_), estimate in self.by_run.items()
+            for code, tier in estimate.family_tiers(family).items() if tier == WITHHELD
+        }
+        unknown = np.logical_and.reduce([
+            np.isin(codes, codes[self.differs]) for codes in self.labels.values()
+        ])
+        sets = pd.DataFrame(self.labels).loc[unknown].drop_duplicates()
+        cells = [(level, code) for level in sets for code in sorted(set(sets[level]))]
+        run = (self.difference, year, family)
+        shown = [i for i, cell in enumerate(cells) if (*cell, *run) not in self.hidden]
+        if not shown:
+            return
+        rows = np.array([(sets[level] == code).to_numpy(float) for level, code in cells])
+        # The same sums with far fewer columns.
+        rows = np.linalg.qr(rows.T, mode="r").T
+        for cell, row in zip(cells, rows):
+            if cell not in broken:
+                continue
+            parts = np.linalg.lstsq(rows[shown].T, row)[0]
+            if np.allclose(parts @ rows[shown], row, atol=1e-6):
+                used = [cells[i] for i, part in zip(shown, parts) if abs(part) > 1e-6]
+                sources = {
+                    level: self.by_run[level, *run[:2]].family_sources(family) for level, _ in used
+                }
+                yield (*min(used, key=lambda each: (sources[each[0]][each[1]], each)), *run)
+                return
+
+
+    def for_lone_zeros(self, year, family):
+        """Another figure wherever a total gives away that nobody defers in a thin area.
+
+        A total less its published areas leaves the withheld ones. Nobody can
+        defer less than zero, so if that is zero, it is zero in each of them.
+        """
+        for (level, _), groups in self.children.items():
+            defer = set(self.labels[level][self.differs])
+            for codes in groups.values():
+                shown = {
+                    code for code in codes
+                    if (level, code, self.difference, year, family) not in self.hidden
+                }
+                left = set(codes) - shown
+                if left & {*self.around_thin[level]} and not left & defer and shown & defer:
+                    yield self.smallest(level, shown & defer, self.difference, year, family)
+
+
 def build_table(
     results: Sequence[SimulationResult],
     *,
@@ -571,39 +731,18 @@ def build_table(
         if unknown := len(present - set(names)):
             raise ValueError(f"{unknown} constituencies missing from the names lookup")
 
-    labels, nestings = table_levels(arrays)
-    # The layer's intervals draw survey households in the order it meets them.
-    # Sort every column, so that the order of the input makes no difference.
-    order = np.lexsort((
-        *(result.arrays["reform_net_income"] for result in results),
-        arrays["baseline_net_income"], arrays["weight"],
-        *labels.values(), arrays["source_household_id"],
-    ))
-    # Households that stand for nobody add nothing to any figure.
-    order = order[arrays["weight"][order] > 0]
-    labels = {level: np.asarray(codes)[order].astype(str) for level, codes in labels.items()}
+    labels, nestings, order = _sorted_levels(arrays, results)
     settings = (settings or DisclosureSettings()).revalidated()
     weights = arrays["weight"][order]
     sources = np.unique(arrays["source_household_id"][order].astype(str), return_inverse=True)[1]
-    estimates, changes = [], {}
+    changes = {}
     for result in results:
         change = (result.arrays["reform_net_income"] - arrays["baseline_net_income"])[order]
         changes[result.swap.scenario.id] = np.where(
             np.abs(change) > settings.change_tolerance, change, 0.0
         )
-    for level, codes in labels.items():
-        areas = AreaWeights.from_labels(codes, weights)
-        for result in results:
-            estimates.append(estimate_change(
-                level=level,
-                reform=result.swap.scenario.id,
-                year=year,
-                areas=areas,
-                source_ids=arrays["source_household_id"][order],
-                baseline=arrays["baseline_net_income"][order],
-                reformed=result.arrays["reform_net_income"][order],
-                settings=settings,
-            ))
+    reforms = {result.swap.scenario.id: result.arrays["reform_net_income"] for result in results}
+    estimates = _estimates(arrays, labels, order, reforms, year, settings)
 
     share_families = tuple(family for family in FAMILIES if family != FAMILY_CHANGE)
     ids = [result.swap.scenario.id for result in results]
@@ -636,8 +775,8 @@ def build_table(
     differences = {}
     for first, second in combinations(results, 2):
         pair = first.swap.scenario.id, second.swap.scenario.id
-        before, after = (each.arrays["reform_net_income"][order] for each in (first, second))
-        base = arrays["baseline_net_income"][order]
+        before, after = (each.arrays["reform_net_income"] for each in (first, second))
+        base = arrays["baseline_net_income"]
         combined = {f"{pair[1]}.less.{pair[0]}": after - before}
         rates = first.swap.rate, second.swap.rate
         if rates[0] != rates[1]:
@@ -647,18 +786,13 @@ def build_table(
             ) / (rates[1] - rates[0])
         for name, amounts in combined.items():
             differences[name] = pair
-            changes[name] = np.where(np.abs(amounts) > settings.change_tolerance, amounts, 0.0)
-            for level, codes in labels.items():
-                estimates.append(estimate_change(
-                    level=level,
-                    reform=name,
-                    year=year,
-                    areas=AreaWeights.from_labels(codes, weights),
-                    source_ids=arrays["source_household_id"][order],
-                    baseline=base,
-                    reformed=base + amounts,
-                    settings=settings,
-                ))
+            changes[name] = np.where(
+                np.abs(amounts) > settings.change_tolerance, amounts, 0.0
+            )[order]
+        estimates += _estimates(
+            arrays, labels, order, {name: base + each for name, each in combined.items()}, year,
+            settings,
+        )
     local = [estimate for estimate in estimates if estimate.level != "national"]
     # Check averages one total at a time. All constituencies less one wealth
     # tenth, say, is another sum that nearly cancels, and the layer would
@@ -682,20 +816,163 @@ def build_table(
 
     share_rows, average_rows = shares.rows(), averages.rows()
     is_average = share_rows["outcome"].isin(CHANGE_OUTCOMES)
-    frame = pd.concat([
+    frame = _finished(pd.concat([
         share_rows.loc[~is_average | (share_rows["level"] == "national")],
         average_rows.loc[
             average_rows["outcome"].isin(CHANGE_OUTCOMES)
             & ~average_rows["reform"].isin(differences)
         ],
-    ])
+    ]), names)
+    return frame, {(e.level, e.reform): e for e in estimates}
+
+
+def build_transitions(
+    results: Sequence[SimulationResult],
+    deferral: DeferralFile,
+    static: pd.DataFrame,
+    *,
+    year: int,
+    settings: DisclosureSettings | None = None,
+) -> tuple[pd.DataFrame, dict]:
+    """The first year of deferral, beside the ``static`` rows already settled.
+
+    It has the average cash saving in year one and the share still losing, for the
+    council tax swap only. A region where no main home has a land value is left
+    out, because nobody there can defer. The share gaining is left out too:
+    with it, a reader could work out how many households deferral moves in or
+    out of no change, often very few. The estimates returned hold unrounded
+    figures, and include the differences from the static swap.
+    """
+    arrays = _checked_arrays(results)
+    settings = (settings or DisclosureSettings()).revalidated()
+    baseline, scenario = arrays["baseline_net_income"], deferral.params.scenario
+    [result] = [each for each in results if each.swap.scenario.id == scenario]
+    design = deferral.run(result.arrays)
+    if design.swap.rate != result.swap.rate:
+        raise ValueError("deferral must use the static swap's rate")
+    not_covered = regions_not_covered(result.arrays)
+    if set(not_covered) == set(arrays["region"][arrays["weight"] > 0]):
+        raise ValueError("no main home has a land value, so nobody can defer")
+    reform = f"{scenario}.deferral"
+    before = result.arrays["reform_net_income"]
+    after = before + design.amount_deferred
+    # The layer counts whoever loses more than its tolerance.
+    lost, still = (each - baseline < -settings.change_tolerance for each in (before, after))
+    differences = {
+        f"{reform}.amount": baseline + design.amount_deferred,
+        f"{reform}.no_longer_losing": np.where(
+            lost & ~still, baseline - 2 * settings.change_tolerance, baseline
+        ),
+    }
+    labels, nestings, order = _sorted_levels(arrays, results, after)
+    weights = arrays["weight"][order]
+    sources = np.unique(arrays["source_household_id"][order].astype(str), return_inverse=True)[1]
+    around_thin = _areas_around_thin_ones(labels, sources, settings.min_sources)
+    # Everyone knows that nobody can defer in a region that isn't covered, or in
+    # a tenure the rule leaves out.
+    around_thin = {
+        level: [code for code in codes if code.partition("|")[0] not in not_covered]
+        for level, codes in around_thin.items()
+    }
+    if deferral.params.eligibility.owner_occupier:
+        around_thin["national_by_tenure"] = [
+            code for code in around_thin["national_by_tenure"]
+            if code.partition("|")[2] in OWNER_OCCUPIER_TENURES
+        ]
+    # Never by constituency.
+    del labels["constituency"]
+    nestings = [pair for pair in nestings if "constituency" not in pair]
+    stamp_duty = {}
+    for other in results:
+        if other.swap.rate != result.swap.rate:
+            # Council tax cancels out, and so does land value tax for those who defer.
+            share = deferral.params.amount_share_of_income or 0
+            stamp_duty[other.swap.scenario.id] = (
+                other.arrays["reform_net_income"] - before
+                + (other.swap.rate / result.swap.rate - 1)
+                * (design.amount_deferred + share * baseline)
+            )
+    estimates = _estimates(
+        arrays, labels, order,
+        {
+            reform: after, **differences,
+            **{f"{reform}.{other}": baseline + each for other, each in stamp_duty.items()},
+        },
+        year, settings,
+    )
+    change = (after - baseline)[order]
+    change = np.where(np.abs(change) > settings.change_tolerance, change, 0)
+    frames = []
+    for difference, family, outcomes, sides in (
+        (f"{reform}.amount", FAMILY_CHANGE, (AVERAGE_CHANGE, RELATIVE_CHANGE), [change]),
+        (
+            f"{reform}.no_longer_losing", FAMILY_LOSING, (FAMILY_LOSING,),
+            [change < 0, change >= 0],
+        ),
+    ):
+        amounts = (differences[difference] - baseline)[order]
+        differs = np.abs(amounts) > settings.change_tolerance
+        checks = _DeferralChecks(
+            difference, differs, [e for e in estimates if e.reform in (reform, difference)],
+            labels, nestings, (family,), settings, [set(labels)],
+        )
+        withheld = static.loc[(static["outcome"] == outcomes[0]) & (static["tier"] == WITHHELD)]
+        unseen = {
+            (row.level, row.area_code, row.reform) for row in withheld.itertuples()
+            # Everyone knows Great Britain's static average: it is zero.
+            if row.level in labels and (row.level, family) != ("national", FAMILY_CHANGE)
+        }
+        checks.around_thin = around_thin
+        checks.unseen = {(level, code) for level, code, each in unseen if each == scenario}
+        checks.withhold((*cell, reform, year, family) for cell in checks.unseen)
+        # What each household adds to a sum: to the difference from the static
+        # table, and to the figure itself.
+        pairs = [
+            ((name, family), (name, family), each.astype(float))
+            for name, each in (
+                (difference, np.where(differs, amounts, 0)), *((reform, side) for side in sides)
+            )
+        ]
+        for other, each in stamp_duty.items():
+            if family != FAMILY_CHANGE:
+                continue
+            checks.hidden |= {(*cell, year, family) for cell in unseen if cell[2] == other}
+            checks.withhold(
+                (estimate.level, code, reform, year, family)
+                for estimate in estimates if estimate.reform == f"{reform}.{other}"
+                for code, tier in estimate.family_tiers(family).items()
+                if tier == WITHHELD and (estimate.level, code, other) not in unseen
+            )
+            each = np.where(np.abs(each) > settings.change_tolerance, each, 0)[order]
+            pairs.append(((other, family), (reform, family), each))
+        # Whether everyone in an area is alike: nobody defers, say, or all lose.
+        alike = {
+            (difference, family): lambda area, differs=differs: not differs[area].any(),
+            (reform, family): lambda area, sides=sides: any(
+                not side[area].any() for side in sides
+            ),
+        }
+        checks.settle(lambda: [
+            *checks.for_sums(weights, sources, pairs),
+            *checks.for_uniform_areas(sources, alike),
+        ])
+        rows = checks.rows()
+        frames.append(rows.loc[(rows["reform"] == reform) & rows["outcome"].isin(outcomes)])
+    frame = pd.concat(frames)
+    regions = frame["area_code"].str.partition("|")[0]
+    frame = _finished(frame.loc[~regions.isin(not_covered)], {})
+    return frame, {(e.level, e.reform): e for e in estimates}
+
+
+def _finished(frame: pd.DataFrame, names: Mapping[str, str]) -> pd.DataFrame:
+    """Rows in a fixed order, with the name of each area."""
     frame = frame.sort_values(["level", "area_code", "reform", "outcome"])
     # A total would let readers divide by the average to get weighted counts.
     frame = frame.loc[frame["outcome"] != TOTAL_CHANGE].reset_index(drop=True)
     lookup = {**names, **REGION_NAMES, **NATIONAL_NAMES}
     areas = frame["area_code"].str.partition("|")[0]
     frame["area_name"] = areas.map(lookup).fillna(areas)
-    return frame, {(e.level, e.reform): e for e in estimates}
+    return frame
 
 
 def seat_group_support(results: Sequence[SimulationResult]) -> list[dict]:
@@ -746,14 +1023,23 @@ def write_table(
     constituency_names: Mapping[str, str] | None = None,
     confirm_public: bool = False,
     built_at: str | None = None,
+    deferral: DeferralFile | None = None,
 ) -> dict[str, Path]:
-    """Write results.csv and results.meta.json once both pass every check."""
+    """Write results.csv and results.meta.json once both pass every check.
+
+    With a ``deferral`` design, also write transitions.csv.
+    """
     if not manifest.illustrative and not confirm_public:
         raise ValueError("real results need --confirm-public")
     settings = DisclosureSettings()
     frame, _ = build_table(
         results, year=year, constituency_names=constituency_names, settings=settings
     )
+    tables = {"results": frame}
+    if deferral:
+        tables["transitions"], _ = build_transitions(
+            results, deferral, frame, year=year, settings=settings
+        )
     first = results[0]
     metadata = {
         "schema_version": SCHEMA_VERSION,
@@ -785,14 +1071,24 @@ def write_table(
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=output_dir) as staging:
-        table = Path(staging) / "results.csv"
-        frame.to_csv(table, index=False)
-        if problems := validate_public(table):
-            raise DisclosureError("invalid public table: " + "; ".join(problems))
-        metadata["results_sha256"] = sha256_of(table)
-        meta = Path(staging) / "results.meta.json"
+        staged = {}
+        for name, rows in tables.items():
+            staged[name] = table = Path(staging) / f"{name}.csv"
+            rows.to_csv(table, index=False)
+            if problems := validate_public(table):
+                raise DisclosureError("invalid public table: " + "; ".join(problems))
+            metadata[f"{name}_sha256"] = sha256_of(table)
+        if deferral:
+            metadata["transitions"] = {
+                "reform": f"{deferral.params.scenario}.deferral",
+                "scenario": deferral.params.scenario,
+                "year": year,
+                "measures": DEFERRAL_MEASURES,
+                "notes": DEFERRAL_NOTES,
+                "regions_not_covered": regions_not_covered(first.arrays),
+                "params": deferral.contents,
+                "params_sha256": deferral.sha256,
+            }
+        staged["meta"] = meta = Path(staging) / "results.meta.json"
         meta.write_text(json.dumps(metadata, indent=2, allow_nan=False) + "\n")
-        return {
-            "results": table.replace(output_dir / table.name),
-            "meta": meta.replace(output_dir / meta.name),
-        }
+        return {name: path.replace(output_dir / path.name) for name, path in staged.items()}
