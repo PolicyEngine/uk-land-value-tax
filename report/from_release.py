@@ -303,8 +303,10 @@ def main(argv: list[str] | None = None) -> int:
     try:
         base = json.loads(args.base.read_text())
         route_b = Release(args.route_b) if args.route_b else None
-        land = json.loads(args.land.read_text()) if args.land else None
-        data, missing = fill(base, Release(args.release), route_b, land)
+        land = args.land.read_bytes() if args.land else None
+        data, missing = fill(base, Release(args.release), route_b, json.loads(land) if land else None)
+        if land:
+            data["description"] += f" Land file sha256: {hashlib.sha256(land).hexdigest()}."
         raw = (json.dumps(data, indent=2, allow_nan=False, ensure_ascii=False) + "\n").encode()
         # Let the generator check a draft first, since it refuses gaps in a final file.
         mm.build_macros({**data, "illustrative": True}, raw, str(args.output))

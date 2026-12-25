@@ -235,3 +235,10 @@ def test_the_land_file_adds_ten_figures(tmp_path):
         fr.fill(STUB, main_run, None, {**land, "kind": "another file"})
     with pytest.raises(fr.mm.ResultsError, match="one row for each authority"):
         fr.fill(STUB, main_run, None, {**land, "rows": land["rows"][:3]})
+
+
+def test_the_file_records_which_land_file_it_used(tmp_path):
+    land, output = tmp_path / "land.json", tmp_path / "results.json"
+    land.write_text(json.dumps(invented_land_file()))
+    assert fr.main([str(write(tmp_path / "a")), str(output), "--land", str(land)]) == 0
+    assert hashlib.sha256(land.read_bytes()).hexdigest() in json.loads(output.read_text())["description"]
