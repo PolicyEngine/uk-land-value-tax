@@ -1170,8 +1170,11 @@ def capitalisation_swap(
     landlords' land may be exempt, so if any relief is on homes with tenure
     ``social_rent``, say whether that rise is taxed: with
     ``social_housing_in_base=False`` the others pay all the revenue at a
-    higher rate. Only the rise is at stake. ``land_value`` holds households'
-    land, so social landlords' existing land is not in the base either way.
+    higher rate. Only the rise is at stake. Most of social landlords' existing
+    land is taxed either way when ``land_value`` includes company land: the
+    national accounts class housing associations and most council housing as
+    corporations, and the model shares corporations' land among households.
+    ``True`` treats the rise the same way as that land.
 
     Rents are held fixed. ``net_change`` therefore still gives tenants their
     whole council tax saving, although relief that reaches landlords through
