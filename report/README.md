@@ -118,6 +118,26 @@ and placeholder in the results path, the descriptions and the row labels. The
 record shows that someone approved these exact files. It does not check the
 analysis behind them.
 
+## Fill the results from a published run
+
+```sh
+python report/from_release.py out/ report/results/draft.json --route-b out-route-b/
+```
+
+`out/` holds what `uk-land-value-tax-build publish` wrote: `results.csv`,
+`results.meta.json` and, with a deferral design, `transitions.csv`. The second
+folder is the same run with a lower `--home-land-factor`. The script copies
+published figures only, so a withheld figure stays withheld. It stops if a file
+doesn't match its hash, or if the two runs differ in anything but the factor.
+
+It fills the household tables, the tax rates and the seat counts. Everything
+else, such as the land totals and the sensitivities, comes from other work. The
+script lists what is still empty. `--base` takes a results file that already has
+those figures, and refuses one made for a different release.
+
+The count of seats where most households gain is left empty if any seat's share
+gaining is withheld, because that seat might be one of them.
+
 ## Update the results
 
 [results/synthetic_stub.json](results/synthetic_stub.json) supplies the
