@@ -316,7 +316,7 @@ ORDER = (
 
 # What the text describes. Change these with the text, after checking it again.
 TEXT_YEAR = 2026
-TEXT_POLICYENGINE_UK = "3.11.1"
+TEXT_POLICYENGINE_UK = "3.12.3"
 
 # How a run measures households' SDLT saving on main homes. The names are the
 # simulation's own `sdlt_method`. The report prints both sentences.

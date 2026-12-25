@@ -42,7 +42,7 @@ Renters and owners without a home value receive zero land under their main home.
 
 The tax base also includes other land that households own directly and land that companies own. We attribute company land to households through their shares, investment funds and private pensions (Section~\ref{sec:whopays}). We exclude land owned by government and by non-profit institutions serving households (NPISH).
 
-Let homes and second homes do not use the stock table in Section~\ref{sec:land}, even in England and Wales. For these homes and households' other property, PolicyEngine UK multiplies the value by \href{https://github.com/PolicyEngine/policyengine-uk/blob/3.11.1/policyengine_uk/parameters/household/wealth/land/intensity.yaml}{its own land share} for the region where the owner lives. Main homes in Scotland use the same regional shares. The shares for English regions compare MHCLG's appraisal estimates of land value with average house prices \citep{mhclg2023}. Those for Scotland and Wales are interpolated from English regions with similar house prices. Plots of land that households own separately count at their full value.
+Let homes and second homes do not use the stock table in Section~\ref{sec:land}, even in England and Wales. For these homes and households' other property, PolicyEngine UK multiplies the value by \href{https://github.com/PolicyEngine/policyengine-uk/blob/3.12.3/policyengine_uk/parameters/household/wealth/land/intensity.yaml}{its own land share} for the region where the owner lives. Main homes in Scotland use the same regional shares. The shares for English regions compare MHCLG's appraisal estimates of land value with average house prices \citep{mhclg2023}. Those for Scotland and Wales are interpolated from English regions with similar house prices. Plots of land that households own separately count at their full value.
 
 \todo{OPEN: Excluded land. The proposal is to say with every result how much government and NPISH land the tax base leaves out. Nothing calculates this yet. Either add it from the national totals by sector or drop the proposal.}
 
@@ -51,10 +51,10 @@ Let homes and second homes do not use the stock table in Section~\ref{sec:land},
 \subsection{Prices and years}
 \label{sec:prices}
 
-Our results are for 2026--27, but the data are earlier. Home and land values are at 2024 prices and council tax bills use 2024--25 charges. \href{https://github.com/PolicyEngine/policyengine-uk/blob/3.11.1/policyengine_uk/data/economic_assumptions.py}{PolicyEngine UK carries them forward}.
+Our results are for 2026--27, but the data are earlier. Home and land values are at 2024 prices and council tax bills use 2024--25 charges. \href{https://github.com/PolicyEngine/policyengine-uk/blob/3.12.3/policyengine_uk/data/economic_assumptions.py}{PolicyEngine UK carries them forward}.
 
 It raises home values, and the land Microcosm supplies for main homes, by a UK house price index based on \href{https://obr.uk/efo/economic-and-fiscal-outlook-october-2026/}{OBR} figures. Each home's land share stays the same, and differences between regions in price growth since 2024 are left out. Let homes and second homes follow the same index. Other property and separately owned land grow with GDP per person. The national value of company land stays at its 2024 level.
 
 Each council tax bill grows with council tax revenue in its nation, less the growth in the model's number of households. Where the model uses a reduction that a household reported, the reduction stays the same share of the bill.
 
-\todo{OPEN: Confirm the PolicyEngine UK version. This describes version 3.11.1. In later versions, bills in Scotland grow with the average Band D charge.}
+\todo{OPEN: Confirm the PolicyEngine UK version. This describes version 3.12.3, the first with the annualised SDLT. By version 3.20.0, bills in Scotland grow with the average Band D charge and the rules for Council Tax Reduction have changed.}
