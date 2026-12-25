@@ -40,7 +40,7 @@ The land value is a residual from a model. It covers land in use for housing, wi
 - **Nations:** England (296 authorities) and Wales (22). There are no rows for Scotland or Northern Ireland, because Price Paid Data covers England and Wales only.
 - **Authorities:** the 318 that existed in April 2023.
 - **Codes:** Barnsley and Sheffield carry their older codes, E08000016 and E08000019. ONS replaced these in 2025 with E08000038 and E08000039 after a boundary change ([Chronicle's record](https://github.com/PolicyEngine/chronicle/blob/main/docs/data-sources/uk-land-value-inputs-408.md)). The Valuation Office's 2026 table prints the new codes. **A join on current codes drops both authorities unless the codes are mapped.** The flag `code_alias` marks them, and `superseded_codes` in `metadata.json` gives the current codes.
-- **Homes:** all properties with a council tax band, private and social. The Valuation Office's 318 authority rows add up to 9,480 fewer homes than its England and Wales total (27,438,780). Those homes are in no row of the dataset. Its table notes don't explain the difference for authorities.
+- **Homes:** all properties with a council tax band, private and social. The Valuation Office's 318 authority rows add up to 9,480 fewer homes than its England and Wales total (27,438,780). Those homes are in no row of the dataset. The likely cause is a row of 9,630 homes marked "UNMATCHED" in the small-area table the counts come from ([CTSOP1.1](https://www.gov.uk/government/statistics/council-tax-stock-of-properties-2026)). Counts are printed in tens, so the two needn't be equal.
 
 ## Dates and price basis
 
@@ -120,7 +120,7 @@ How to read this:
 
 ## MHCLG's pattern, the comparison
 
-[MHCLG's estimates](https://www.gov.uk/government/publications/land-value-estimates-for-policy-appraisal-2023) give the value per hectare of a serviced site with planning permission, for economic appraisal. [MHCLG's guidelines](https://www.gov.uk/government/publications/land-value-estimates-for-policy-appraisal-2023/land-value-estimates-for-policy-appraisal-guidelines-for-use) say they "do not represent the market value of land", and that the department does not recommend or endorse other uses.
+[MHCLG's estimates](https://www.gov.uk/government/publications/land-value-estimates-for-policy-appraisal-2023) give the value per hectare of a serviced site with planning permission, for economic appraisal. [MHCLG's guidelines](https://www.gov.uk/government/publications/land-value-estimates-for-policy-appraisal-2023/land-value-estimates-for-policy-appraisal-guidelines-for-use) say they "do not represent the market value of land", and that the department does not recommend or endorse other uses. The publication page says they "should not be used for purposes other than policy appraisal".
 
 The optional column `mhclg_pattern_land_value_gbp` is **not MHCLG's estimate of the land under an authority's homes**. Microcosm builds it in three steps:
 
@@ -163,17 +163,18 @@ Run on 24 December 2026 on the pinned file, with the exporter at `d2fdd39`:
 | Land share | 0.441 | 0.659 | 0.723 | 0.779 | 0.957 |
 | Land per dwelling, £ | 61,279 | 151,011 | 226,249 | 331,583 | 1,503,425 |
 
-The extremes follow home values. Buildings come to between about £58,000 and £129,000 per dwelling everywhere, while average home values run from about £139,000 to £1.57m. No authority has a share of 0 or 1.
+The extremes follow home values. Buildings come to between about £58,000 and £129,000 per dwelling everywhere, while average home values run from about £133,000 to £1.57m. No authority has a share of 0 or 1.
 
 ### Against ONS's national figures
 
 | | £tn |
 |---|---|
 | This dataset: land under homes, England and Wales, 2024 prices | 7.08 |
-| ONS: UK land of every kind, end of 2024 (E44R) | 7.12 |
-| ONS: UK land under dwellings, end of 2021, moved to 2024 prices by Microcosm | 6.27 |
+| ONS: UK land of every kind, end of 2024 (E44R), 2025 edition, which the build uses | 7.12 |
+| The same, [2026 edition](https://www.ons.gov.uk/economy/grossdomesticproductgdp/timeseries/e44r/nbs), published 18 December 2026 | 6.90 |
+| ONS: UK land under dwellings, end of 2021 (£5.9tn, from the data behind a chart in its [June 2022 article](https://www.ons.gov.uk/economy/nationalaccounts/uksectoraccounts/articles/improvingestimatesoflandunderlyingotherbuildingsandstructuresinthenationalbalancesheetuk/2022)), moved to 2024 prices by Microcosm | 6.27 |
 
-The dataset's total for two nations is 13.0% above ONS's land under all UK homes, and 99.5% of ONS's UK land of every kind. **Read the pound levels as high against ONS's.** Part of the gap may come from ONS's two reductions, for homes in the worst condition (£652bn in 2020) and for tenanted homes (£309bn). ONS [proposed to drop the first and described problems with the second](https://www.ons.gov.uk/economy/nationalaccounts/uksectoraccounts/articles/improvingestimatesoflandunderlyingdwellingsinthenationalbalancesheetuk/2022) in 2022. Whether its current figures still apply them is not known.
+The dataset's total for two nations is 13.0% above ONS's land under all UK homes. Like for like, the gap is wider: England and Wales have 88.8% of UK homes, and against that share of ONS's land the total is about 27% higher. Splitting ONS's land by value would narrow the gap, because homes there are worth more than the UK average. The total is also 99.5% of ONS's UK land of every kind in the 2025 edition, and 102.7% in the 2026 one. The two editions also differ on dwellings (E46Y): £2,525.5bn and £2,557.7bn for 2024. Moving the build to the new edition is a separate decision. **Read the pound levels as high against ONS's.** Part of the gap may come from ONS's two reductions, for homes in the worst condition (£652bn in 2020) and for tenanted homes (£309bn). ONS [proposed to drop the first and expected that removing both would raise its estimates](https://www.ons.gov.uk/economy/nationalaccounts/uksectoraccounts/articles/improvingestimatesoflandunderlyingdwellingsinthenationalbalancesheetuk/2022) in 2022. Whether its current figures still apply them is not known.
 
 ## Known limits
 
@@ -275,7 +276,8 @@ To go in the note and on the download page. The exporter already writes it to `m
 4. **The year in HM Land Registry's statement.** Its pages print 2021 (Price Paid Data) and 2020 (House Price Index). The text above uses 2026, the year of the files. Should it copy the page exactly?
 5. **Northern Ireland postcodes.** ONS's lookup needs a separate licence for commercial use of these. The build uses the lookup for England and Wales only. Is a statement needed?
 6. **Scottish and Northern Irish counts.** We read only the publishers' general copyright pages, not the tables' own. Do those tables carry other terms?
-7. **The dataset's own licence.** This repository has no licence file, so a release would not say what users may do. The choice has to fit the points above.
+7. **The regional cost factors.** Tax Policy Associates' code labels them "BCIS regional location factors", and its MIT licence covers its own code. BCIS (the Building Cost Information Service) sells its data. Where did the factors come from, and may we use figures based on them?
+8. **The dataset's own licence.** This repository has no licence file, so a release would not say what users may do. The choice has to fit the points above.
 
 ## Open choices: proposals
 
@@ -286,7 +288,7 @@ These are recommendations, not decisions.
 | Lower-level setting | **Route (b) as ruled on 21 December: central land × 0.933** (`--lower-level-factor 0.933`) | It is the project's agreed lower level, and the results pipeline uses the same factor ([PR #30](https://github.com/PolicyEngine/uk-land-value-tax/pull/30), an open draft). See below |
 | Rounding | **Land and home values to the nearest £1 million** (`--round-gbp 1000000`), shares to 3 decimals (`--round-share 3`), land per dwelling to the nearest £100 (`--round-per-dwelling-gbp 100`) | Whole pounds suggest precision the method lacks. No authority's land moves by more than 0.1%. Use all three together: `--round-gbp` alone leaves shares unrounded, and they can give back the unrounded values. Land per dwelling divides the rounded land, so it moves most where homes are fewest |
 | Comparison column | **Include it** (`--include-comparison`) | [microcosm#1521](https://github.com/PolicyEngine/microcosm/issues/1521) lists it as part of the finished dataset, and it shows how much the spread depends on method. Its definition should sit beside it |
-| Release date | **February 2027, in month 4 of issue #20's timeline, and only once four conditions are met** | The conditions: legal points 1 to 3 and 7 answered; the national level confirmed, or labelled provisional in the files; the attribution text confirmed; this note approved |
+| Release date | **February 2027, in month 4 of issue #20's timeline, and only once four conditions are met** | The conditions: legal points 1 to 3, 7 and 8 answered; the national level confirmed, or labelled provisional in the files; the attribution text confirmed; this note approved |
 
 **Why not `target_b`?** Microcosm's names for the two are close ("target (b)" and "route (b)"), but they differ:
 

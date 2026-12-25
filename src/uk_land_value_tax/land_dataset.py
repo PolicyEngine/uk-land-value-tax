@@ -103,7 +103,10 @@ MAIN_COLUMNS = {
     "dwellings": (
         "The source's count of dwellings. Land per dwelling divides by this count."
     ),
-    "social_rented_dwellings": "The source's count of social homes.",
+    "social_rented_dwellings": (
+        "Modelled, not counted: dwellings times the authority's social rented share "
+        "in Census 2021."
+    ),
     "home_value_gbp": (
         "Total value of homes, land and buildings together, in the central setting."
     ),
@@ -511,8 +514,11 @@ def _metadata(
         )
     if include_comparison:
         main_columns[COMPARISON_COLUMN] = (
-            "Land value in the source's central MHCLG pattern, for comparison. "
-            "Empty where the source has none."
+            "PolicyEngine's spread of England's land in proportion to MHCLG's land "
+            "value per new home, for comparison. It isn't MHCLG's estimate of the "
+            "land under an authority's homes. MHCLG says its estimates \"should not "
+            "be used for purposes other than policy appraisal\". Empty where the "
+            "source has none."
         )
     if round_gbp is None:
         rounding = "None. Values are as in the source."
