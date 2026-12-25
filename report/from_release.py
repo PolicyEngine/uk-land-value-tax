@@ -143,7 +143,7 @@ def _national_shares(release: Release, name: str, old: dict) -> dict:
 
 
 def _most_gain(release: Release, reform: str) -> int | None:
-    """Seats where most gain, or None if a withheld seat could be one of them."""
+    """Seats whose published share gaining is above half, or None if any seat's is withheld."""
     shares = release.seats(reform, "share_gaining")
     if any(row["tier"] == "withheld" for row in shares):
         return None
@@ -154,7 +154,7 @@ def fill(base: dict, release: Release, route_b: Release | None = None) -> tuple[
     """The results file, and the names of the figures the release can't give."""
     meta = release.meta
     stamp = {key: meta[key] for key in ("microcosm_release", "engine", "land_dataset_commit", "built_at")}
-    kept = {name for name, spec in base["values"].items() if spec.get("value") is not None or any(
+    kept = {name for name, spec in base["values"].items() if spec.get("value") is not None or "tier" in spec or any(
         value is not None for row in spec.get("rows", []) for value in row["values"]
     )}
     data = copy.deepcopy(base)

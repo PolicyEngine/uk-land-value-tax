@@ -172,8 +172,10 @@ def test_other_figures_are_kept_only_for_the_same_release(tmp_path):
     first = fr.Release(write(tmp_path / "a"))
     base, _ = fr.fill(STUB, first)
     base["values"]["resLandBase"]["value"] = 7.0
+    base["values"]["resDeferralCount"] = {"format": "count", "tier": "withheld"}
     again, missing = fr.fill(base, first)
     assert again["values"]["resLandBase"]["value"] == 7.0 and "resLandBase" not in missing
+    assert "resDeferralCount" not in missing
     other = fr.Release(write(tmp_path / "b", microcosm_release="invented-2"))
-    with pytest.raises(fr.mm.ResultsError, match="different release: resLandBase"):
+    with pytest.raises(fr.mm.ResultsError, match="different release: resDeferralCount, resLandBase"):
         fr.fill(base, other)
