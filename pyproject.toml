@@ -25,6 +25,7 @@ dev = [
 [project.scripts]
 uk-land-value-tax-build = "uk_land_value_tax.cli:main"
 uk-land-value-tax-land-dataset = "uk_land_value_tax.land_dataset:main"
+uk-land-value-tax-tpa-cross-check = "uk_land_value_tax.tpa_cross_check:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/uk_land_value_tax"]
