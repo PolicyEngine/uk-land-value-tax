@@ -1,6 +1,6 @@
 """Fill the report's results file from the files ``publish`` writes.
 
-    python report/from_release.py out/ report/results/draft.json --route-b out-route-b/
+    python report/from_release.py out/ .internal/report-results.json --route-b out-route-b/
 
 Reads results.csv, results.meta.json and, if there, transitions.csv. It copies
 published figures only and calculates nothing from households. Figures those
@@ -259,6 +259,7 @@ def main(argv: list[str] | None = None) -> int:
     except (OSError, KeyError, json.JSONDecodeError, mm.ResultsError) as error:
         print(f"error: {error!r}" if isinstance(error, KeyError) else f"error: {error}", file=sys.stderr)
         return 2
+    args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_bytes(raw)
     print(f"{len(data['values']) - len(missing)} of {len(data['values'])} figures filled. Still to come:")
     print("\n".join(f"  {name}: {data['values'][name]['description']}" for name in missing))

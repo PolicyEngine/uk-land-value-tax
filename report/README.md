@@ -121,7 +121,7 @@ analysis behind them.
 ## Fill the results from a published run
 
 ```sh
-python report/from_release.py out/ report/results/draft.json --route-b out-route-b/
+python report/from_release.py out/ .internal/report-results.json --route-b out-route-b/
 ```
 
 `out/` holds what `uk-land-value-tax-build publish` wrote: `results.csv`,
@@ -136,6 +136,13 @@ else, such as the land totals and the sensitivities, comes from other work. The
 script lists what is still empty. `--base` takes a results file that already has
 those figures, and refuses one made for a different release.
 
+A run on real households gives a file marked as not illustrative.
+`make_macros.py` refuses it until every figure is there and the text describes
+its policyengine-uk version. Don't mark it as illustrative to get round this.
+Git ignores `.internal/`, so keep the file there until its release is approved.
+
+The range of constituency means and the two tables of five cover only the
+seats with a published mean, so a larger change could be among those withheld.
 The count of seats where most households gain is left empty if any seat's share
 gaining is withheld, because that seat might be one of them.
 

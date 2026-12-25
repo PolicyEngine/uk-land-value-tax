@@ -179,3 +179,19 @@ def test_other_figures_are_kept_only_for_the_same_release(tmp_path):
     other = fr.Release(write(tmp_path / "b", microcosm_release="invented-2"))
     with pytest.raises(fr.mm.ResultsError, match="different release: resDeferralCount, resLandBase"):
         fr.fill(base, other)
+
+
+def test_a_real_run_is_not_printed_until_it_is_complete(tmp_path):
+    """The file says it isn't illustrative, and the generator then refuses gaps and another version."""
+    for version, message in ((fr.mm.TEXT_POLICYENGINE_UK, "missing: "), ("9.9.9", "the text describes")):
+        folder = write(
+            tmp_path / version, illustrative=False, microcosm_release="invented-2026.12.1",
+            engine={"policyengine": "9.9.9", "policyengine_uk": version},
+            land_dataset_commit="1f3c5a7e9b2d4f6081a3c5e7f9b1d3052746a8ce",
+        )
+        output = tmp_path / "new" / f"{version}.json"
+        assert fr.main([str(folder), str(output)]) == 0
+        data = json.loads(output.read_text())
+        assert data["illustrative"] is False
+        with pytest.raises(fr.mm.ResultsError, match=message):
+            fr.mm.build_macros(data, output.read_bytes(), "test")
