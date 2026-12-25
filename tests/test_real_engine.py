@@ -18,6 +18,7 @@ from policyengine_uk.data.isa_income import (  # noqa: E402
 )
 
 from uk_land_value_tax.release import DataFile, ReleaseManifest, VerifiedRelease  # noqa: E402
+from uk_land_value_tax.sdlt import _RESIDENTIAL_SCALES  # noqa: E402
 from uk_land_value_tax.simulate import PolicyEngineUKEngine, simulate  # noqa: E402
 from uk_land_value_tax.swap import SCENARIOS  # noqa: E402
 
@@ -38,6 +39,8 @@ HOUSEHOLDS = pd.DataFrame(
         "council_tax": [2_000.0, 1_500.0, 1_200.0, 0.0],
         "council_tax_band": ["E", "C", "B", "A"],
         "property_purchased": [True, False, False, False],
+        "main_residence_purchase_probability": [0.05, 0.1, 0.0, 0.1],
+        "main_residence_first_purchase_share": [0.25, 0.5, 0.0, 0.5],
         "rent": [0.0, 0.0, 5_000.0, 0.0],
         "mortgage_interest_repayment": [0.0] * 4,
         "mortgage_capital_repayment": [0.0] * 4,
@@ -57,12 +60,12 @@ PEOPLE = pd.DataFrame(
 )
 
 
-def write(path, household=HOUSEHOLDS, declared=True):
+def write(path, household=HOUSEHOLDS, declared=True, people=PEOPLE, year=2024, **claims):
     with pd.HDFStore(path, mode="w") as store:
-        store["person"] = PEOPLE
-        store["benunit"] = pd.DataFrame({"benunit_id": [1, 2, 3, 4]})
+        store["person"] = people
+        store["benunit"] = pd.DataFrame({"benunit_id": people["person_benunit_id"], **claims})
         store["household"] = household
-        store["time_period"] = pd.Series(["2024"])
+        store["time_period"] = pd.Series([str(year)])
     if declared:
         with h5py.File(path, "a") as file:
             file.attrs[ISA_INCOME_CONTRACT_KEY] = json.dumps(ADDITIVE_CONTRACT)
@@ -133,8 +136,7 @@ def test_land_values_without_their_flag_stop_the_run(tmp_path):
         run(write(tmp_path / "unflagged.h5", unflagged))
 
 
-@pytest.mark.parametrize("scenario", ["A", "B"])
-def test_each_scenario_completes_and_balances(data_file, scenario):
+def release_of(data_file):
     manifest = ReleaseManifest(
         release="made-up",
         files=(DataFile(name=data_file.name, sha256="0" * 64, role="dataset"),),
@@ -143,10 +145,202 @@ def test_each_scenario_completes_and_balances(data_file, scenario):
         land_dataset_commit="unused",
         illustrative=True,
     )
-    release = VerifiedRelease(manifest, data_file.parent, {data_file.name: data_file})
-    result = simulate(release, SCENARIOS[scenario], year=2025, home_land_factor=0.933)
+    return VerifiedRelease(manifest, data_file.parent, {data_file.name: data_file})
+
+
+@pytest.mark.parametrize(
+    "scenario, method", [("A", "annualised"), ("B", "annualised"), ("B", "drawn")]
+)
+def test_each_scenario_completes_and_balances(data_file, scenario, method):
+    result = simulate(
+        release_of(data_file), SCENARIOS[scenario], year=2025, home_land_factor=0.933,
+        # So few households can't show how far apart the two totals should be.
+        sdlt_method=method, allow_sdlt_gap=True,
+    )
     change = result.arrays["reform_net_income"] - result.arrays["baseline_net_income"]
     assert abs(result.arrays["weight"] @ change) < 1e-5 * result.swap.revenue_replaced
     assert 0 < result.supplied_home_land_share < 1
     assert result.data_year == 2024
     assert len(change) == 3  # Northern Ireland is left out.
+
+
+# Homes worth £400,000 in 2026, with land worth £300,000. Buying one costs a
+# first-time buyer £5,000 and anyone else £10,000. In order: an owner who may
+# buy; one drawn as a buyer of this home and a £200,000 second home, but with no
+# yearly chance; one sure to buy; one sure to buy for the first time; owners in
+# Scotland and Wales; a tenant with a long lease; and an owner in Northern Ireland.
+OWNER_COLUMNS = {
+    "household_weight": 1_000.0,
+    "tenure_type": "OWNED_OUTRIGHT",
+    "main_residence_value": 400_000.0,
+    "main_residence_land_value": 300_000.0,
+    "main_residence_land_value_supplied": True,
+    "owned_land": 0.0,
+    "corporate_wealth": 0.0,
+    "council_tax": 1_500.0,
+    "council_tax_band": "E",
+    "additional_residential_property_purchased": 0.0,
+    "rent": 0.0,
+    "cumulative_residential_rent": 0.0,
+    "mortgage_interest_repayment": 0.0,
+    "mortgage_capital_repayment": 0.0,
+}
+BUYERS = pd.DataFrame(
+    [
+        # region, area region, constituency, chance, first-time share, drawn, first home
+        ("LONDON", "E12000007", "E14000001", 0.125, 0.25, False, False),
+        ("NORTH_WEST", "E12000002", "E14000002", 0.0, 0.0, True, False),
+        ("NORTH_WEST", "E12000002", "E14000002", 1.0, 0.0, True, False),
+        ("LONDON", "E12000007", "E14000001", 1.0, 1.0, True, True),
+        ("SCOTLAND", "S99999999", "S14000001", 0.5, 0.25, True, False),
+        ("WALES", "W99999999", "W07000001", 0.5, 0.25, True, False),
+        ("LONDON", "E12000007", "E14000001", 0.0, 0.0, False, False),
+        ("NORTHERN_IRELAND", "N99999999", "N05000001", 0.5, 0.25, True, False),
+    ],
+    columns=[
+        "region", "region_code_oa", "constituency_code_oa",
+        "main_residence_purchase_probability", "main_residence_first_purchase_share",
+        "property_purchased", "main_residential_property_purchased_is_first_home",
+    ],
+).assign(household_id=range(1, 9), **OWNER_COLUMNS)
+BUYERS["source_household_key"] = [f"2026:{number}" for number in BUYERS["household_id"]]
+BUYERS.loc[1, "additional_residential_property_purchased"] = 200_000.0
+BUYERS.loc[6, [
+    "tenure_type", "main_residence_value", "main_residence_land_value", "owned_land",
+    "rent", "cumulative_residential_rent",
+]] = ["RENT_PRIVATELY", 0.0, 0.0, 107_187.5, 5_000.0, 130_000.0]
+# All companies belong to Northern Ireland, so no company duty reaches the swap.
+BUYERS.loc[7, "corporate_wealth"] = 10_000.0
+BUYER_PEOPLE = pd.DataFrame(
+    {
+        "person_id": range(1, 9),
+        "person_benunit_id": range(1, 9),
+        "person_household_id": range(1, 9),
+        "age": 40,
+        "is_household_head": True,
+        "employment_income": 60_000.0,
+    }
+)
+# Second homes: 5% of £125,000 and 7% of the next £75,000. Lease: 1% of £5,000.
+SECOND_HOME, LEASE = 11_500, 50
+PURCHASE_INPUTS = ["main_residence_purchase_probability", "main_residence_first_purchase_share"]
+
+
+def swap_buyers(path, buyers=BUYERS, scenario="B", **kwargs):
+    write(path, buyers, people=BUYER_PEOPLE, year=2026)
+    return simulate(
+        release_of(path), SCENARIOS[scenario], year=2026,
+        land_variable="household_land_value", **kwargs,
+    )
+
+
+def change_in(result):
+    return result.arrays["reform_net_income"] - result.arrays["baseline_net_income"]
+
+
+def test_annualised_stamp_duty_matches_a_hand_worked_swap(tmp_path):
+    result = swap_buyers(tmp_path / "buyers.h5")
+    # 0.125 x (0.25 x £5,000 + 0.75 x £10,000) is £1,093.75. The second home is
+    # charged in full, and Scotland and Wales have no stamp duty land tax.
+    np.testing.assert_allclose(
+        result.arrays["sdlt_annualised"], [1_093.75, SECOND_HOME, 10_000, 5_000, 0, 0, LEASE]
+    )
+    np.testing.assert_allclose(result.arrays["council_tax"], 1_500)
+    np.testing.assert_array_equal(result.arrays["residential_corporate_sdlt"], 0)
+    # £10,500 of council tax and £27,643.75 of stamp duty, on £1,907,187.50 of land.
+    assert result.swap.rate == pytest.approx(0.02)
+    np.testing.assert_allclose(
+        change_in(result), [-3_406.25, 7_000, 5_500, 500, -4_500, -4_500, -593.75], atol=0.01
+    )
+    assert abs(result.arrays["weight"] @ change_in(result)) < 1e-6 * result.swap.revenue_replaced
+    assert result.closed_form_gap < 0.01
+
+
+def test_the_two_methods_differ_only_by_the_main_home_charge(tmp_path):
+    annualised = swap_buyers(tmp_path / "buyers.h5")
+    drawn = swap_buyers(tmp_path / "buyers.h5", sdlt_method="drawn")
+    np.testing.assert_allclose(
+        drawn.arrays["sdlt_annualised"], [0, 10_000 + SECOND_HOME, 10_000, 5_000, 0, 0, LEASE]
+    )
+    np.testing.assert_allclose(
+        annualised.arrays["baseline_net_income"] - drawn.arrays["baseline_net_income"],
+        [-1_093.75, 10_000, 0, 0, 0, 0, 0],
+        atol=0.01,
+    )
+
+
+def test_a_certain_purchase_gives_the_drawn_charge(tmp_path):
+    # Chances of 0 and 1 that repeat the draw must repeat its results.
+    certain = BUYERS.assign(
+        main_residence_purchase_probability=BUYERS["property_purchased"].astype(float),
+        main_residence_first_purchase_share=BUYERS[
+            "main_residential_property_purchased_is_first_home"
+        ].astype(float),
+    )
+    annualised, drawn = (
+        swap_buyers(tmp_path / "buyers.h5", certain, sdlt_method=method)
+        for method in ("annualised", "drawn")
+    )
+    assert annualised.swap.rate == drawn.swap.rate
+    # Only the annualised run ranks households on income before the drawn charge.
+    ranking = {"equivalised_net_income", "income_tenth"}
+    for name in drawn.arrays.keys() - ranking:
+        np.testing.assert_array_equal(annualised.arrays[name], drawn.arrays[name], err_msg=name)
+    added = annualised.arrays["equivalised_net_income"] - drawn.arrays["equivalised_net_income"]
+    # A second home's charge is in sdlt_annualised but isn't added back.
+    assert (added >= 0).all() and added.any()
+    assert not added[drawn.arrays["sdlt_annualised"] == 0].any()
+
+
+@pytest.mark.parametrize("column", PURCHASE_INPUTS)
+def test_a_file_without_a_purchase_input_stops_the_annualised_swap(tmp_path, column):
+    with pytest.raises(ValueError, match=f"{column}.*dataset lacks"):
+        swap_buyers(tmp_path / "buyers.h5", BUYERS.drop(columns=column))
+
+
+def test_the_council_tax_swap_ignores_the_purchase_inputs(tmp_path):
+    first, *others = (
+        swap_buyers(tmp_path / "buyers.h5", buyers, scenario="A", sdlt_method=method)
+        for buyers in (BUYERS, BUYERS.drop(columns=PURCHASE_INPUTS))
+        for method in ("annualised", "drawn")
+    )
+    for other in others:
+        assert other.swap.rate == first.swap.rate
+        for name, values in first.arrays.items():
+            np.testing.assert_array_equal(other.arrays[name], values, err_msg=name)
+
+
+def test_a_main_home_bought_at_another_price_stops_the_annualised_swap(tmp_path):
+    prices = BUYERS["property_purchased"] * 350_000.0
+    with pytest.raises(ValueError, match="must be its value"):
+        swap_buyers(
+            tmp_path / "buyers.h5", BUYERS.assign(main_residential_property_purchased=prices)
+        )
+
+
+def test_the_reform_covers_every_residential_bracket():
+    from policyengine_uk.system import system
+
+    residential = system.parameters.gov.hmrc.stamp_duty.residential
+    for scale, count in _RESIDENTIAL_SCALES.items():
+        node = residential
+        for part in scale.split("."):
+            node = getattr(node, part)
+        assert len(node.brackets) == count, scale
+
+
+def test_abolishing_council_tax_keeps_the_welsh_energy_payment(tmp_path):
+    # Band F, so the £100 comes only through Council Tax Reduction. policyengine-uk
+    # before 3.12.3 stopped it with council tax, which stopped the run.
+    path = write(
+        tmp_path / "reduction.h5",
+        BUYERS.assign(council_tax_band="F"),
+        people=BUYER_PEOPLE.assign(employment_income=[60_000.0] * 5 + [0.0] + [60_000.0] * 2),
+        year=2026,
+        would_claim_council_tax_reduction=True,
+        would_claim_uc=False,
+    )
+    result = simulate(release_of(path), SCENARIOS["A"], year=2026)
+    assert result.arrays["council_tax"][5] == 0  # The reduction covers the whole bill.
+    assert run(path, year=2026).calculate("household_energy_payment")[5] == 100
+    assert result.closed_form_gap < 0.01

@@ -13,6 +13,7 @@ import pandas as pd
 from . import release as release_module
 from .constituency import build_internal_table
 from .release import CONSTITUENCY_NAMES_ROLE, VerifiedRelease, load_manifest, verify
+from .sdlt import DEFAULT_SDLT_METHOD
 from .simulate import DEFAULT_NORTHERN_IRELAND, Engine, PolicyEngineUKEngine, simulate
 from .swap import DEFAULT_LAND_VARIABLE, LAND_BASE_DESCRIPTIONS, get_scenario
 
@@ -90,6 +91,8 @@ def run(
     land_variable: str = DEFAULT_LAND_VARIABLE,
     northern_ireland: str = DEFAULT_NORTHERN_IRELAND,
     home_land_factor: float = 1.0,
+    sdlt_method: str = DEFAULT_SDLT_METHOD,
+    allow_sdlt_gap: bool = False,
     engine: Engine | None = None,
     version_lookup: Callable[[str], str | None] | None = None,
     built_at: str | None = None,
@@ -113,6 +116,8 @@ def run(
         land_variable=land_variable,
         northern_ireland=northern_ireland,
         home_land_factor=home_land_factor,
+        sdlt_method=sdlt_method,
+        allow_sdlt_gap=allow_sdlt_gap,
     )
     rows = build_internal_table(result.arrays, constituency_names=names)
 
@@ -132,10 +137,16 @@ def run(
         "land_base_description": LAND_BASE_DESCRIPTIONS[land_variable],
         "closed_form_gap_gbp": result.closed_form_gap,
     }
+    if result.sdlt_method:
+        header["sdlt_method"] = result.sdlt_method
+    if result.main_home_sdlt_totals:
+        header["main_home_sdlt_totals_gbp"] = result.main_home_sdlt_totals
     output_dir.mkdir(parents=True, exist_ok=True)
     parts = [manifest.release, swap_scenario.id, year, land_variable]
     if home_land_factor != 1:
         parts.append(f"homes-x{home_land_factor}")
+    if result.sdlt_method:
+        parts.append(f"sdlt-{result.sdlt_method}")
     stem = _stem(*parts)
     table_path = output_dir / f"{stem}.table.json"
     table_path.write_text(json.dumps({**header, "rows": rows}, indent=2) + "\n")
