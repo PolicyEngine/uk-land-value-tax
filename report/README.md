@@ -128,7 +128,8 @@ python report/from_release.py out/ report/results/draft.json --route-b out-route
 `results.meta.json` and, with a deferral design, `transitions.csv`. The second
 folder is the same run with a lower `--home-land-factor`. The script copies
 published figures only, so a withheld figure stays withheld. It stops if a file
-doesn't match its hash, or if the two runs differ in anything but the factor.
+doesn't match its hash, or if the two runs differ in release, versions, year,
+coverage, land measure or stamp duty method.
 
 It fills the household tables, the tax rates and the seat counts. Everything
 else, such as the land totals and the sensitivities, comes from other work. The
