@@ -289,6 +289,58 @@ def _spread(ratio: pd.Series) -> dict[str, float]:
     }
 
 
+def _partial_rank_correlation(
+    left: pd.Series, right: pd.Series, given: pd.Series
+) -> float:
+    """Spearman's correlation of two columns among places alike on a third."""
+    both = rank_correlation(left, right)
+    one, two = rank_correlation(left, given), rank_correlation(right, given)
+    return float((both - one * two) / np.sqrt((1 - one**2) * (1 - two**2)))
+
+
+def _at_tpa_land_share(table: pd.DataFrame) -> dict[str, float]:
+    """A rough test of how much the national level explains.
+
+    Every authority's building value is raised or cut by one factor, with land
+    stopped at zero, until England's land share is TPA's.
+    """
+    value = table["home_value_gbp"]
+    building = value - table["land_value_gbp"]
+    target = table["tpa_land_value_gbp"].sum() / table["tpa_home_value_gbp"].sum()
+
+    def land(factor: float) -> pd.Series:
+        return (value - factor * building).clip(lower=0)
+
+    low, high = 0.0, 1.0
+    while land(high).sum() / value.sum() > target:
+        high *= 2
+    for _ in range(100):
+        middle = (low + high) / 2
+        if land(middle).sum() / value.sum() > target:
+            low = middle
+        else:
+            high = middle
+
+    def over_tpa(area: pd.Series) -> pd.Series:
+        return _over(area / table["dwellings"], table["tpa_land_per_dwelling_gbp"])
+
+    # Authorities with no land left have a rank but no logarithm.
+    ratio = over_tpa(land(high))
+    before, after = (
+        np.log(each.where(each > 0))
+        for each in (over_tpa(table["land_value_gbp"]), ratio)
+    )
+    spread = [each.quantile(0.9) - each.quantile(0.1) for each in (before, after)]
+    return {
+        "building_value_factor": high,
+        "rank_correlation_of_ratio_with_home_value": rank_correlation(
+            ratio, table["home_value_per_dwelling_gbp"]
+        ),
+        "fall_in_log_ratio_p10_to_p90": float(1 - spread[1] / spread[0]),
+        "fall_in_log_ratio_standard_deviation": float(1 - after.std() / before.std()),
+    }
+
+
 def _against_tpa(
     land: pd.Series, value: pd.Series, table: pd.DataFrame
 ) -> dict[str, Any]:
@@ -377,6 +429,17 @@ def summarise(source: ld.LandSource, table: pd.DataFrame) -> dict[str, Any]:
                 "social_rented_share",
             )
         },
+        "partial_rank_correlation_with_social_rented_share_given_home_value": (
+            _partial_rank_correlation(
+                relative,
+                table["social_rented_share"],
+                table["home_value_per_dwelling_gbp"],
+            )
+        ),
+        "rank_correlation_home_value_per_dwelling_with_tpa_land_share": rank_correlation(
+            table["home_value_per_dwelling_gbp"], table["tpa_land_share"]
+        ),
+        "at_tpa_land_share": _at_tpa_land_share(table),
         "england_land_in_a_different_authority_percent": float(points.abs().sum() / 2),
         "prices_moved_to_tpa_date": later
         | {

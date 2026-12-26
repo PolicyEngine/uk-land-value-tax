@@ -8,6 +8,7 @@ import hashlib
 import io
 import json
 
+import numpy as np
 import pandas as pd
 import pytest
 from hypothesis import given
@@ -190,6 +191,32 @@ def test_summary():
     assert result["england_land_in_a_different_authority_percent"] == pytest.approx(
         50 * sum(map(abs, shares))
     )
+
+
+def test_the_level_test_brings_england_to_tpas_land_share():
+    # Home values are 10,000 and buildings 4,500. TPA's land share is 40%, so
+    # buildings must be 6,000, and no authority runs out of land.
+    result = summary()["at_tpa_land_share"]
+    assert result["building_value_factor"] == pytest.approx(4 / 3)
+    # Land over TPA's, per home: 0.93, 2.22, 1.5 and 1.13. Home values rank 2.5, 2.5, 1, 4.
+    assert result["rank_correlation_of_ratio_with_home_value"] == pytest.approx(
+        -1.5 / np.sqrt(5 * 4.5)
+    )
+    ratios = np.log([[1.2, 10 / 3, 3, 1.35], [14 / 15, 20 / 9, 1.5, 17 / 15]])
+    before, after = ratios
+    assert result["fall_in_log_ratio_standard_deviation"] == pytest.approx(
+        1 - after.std() / before.std()
+    )
+    low, high = np.quantile(ratios, [0.1, 0.9], axis=1)
+    assert result["fall_in_log_ratio_p10_to_p90"] == pytest.approx(
+        1 - (high - low)[1] / (high - low)[0]
+    )
+
+
+def test_partial_rank_correlation():
+    left, right, given = map(pd.Series, ([1, 2, 3, 4], [2, 1, 4, 3], [1, 3, 2, 4]))
+    # Rank correlations are 0.6, 0.8 and 0, so nothing is explained by the third.
+    assert cc._partial_rank_correlation(left, right, given) == pytest.approx(1.0)
 
 
 def test_moving_prices_leaves_building_values_alone():

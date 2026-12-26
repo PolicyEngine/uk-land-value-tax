@@ -6,7 +6,7 @@
 
 - Both files cover the same 296 English local authorities.
 - Microcosm's land value per home is 1.54 times TPA's across England. That gap is mostly a matter of definition: each model fixes its national level differently. TPA scales home values to a total and land to a share of it. Microcosm keeps its home values and scales buildings to an ONS total.
-- The two put authorities in nearly the same order (rank correlation 0.98 for land per home, 0.96 for land's share of home value). This isn't independent confirmation. Microcosm takes its building costs per m² and regional cost factors from TPA, and both use the same sales, price index and home counts. Ranking authorities by Microcosm's home values alone already gives 0.945 against TPA's land shares, so the 0.96 says little about the land method.
+- The two put authorities in nearly the same order (rank correlation 0.98 for land per home, 0.96 for land's share of home value). This isn't independent confirmation. Microcosm takes its building costs per m² and regional cost factors from TPA, and both use the same sales, price index and source of home counts. Ranking authorities by Microcosm's home values alone already gives 0.945 against TPA's land shares, so the 0.96 says little about the land method.
 - The ratio varies by place. It is between 1.1 and 1.2 in several high-value areas and above 3 in some low-value ones. Nearly all of that variation is in land's share of home value, not in home values.
 
 ## The two sources
@@ -104,6 +104,6 @@ Microcosm's own notes already record the 0.956 rank correlation for land's share
 uv run uk-land-value-tax-tpa-cross-check --output-dir out/tpa
 ```
 
-The command downloads three public files and stops if any of them differs from its pinned sha256. `--microcosm`, `--tpa` and `--prices` take local copies instead. It writes one row per authority (`tpa_comparison.csv`), the England figures, correlations and settings (`tpa_summary.json`) and the tables (`tpa_tables.md`). It runs none of TPA's code, and this repository holds no copy of TPA's files.
+The command downloads three public files and stops if any of them differs from its pinned sha256. `--microcosm`, `--tpa` and `--prices` take local copies instead. It writes one row per authority (`tpa_comparison.csv`), the England figures, correlations, settings and the rough test at TPA's land share (`tpa_summary.json`) and the tables (`tpa_tables.md`). It runs none of TPA's code, and this repository holds no copy of TPA's files.
 
 House price data: HM Land Registry, © Crown copyright and database right 2026, under the Open Government Licence v3.0.
