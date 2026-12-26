@@ -5,8 +5,9 @@
 Reads results.csv, results.meta.json and, if there, transitions.csv. It copies
 published figures only and calculates nothing from households. ``--land`` adds
 nine figures on land under homes from Microcosm's file for local authorities,
-and ``--land-provenance`` its count of private homes. Figures none of these hold
-keep the value in ``--base``, and are listed at the end.
+and ``--land-provenance`` its count of private homes. ``--comparisons`` sets that
+land against public totals. Figures none of these hold keep the value in
+``--base``, and are listed at the end.
 See report/README.md.
 """
 
@@ -17,6 +18,7 @@ import copy
 import csv
 import hashlib
 import json
+import math
 import statistics
 import sys
 from pathlib import Path
@@ -76,6 +78,7 @@ SWAPS = {COUNCIL_TAX: "Council tax", WITH_SDLT: "Council tax and residential SDL
 
 
 LAND_KIND = "uk_la_land_shares"
+COMPARISONS_KIND = "uk_lvt_comparison_sources"
 # The report describes this lower level and this deferral design. Change them with its text.
 ROUTE_B_FACTOR = 0.933
 DEFERRAL_RULE = {
@@ -225,9 +228,75 @@ def private_homes(provenance: dict, land: dict) -> int:
     return round(private)
 
 
+def comparison_figures(sources: dict, land: dict, provenance: dict) -> dict[str, dict]:
+    """Land under homes against public totals, each with its edition and basis.
+
+    Microcosm's record gives the land by tenure and the new homes sold. It also
+    keeps the ONS figures it read, which must be the ones in ``sources``.
+    """
+    if sources.get("kind") != COMPARISONS_KIND or sources.get("schema_version") != 1:
+        raise mm.ResultsError(f"--comparisons needs a {COMPARISONS_KIND} file, version 1")
+    sheet, later = sources["balance_sheet"], sources["later_balance_sheet"]
+    dwellings, prices, homes = sources["dwellings_land"], sources["house_prices"], sources["homes"]
+    everyone, households = (sheet["series"][name]["value"] * 1e6 for name in ("E44R", "E44N"))
+    growth = statistics.fmean(prices["months_of_2024"]) / prices["december_2021"]
+    carried = dwellings["value"] * growth * 1e12
+    total = sum(land["variants"]["central"]["land"])
+    try:
+        recorded = provenance["also_recorded"]
+        ons = recorded["land_against_ons"]["ons"]
+        ours, new_homes = recorded["land_against_ons"]["by_target"]["a"], recorded["new_build_like_for_like"]
+        pairs = {
+            "land under homes": (ours["all_tenures"], total),
+            "E44R": (ons["e44r_uk_land_end_2024"], everyone),
+            "E44N": (ons["e44n_uk_households_land_end_2024"], households),
+            "land under UK dwellings": (ons["land_underlying_uk_dwellings_at_basis"], carried),
+        }
+        owned = ours["owner_occupied"]
+        correlation, ratio = new_homes["rank_correlation"], new_homes["median_ratio"]
+        compared = new_homes["authorities_compared"]
+    except (KeyError, TypeError):
+        raise mm.ResultsError("--comparisons needs Microcosm's own comparisons in --land-provenance") from None
+    if differ := [name for name, pair in pairs.items() if not math.isclose(*pair, rel_tol=1e-9)]:
+        raise mm.ResultsError(f"Microcosm's record has another figure for {', '.join(differ)}")
+
+    share = homes["england_and_wales"]["value"] / sum(each["value"] for each in homes.values())
+    counted = homes["england_and_wales"]["reference"]
+    ours_basis = f"Ours: England and Wales, homes at {counted}, average 2024 prices, route (a)"
+
+    def percentage(part: float, series: str) -> dict:
+        value, updated = (100 * part / (each["series"][series]["value"] * 1e6) for each in (sheet, later))
+        return {"value": value, "basis": (
+            f"{ours_basis}. ONS {series}: {sheet['basis']}, {sheet['edition']}, released {sheet['released']}. "
+            f"On the {later['edition']}, released {later['released']}: {updated:.1f}. "
+            f"Against {share:.4f} of the total, England and Wales's share of UK homes: {value / share:.1f}"
+        )}
+
+    def gap(whole: float) -> float:
+        return 100 * (total / whole - 1)
+
+    # Half the last printed digit, either way.
+    low, high = (gap(carried * (1 + sign * dwellings["printed_to"] / 2 / dwellings["value"])) for sign in (1, -1))
+    owner = percentage(owned, "E44N")
+    owner["basis"] += ". Owner-occupied land is private land times each authority's Census 2021 share of owners"
+    new_basis = f"{compared} authorities in England. {sources['new_homes']['basis']}"
+    return {
+        "resLandHomesPctAllLand": percentage(total, "E44R"),
+        "resLandOwnerPctHouseholdSector": owner,
+        # ONS rounds this total, so a decimal place would claim too much.
+        "resLandHomesGapOnsDwellings": {"value": gap(carried), "decimals": 0, "basis": (
+            f"{ours_basis}. ONS: {dwellings['basis']}, {dwellings['edition']}, carried to average 2024 prices by the "
+            f"{prices['series']}, {prices['edition']}. Its rounding puts the gap between {low:.1f} and {high:.1f}. "
+            f"Against {share:.4f} of the total, England and Wales's share of UK homes: {gap(carried * share):.1f}"
+        )},
+        "resLandNewBuildRankCorr": {"value": correlation, "basis": new_basis},
+        "resLandNewBuildRatio": {"value": ratio, "basis": new_basis},
+    }
+
+
 def fill(
     base: dict, release: Release, route_b: Release | None = None, land: dict | None = None,
-    provenance: dict | None = None,
+    provenance: dict | None = None, comparisons: dict | None = None,
 ) -> tuple[dict, list[str]]:
     """The results file, and the names of the figures the release can't give."""
     meta = release.meta
@@ -324,6 +393,12 @@ def fill(
             number(name, value)
         if provenance:
             number("resHomesPrivate", private_homes(provenance, land))
+        if comparisons:
+            # The stub's descriptions, so that filling a filled file doesn't repeat the basis.
+            stub = json.loads(mm.DEFAULT_INPUT.read_text())["values"]
+            for name, each in comparison_figures(comparisons, land, provenance or {}).items():
+                basis = each.pop("basis")
+                put(name, {**stub[name], **each, "description": f"{stub[name]['description']}. {basis}."})
 
     # A figure from another build must not pass under this build's stamp.
     if (kept - given) and (base["stamp"] != stamp or base["illustrative"] != meta["illustrative"]):
@@ -340,17 +415,22 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--route-b", type=Path, help="The same run with a lower --home-land-factor.")
     parser.add_argument("--land", type=Path, help="Microcosm's la_land_shares.json, at the run's land commit.")
     parser.add_argument("--land-provenance", type=Path, help="stock_cells.provenance.json, from the same folder.")
+    parser.add_argument("--comparisons", type=Path, help="Public totals: report/comparison_sources.json.")
     parser.add_argument("--base", type=Path, default=mm.DEFAULT_INPUT, help="Where other figures come from.")
     args = parser.parse_args(argv)
     if args.land_provenance and not args.land:
         parser.error("--land-provenance needs --land")
+    if args.comparisons and not args.land_provenance:
+        parser.error("--comparisons needs --land-provenance")
     try:
         base = json.loads(args.base.read_text())
         route_b = Release(args.route_b) if args.route_b else None
-        sources = {"Land file": args.land, "Its provenance": args.land_provenance}
+        sources = {
+            "Land file": args.land, "Its provenance": args.land_provenance, "Comparison sources": args.comparisons,
+        }
         read = {name: path.read_bytes() for name, path in sources.items() if path}
-        land, provenance = (json.loads(read[name]) if name in read else None for name in sources)
-        data, missing = fill(base, Release(args.release), route_b, land, provenance)
+        land, provenance, comparisons = (json.loads(read[name]) if name in read else None for name in sources)
+        data, missing = fill(base, Release(args.release), route_b, land, provenance, comparisons)
         for name, each in read.items():
             data["description"] += f" {name} sha256: {hashlib.sha256(each).hexdigest()}."
         raw = (json.dumps(data, indent=2, allow_nan=False, ensure_ascii=False) + "\n").encode()

@@ -1,0 +1,108 @@
+{
+  "kind": "uk_lvt_comparison_sources",
+  "schema_version": 1,
+  "description": "Public totals that report/from_release.py compares with land under homes. Each was read at its publisher on 26 December 2026. Each chronicle entry is a folder in PolicyEngine/chronicle at commit d2dfea8d793ab916503379f12f250209f02afe49, and pins the same file.",
+  "balance_sheet": {
+    "edition": "2025 edition",
+    "released": "2025-12-18",
+    "basis": "UK, end of 2024, current prices",
+    "unit": "GBP million",
+    "url": "https://www.ons.gov.uk/file?uri=/economy/nationalaccounts/uksectoraccounts/datasets/thenationalbalancesheetestimates/current/previous/v12/nbsreferencetables2025.xlsx",
+    "sha256": "8bec0fbbaf474c76daf721100f1cbda6bda57957ff370f85d36fca4e310d3a79",
+    "chronicle": "db/data/ons/national_balance_sheet_land_2025",
+    "series": {
+      "E44R": {
+        "title": "Land, whole economy",
+        "value": 7117771,
+        "url": "https://www.ons.gov.uk/economy/grossdomesticproductgdp/timeseries/e44r/nbs/previous/v15"
+      },
+      "E44N": {
+        "title": "Land, households",
+        "value": 4559831,
+        "url": "https://www.ons.gov.uk/economy/grossdomesticproductgdp/timeseries/e44n/nbs/previous/v15"
+      }
+    }
+  },
+  "later_balance_sheet": {
+    "edition": "2026 edition",
+    "released": "2026-12-18",
+    "basis": "UK, end of 2024, current prices",
+    "unit": "GBP million",
+    "url": "https://www.ons.gov.uk/file?uri=/economy/nationalaccounts/uksectoraccounts/datasets/thenationalbalancesheetestimates/current/nbsreferencetables2026.xlsx",
+    "sha256": "4dcb54c38c77a802e5fa745b56467db20816b4842bd71830fd665ffa1b04a14b",
+    "chronicle": null,
+    "series": {
+      "E44R": {
+        "title": "Land, whole economy",
+        "value": 6899276,
+        "url": "https://www.ons.gov.uk/economy/grossdomesticproductgdp/timeseries/e44r/nbs"
+      },
+      "E44N": {
+        "title": "Land, households",
+        "value": 4475839,
+        "url": "https://www.ons.gov.uk/economy/grossdomesticproductgdp/timeseries/e44n/nbs"
+      }
+    }
+  },
+  "dwellings_land": {
+    "series": "Figure 1, land underlying dwellings",
+    "edition": "article of 27 June 2022",
+    "released": "2022-06-27",
+    "basis": "UK, end of 2021, current prices",
+    "unit": "GBP trillion",
+    "value": 5.9,
+    "printed_to": 0.1,
+    "page": "https://www.ons.gov.uk/economy/nationalaccounts/uksectoraccounts/articles/improvingestimatesoflandunderlyingotherbuildingsandstructuresinthenationalbalancesheetuk/2022",
+    "url": "https://www.ons.gov.uk/generator?uri=/economy/nationalaccounts/uksectoraccounts/articles/improvingestimatesoflandunderlyingotherbuildingsandstructuresinthenationalbalancesheetuk/2022/58c34c2c&format=csv",
+    "sha256": "1b99e4f94383d5aa39d4829454cfc12bc6f46dc58ad54c9bafcf9614cfc2fd0f",
+    "chronicle": "db/data/ons/land_underlying_buildings_2022"
+  },
+  "house_prices": {
+    "series": "UK House Price Index, United Kingdom, all dwellings",
+    "edition": "July 2026 release",
+    "released": "2026-09-16",
+    "unit": "index, January 2023 = 100",
+    "december_2021": 94.0,
+    "months_of_2024": [98.1, 97.6, 97.8, 98.3, 99.1, 99.5, 100.6, 101.6, 101.5, 101.7, 101.4, 101.2],
+    "url": "https://publicdata.landregistry.gov.uk/market-trend-data/house-price-index-data/UK-HPI-full-file-2026-07.csv",
+    "sha256": "654a541934ba7b393a741e23bc0c6fb668690f562feb8a7b4fff62d653fd6607",
+    "chronicle": "db/data/hmlr/uk_hpi_full_file_july_2026"
+  },
+  "new_homes": {
+    "series": "MHCLG, Land value estimates for policy appraisal 2023: value per hectare over homes per hectare",
+    "released": "2026-03-16",
+    "basis": "Ours is the mean for homes first sold as new since 2015 and not sold again, at average 2024 prices, route (a). MHCLG's is its value per hectare over homes per hectare (minimum value applied, medium density, median new-build price) at 1 October 2023, published 16 March 2026",
+    "url": "https://www.gov.uk/government/publications/land-value-estimates-for-policy-appraisal-2023",
+    "chronicle": null
+  },
+  "homes": {
+    "england_and_wales": {
+      "title": "Valuation Office, Council Tax stock of properties 2026, CTSOP1.1, all properties",
+      "released": "2026-09-24",
+      "reference": "31 March 2026",
+      "unit": "homes",
+      "value": 27438780,
+      "url": "https://assets.publishing.service.gov.uk/media/6ab25147a9c3d267bcccecc1/CTSOP_1_1.zip",
+      "sha256": "a59b842ae151513aef295b5f9bfe61f99dbfe4fd1e3054010a2c6fb14c6628ae",
+      "chronicle": "db/data/voa/ctsop1_1_lsoa_2026"
+    },
+    "scotland": {
+      "title": "Scottish Government, CTAXBASE 2025, chargeable dwellings",
+      "reference": "September 2025",
+      "unit": "homes",
+      "value": 2623149,
+      "url": "https://www.gov.scot/binaries/content/documents/govscot/publications/statistics/2019/04/council-tax-datasets/documents/number-of-chargeable-dwellings/chargeable-dwellings---september-2025-data/chargeable-dwellings---september-2025-data/govscot%3Adocument/CTAXBASE%2B2025%2B-%2BTables%2B-%2BChargeable%2BDwellings.xlsx",
+      "sha256": "8e431837aa37ee298c9a2b9b010b8ecbc7e3a817573a3a84f6251e6db00a591f",
+      "chronicle": "db/data/scotgov/council_tax_bands_2025"
+    },
+    "northern_ireland": {
+      "title": "Land & Property Services, housing stock tables 2008 to 2026",
+      "reference": "1 April 2026",
+      "unit": "homes",
+      "value": 848541,
+      "url": "https://www.finance-ni.gov.uk/sites/default/files/2026-06/Housing%20Stock%20Tables%202008%20-%202026.xlsx",
+      "sha256": "c67ace8778614bbbcc7320737269a555372a5575898c630988f4ed3b9443c4e0",
+      "chronicle": "db/data/lps/housing_stock_lgd_2026"
+    }
+  }
+}
