@@ -600,7 +600,7 @@ def _stamp_text(data: dict, digest: str) -> str:
 
 def report_macro_names(report_dir: Path = REPORT_DIR) -> set[str] | None:
     """The result macros the report uses, or None if its source is not there."""
-    sources = [report_dir / "main.tex", *sorted((report_dir / "sections").glob("*.tex"))]
+    sources = [report_dir / "main.tex", *report_dir.glob("bibliography.tex"), *sorted((report_dir / "sections").glob("*.tex"))]
     if not sources[0].is_file():
         return None
     return {name for path in sources for name in MACRO_USE_RE.findall(path.read_text(encoding="utf-8"))}

@@ -37,8 +37,10 @@
 % the few sourced figures and thresholds in the text, with a reason for each.
 \input{results/macros}
 
-% An illustrative results file puts a banner on every page.
-\newcommand{\illustrativebanner}{\ifresultsillustrative{\color{todocolor}\small\sffamily Illustrative data}\fi}
+% An illustrative results file puts a banner on every page. So does a missing
+% release record, which only the person approving a release adds.
+\newcommand{\illustrativebanner}{{\color{todocolor}\small\sffamily
+  \ifresultsillustrative Illustrative data\else\IfFileExists{release.json}{}{Not approved for release}\fi}}
 \setlength{\headheight}{14pt}
 \pagestyle{fancy}
 \fancyhf{}
