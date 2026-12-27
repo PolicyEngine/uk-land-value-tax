@@ -21,6 +21,7 @@ import json
 import math
 import statistics
 import sys
+from datetime import date
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -267,7 +268,12 @@ def comparison_figures(sources: dict, land: dict, provenance: dict) -> dict[str,
             "E44R": (ons["e44r_uk_land_end_2024"], everyone),
             "E44N": (ons["e44n_uk_households_land_end_2024"], households),
             "land under UK dwellings": (ons["land_underlying_uk_dwellings_at_basis"], carried),
+            **{
+                f"homes in {nation.replace('_', ' ').title()}": (provenance["level"]["uk_split"][nation], each["value"])
+                for nation, each in homes.items()
+            },
         }
+        counted_on = date.fromisoformat(provenance["stock_date"])
         owned = ours["owner_occupied"]
         correlation, ratio = new_homes["rank_correlation"], new_homes["median_ratio"]
         compared = new_homes["authorities_compared"]
@@ -278,6 +284,8 @@ def comparison_figures(sources: dict, land: dict, provenance: dict) -> dict[str,
 
     share = homes["england_and_wales"]["value"] / sum(each["value"] for each in homes.values())
     counted = homes["england_and_wales"]["reference"]
+    if counted != f"{counted_on.day} {counted_on:%B %Y}":
+        raise mm.ResultsError(f"Microcosm counted homes on {counted_on}, not on {counted}")
     ours_basis = f"Ours: England and Wales, homes at {counted}, average 2024 prices, route (a)"
 
     def percentage(part: float, series: str) -> dict:

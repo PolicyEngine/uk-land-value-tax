@@ -326,11 +326,13 @@ def invented_comparisons():
         sources[sheet]["series"]["E44R"]["value"] = land
         sources[sheet]["series"]["E44N"]["value"] = households
     sources["dwellings_land"].update(value=2.5, printed_to=0.1)
-    sources["house_prices"].update(december_2021=100.0, months_of_2024=[110.0] * 6 + [130.0] * 6)
-    for nation, homes in (("england_and_wales", 80), ("scotland", 15), ("northern_ireland", 5)):
+    sources["house_prices"].update(december_2021=100.0, months_of_2024=[110.0] * 7 + [134.0] * 5)
+    counts = {"england_and_wales": 80, "scotland": 15, "northern_ireland": 5}
+    for nation, homes in counts.items():
         sources["homes"][nation]["value"] = homes
     # Of the four trillion under homes, owners hold three.
-    provenance = {**invented_provenance(), "also_recorded": {
+    level = {"level": {"uk_split": counts}, "stock_date": "2026-03-31"}
+    provenance = {**invented_provenance(), **level, "also_recorded": {
         "land_against_ons": {
             "by_target": {"a": {"all_tenures": 4e12, "owner_occupied": 3e12}},
             "ons": {"e44r_uk_land_end_2024": 8e12, "e44n_uk_households_land_end_2024": 4e12,
@@ -377,6 +379,8 @@ def test_comparisons_with_public_totals(tmp_path):
     (lambda sources, record: sources["balance_sheet"]["series"]["E44R"].update(value=7e6), "another figure for E44R$"),
     (lambda sources, record: sources["house_prices"].update(december_2021=99.0), "another figure for land under UK"),
     (lambda sources, record: record["land_against_ons"]["by_target"]["a"].update(all_tenures=5e12), "land under homes$"),
+    (lambda sources, record: sources["homes"]["scotland"].update(value=99), "another figure for homes in Scotland$"),
+    (lambda sources, record: sources["homes"]["england_and_wales"].update(reference="1 January 1900"), "counted homes on"),
     (lambda sources, record: record.pop("new_build_like_for_like"), "own comparisons in --land-provenance"),
 ])
 def test_comparisons_need_the_figures_microcosm_used(change, message):
