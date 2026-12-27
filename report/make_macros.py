@@ -566,7 +566,7 @@ def drawn_buyer_shares(data: dict) -> list[str]:
     found = []
     for name, spec in data["values"].items():
         rows = spec.get("rows", [])
-        if name.startswith(("resSeatsMostBetterSdlt", "resSeatsHalfBetterSdlt")):
+        if name.startswith(("resSeatsMostBetterSdlt", "resSeatsHalfBetterSdlt", "resSeatsShareWithheldSdlt")):
             if spec.get("value") is not None:
                 found.append(name)
         elif name.startswith("resTabUK"):

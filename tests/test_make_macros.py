@@ -709,6 +709,9 @@ def test_second_swap_shares_need_the_annualised_method():
     values = {
         "resSeatsMostBetter": {"format": "count", "value": 1},
         "resSeatsMostBetterSdltRouteB": {"format": "count", "value": 1},
+        "resSeatsHalfBetterSdlt": {"format": "count", "value": 1},
+        "resSeatsShareWithheld": {"format": "count", "value": 1},
+        "resSeatsShareWithheldSdlt": {"format": "count", "value": 1},
         "resTabUK": {"kind": "table", "columns": columns, "rows": [
             {"label": "Council tax", "values": cells(0.3, 0.3, 0.4)}, {"label": "Both", "values": cells(0.3, 0.3, 0.4)}]},
         "resTabUKRouteB": {"kind": "table", "columns": columns, "rows": [
@@ -722,7 +725,10 @@ def test_second_swap_shares_need_the_annualised_method():
     data = synthetic_final_results(**values)
     assert mm.drawn_buyer_shares(data) == []
     data["sdlt_method"] = "drawn"
-    assert mm.drawn_buyer_shares(data) == ["resSeatsMostBetterSdltRouteB", "resTabUK", "resTabRegionSdlt"]
+    assert mm.drawn_buyer_shares(data) == [
+        "resSeatsMostBetterSdltRouteB", "resSeatsHalfBetterSdlt", "resSeatsShareWithheldSdlt", "resTabUK",
+        "resTabRegionSdlt",
+    ]
 
 
 def test_switching_households_cannot_pass_the_total():
