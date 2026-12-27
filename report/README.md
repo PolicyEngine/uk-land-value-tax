@@ -140,11 +140,25 @@ It fills the household tables, the tax rates and the seat counts. Add `--land`
 with Microcosm's `la_land_shares.json` for nine figures on land under homes, and
 `--land-provenance` with the `stock_cells.provenance.json` beside it for the
 number of private homes. Take both from the release's `land_dataset_commit`,
-because the script can't check which commit they came from. The rest, such as
-the revenue totals and the sensitivities, comes from other work. The script
-lists what is still empty. `--base` takes a results file that already has those
-figures, and refuses one made for a different release. It never takes from that
-file a figure the script itself can fill, so give every input in one command.
+because the script can't check which commit they came from.
+
+With both, add `--comparisons report/comparison_sources.json` to compare that
+land with public totals. It fills five figures: land under homes against UK
+land, owner-occupied land against households' land, the gap to the ONS's land
+under UK dwellings, and two for land per new home. The file pins each public
+figure with its edition, date, address and checksum. Each filled figure's
+description gives its edition and basis. The script stops if the ONS figures
+in Microcosm's provenance differ from the pinned ones. To move to a new edition,
+rebuild Microcosm's files on it first, then update the pins and the text.
+Households' land as a percentage of `E44N` stays empty. It needs the part of
+rented land that household landlords hold, which comes from the survey-based
+build and is in none of Microcosm's public files.
+
+The rest, such as the revenue totals and the sensitivities, comes from other
+work. The script lists what is still empty. `--base` takes a results file that
+already has those figures, and refuses one made for a different release.
+It never takes from that file a figure the script itself can fill, so give every
+input in one command.
 
 A run on real households gives a file marked as not illustrative.
 `make_macros.py` refuses it until every figure is there and the text describes
