@@ -636,7 +636,7 @@ INVENTED = {
     "resCtRateRouteB": 4, "resCtSdltRateRouteB": 5, "resSensCostHighRate": 2,
     "resValueHomesEW": 4, "resLandHomesEW": 2, "resLandValueRatio": 0.5, "resLandHomesEWRouteB": 1,
     "resLandHouseholdPctSector": 120, "resLandHouseholdPctSectorRouteB": 110,
-    "resSeatsPublished": 1, "resSeatsWithheld": 631, "resSeatMeanChangeHigh": 2,
+    "resSeatsPublished": 1, "resSeatsWithheld": 631, "resSeatMeanChangeHigh": 2, "resCtRateMhclg": 2,
 }
 
 
@@ -665,6 +665,9 @@ def test_figures_that_agree_pass_and_every_check_is_exercised():
     ({"resLandValueRatio": 0.6}, "resLandHomesEW does not equal resLandValueRatio"),
     ({"resSeatsWithheld": 630}, "add up to 631, not the 632 modelled"),
     ({"resSeatsMostBetter": 600, "resSeatsHalfBetter": 3, "resSeatsShareWithheld": 30}, "add up to 633, more than"),
+    ({"resSeatsMostBetterMhclg": 600, "resSeatsHalfBetterMhclg": 3, "resSeatsShareWithheldMhclg": 30}, "add up to 633, more than"),
+    ({"resSeatsComparedMhclg": 600, "resSeatsNotComparedMhclg": 33}, "add up to 633, more than"),
+    ({"resCtRateMhclg": 2.1}, "resCtRateMhclg does not equal resCtRate"),
     *(({low: INVENTED.get(high, 1)} if isinstance(low, str) else {high: low},
        f"{low} is not below {high}, but the text says") for low, high, _ in mm.ORDER),
 ])

@@ -6,8 +6,8 @@ Reads results.csv, results.meta.json and, if there, transitions.csv. It copies
 published figures only and calculates nothing from households. ``--land`` adds
 nine figures on land under homes from Microcosm's file for local authorities,
 and ``--land-provenance`` its count of private homes. ``--comparisons`` sets that
-land against public totals. Figures none of these hold keep the value in
-``--base``, and are listed at the end.
+land against public totals. ``--mhclg`` takes the run on MHCLG's land pattern.
+Figures none of these hold keep the value in ``--base``, and are listed at the end.
 See report/README.md.
 """
 
@@ -91,7 +91,12 @@ OWNED = {
     "resLandValueRatio", "resLandMhclgRankCorr", "resLandTpaRankCorr", "resLandHomesEWRouteB", "resHomesPrivate",
     "resLandHomesPctAllLand", "resLandOwnerPctHouseholdSector", "resLandHomesGapOnsDwellings",
     "resLandNewBuildRankCorr", "resLandNewBuildRatio",
+    "resCtRateMhclg", "resSeatsMostBetterMhclg", "resSeatsHalfBetterMhclg", "resSeatsShareWithheldMhclg",
+    "resSeatsComparedMhclg", "resSeatsNotComparedMhclg", "resMhclgSeatRankCorr", "resMhclgSeatShift",
+    "resTabRegionMhclg",
 }
+# With fewer constituencies, the mean difference between two runs would say too much about each.
+MIN_SEATS_COMPARED = 10
 
 
 LAND_KIND = "uk_la_land_shares"
@@ -164,6 +169,31 @@ def _row(cells: dict, reform: str, level: str, code: str, label: str, columns) -
     return {"label": label, "area_code": code, "values": [_cell(cells[key]) for key in keys]}
 
 
+def _pattern_regions(mhclg: Release, release: Release, name: str, old: dict) -> dict:
+    """The region table on MHCLG's pattern, without what would undo the main run's withholding.
+
+    Wales and Scotland are the same in both runs. If one run withholds either to
+    protect another region and the other shows it, the hidden figure can be found
+    from the Great Britain total. Leave the column out then. Otherwise leave out
+    each figure that the main run withholds.
+    """
+    ids = mm.TABLES[name][1]
+    rows, main_rows = (
+        [_row(run.cells, COUNCIL_TAX, "region", code, label, ids) for code, label in REGIONS.items()]
+        for run in (mhclg, release)
+    )
+    hidden, main_hidden = (
+        [[cell["tier"] == "withheld" for cell in row["values"]] for row in each] for each in (rows, main_rows)
+    )
+    unmoved = [n for n, code in enumerate(REGIONS) if code[0] in "WS"]
+    for column in range(len(ids)):
+        whole = any(hidden[n][column] != main_hidden[n][column] for n in unmoved)
+        for row, main_row in zip(rows, main_hidden, strict=True):
+            if row["area_code"] != NI and (whole or main_row[column]):
+                row["values"][column] = {"tier": "withheld"}
+    return _table(name, rows, old)
+
+
 def _table(name: str, rows: list[dict], old: dict) -> dict:
     columns = [{"id": key, "unit": mm.COLUMNS[key][0]} for key in mm.TABLES[name][1]]
     return {"kind": "table", "description": old["description"], "columns": columns, "rows": rows}
@@ -188,6 +218,46 @@ def _most_gain(release: Release, reform: str) -> tuple[int, int, int]:
         raise mm.ResultsError("the published file needs a share gaining and a mean change for the same constituencies")
     shares = [float(row["value"]) for row in rows if row["tier"] != "withheld"]
     return sum(share > 0.5 for share in shares), shares.count(0.5), len(rows) - len(shares)
+
+
+def _seat_means(release: Release) -> dict[str, float | None]:
+    """Each seat's published mean change under the first swap, or None if withheld."""
+    return {
+        row["area_code"]: None if row["tier"] == "withheld" else float(row["value"])
+        for row in release.seats(COUNCIL_TAX, "average_change")
+    }
+
+
+def compare_seats(main: dict, other: dict) -> tuple[int, int, float | None, float | None]:
+    """English seats with a mean in both runs, the rest, their rank correlation and the mean absolute difference.
+
+    No land moves in Wales or Scotland and the tax rate is the same, so their seats would only add zeros.
+    """
+    if main.keys() != other.keys():
+        raise mm.ResultsError("the MHCLG run covers different constituencies")
+    england = [code for code in main if code.startswith("E14")]
+    pairs = [(main[code], other[code]) for code in england if None not in (main[code], other[code])]
+    correlation = shift = None
+    if len(pairs) >= MIN_SEATS_COMPARED:
+        shift = statistics.fmean(abs(new - old) for old, new in pairs)
+        try:
+            correlation = statistics.correlation(*zip(*pairs), method="ranked")
+        except statistics.StatisticsError:  # Every mean is the same in one run.
+            pass
+    return len(pairs), len(england) - len(pairs), correlation, shift
+
+
+def _check_same_run(other: Release, release: Release, name: str) -> None:
+    """Refuse a second run that differs from the main one in more than its land."""
+    same = ("microcosm_release", "engine", "land_dataset_commit", "northern_ireland", "illustrative",
+            "land_variable", "disclosure")
+    differ = [key for key in same if other.meta[key] != release.meta[key]]
+    if other.sdlt_method != release.sdlt_method:
+        differ.append("sdlt_method")
+    if other.scenarios[COUNCIL_TAX]["year"] != release.scenarios[COUNCIL_TAX]["year"]:
+        differ.append("year")
+    if differ:
+        raise mm.ResultsError(f"the {name} run differs in {', '.join(differ)}")
 
 
 def _largest(rows: list[dict]) -> list[dict]:
@@ -320,7 +390,7 @@ def comparison_figures(sources: dict, land: dict, provenance: dict) -> dict[str,
 
 def fill(
     base: dict, release: Release, route_b: Release | None = None, land: dict | None = None,
-    provenance: dict | None = None, comparisons: dict | None = None,
+    provenance: dict | None = None, comparisons: dict | None = None, mhclg: Release | None = None,
 ) -> tuple[dict, list[str]]:
     """The results file, and the names of the figures the release can't give."""
     meta = release.meta
@@ -400,14 +470,7 @@ def fill(
 
     runs = [("", release)]
     if route_b:
-        same = ("microcosm_release", "engine", "land_dataset_commit", "northern_ireland", "illustrative",
-                "land_variable")
-        if differ := [key for key in same if route_b.meta[key] != meta[key]]:
-            raise mm.ResultsError(f"the route (b) run differs in {', '.join(differ)}")
-        if route_b.sdlt_method != release.sdlt_method:
-            raise mm.ResultsError("the route (b) run differs in sdlt_method")
-        if route_b.scenarios[COUNCIL_TAX]["year"] != data["year"]:
-            raise mm.ResultsError("the route (b) run differs in year")
+        _check_same_run(route_b, release, "route (b)")
         if route_b.meta["home_land_factor"] != ROUTE_B_FACTOR:
             raise mm.ResultsError(f"the route (b) run needs a home land factor of {ROUTE_B_FACTOR}")
         data["description"] += f" Route (b) multiplies the land under homes by {ROUTE_B_FACTOR}. "
@@ -415,6 +478,9 @@ def fill(
         runs.append(("RouteB", route_b))
     if meta["home_land_factor"] != 1:
         raise mm.ResultsError("the main run needs a home land factor of 1, route (a)")
+    # Runs on the dataset's own land don't name a pattern.
+    if any(run.meta.get("land_pattern") for _, run in runs):
+        raise mm.ResultsError("a run on MHCLG's land pattern can only be given as --mhclg")
     for suffix, run in runs:
         number(f"resCtRate{suffix}", run.rates[COUNCIL_TAX])
         number(f"resCtSdltRate{suffix}", run.rates[WITH_SDLT])
@@ -424,6 +490,31 @@ def fill(
             number(f"resSeatsHalfBetter{swap}{suffix}", half)
             number(f"resSeatsShareWithheld{swap}{suffix}", withheld)
         put(f"resTabUK{suffix}", _national_shares(run, f"resTabUK{suffix}", values[f"resTabUK{suffix}"]))
+
+    if mhclg:
+        _check_same_run(mhclg, release, "MHCLG")
+        if mhclg.meta.get("land_pattern") != "mhclg" or mhclg.meta["home_land_factor"] != 1:
+            raise mm.ResultsError("the MHCLG run needs --land-pattern mhclg and a home land factor of 1")
+        if mhclg.meta.get("land_pattern_ratio") != "per_private_home":
+            raise mm.ResultsError("the MHCLG run needs the ratio per private home, which the report describes")
+        if not all(math.isclose(mhclg.rates[swap], release.rates[swap], rel_tol=1e-5) for swap in SWAPS):
+            raise mm.ResultsError("the MHCLG run needs the main run's tax rates, because it keeps the total land")
+        data["description"] += f" MHCLG's land pattern: results.csv sha256: {mhclg.meta['results_sha256']}."
+        most, half, withheld = _most_gain(mhclg, COUNCIL_TAX)
+        compared, not_compared, correlation, shift = compare_seats(_seat_means(release), _seat_means(mhclg))
+        for name, value in {
+            "resCtRateMhclg": mhclg.rates[COUNCIL_TAX],
+            "resSeatsMostBetterMhclg": most,
+            "resSeatsHalfBetterMhclg": half,
+            "resSeatsShareWithheldMhclg": withheld,
+            "resSeatsComparedMhclg": compared,
+            "resSeatsNotComparedMhclg": not_compared,
+            "resMhclgSeatRankCorr": correlation,
+            "resMhclgSeatShift": shift,
+        }.items():
+            number(name, value)
+        name = "resTabRegionMhclg"
+        put(name, _pattern_regions(mhclg, release, name, values[name]))
 
     if land:
         for name, value in land_figures(land, route_b.meta["home_land_factor"] if route_b else None).items():
@@ -450,6 +541,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("release", type=Path, help="Folder with results.csv and results.meta.json.")
     parser.add_argument("output", type=Path, help="Results JSON to write for make_macros.py.")
     parser.add_argument("--route-b", type=Path, help="The same run with a lower --home-land-factor.")
+    parser.add_argument("--mhclg", type=Path, help="The same run with --land-pattern mhclg.")
     parser.add_argument("--land", type=Path, help="Microcosm's la_land_shares.json, at the run's land commit.")
     parser.add_argument("--land-provenance", type=Path, help="stock_cells.provenance.json, from the same folder.")
     parser.add_argument("--comparisons", type=Path, help="Public totals: report/comparison_sources.json.")
@@ -459,6 +551,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--land-provenance needs --land")
     if args.comparisons and not args.land_provenance:
         parser.error("--comparisons needs --land-provenance")
+    if args.mhclg and not args.land:
+        parser.error("--mhclg needs --land, to check that the run used that file")
     try:
         base = json.loads(args.base.read_text())
         route_b = Release(args.route_b) if args.route_b else None
@@ -467,7 +561,10 @@ def main(argv: list[str] | None = None) -> int:
         }
         read = {name: path.read_bytes() for name, path in sources.items() if path}
         land, provenance, comparisons = (json.loads(read[name]) if name in read else None for name in sources)
-        data, missing = fill(base, Release(args.release), route_b, land, provenance, comparisons)
+        mhclg = Release(args.mhclg) if args.mhclg else None
+        if mhclg and mhclg.meta.get("land_file_sha256") != hashlib.sha256(read["Land file"]).hexdigest():
+            raise mm.ResultsError("the MHCLG run used another land file than --land")
+        data, missing = fill(base, Release(args.release), route_b, land, provenance, comparisons, mhclg)
         for name, each in read.items():
             data["description"] += f" {name} sha256: {hashlib.sha256(each).hexdigest()}."
         raw = (json.dumps(data, indent=2, allow_nan=False, ensure_ascii=False) + "\n").encode()
