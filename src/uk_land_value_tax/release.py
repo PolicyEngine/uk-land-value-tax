@@ -61,7 +61,7 @@ ENGINE_DISTRIBUTIONS = {
 }
 DOMESTIC_RATES_CHECKS = {
     "gross_or_net": "that rate rebate and reliefs are off the bills",
-    "total": "the weighted total against Land & Property Services' domestic rates receipts",
+    "total": "the weighted total, after help, against Land & Property Services' domestic rates receipts",
 }
 _SHA256_PATTERN = re.compile(r"^[0-9a-f]{64}$")
 _CHUNK_BYTES = 1 << 20
