@@ -645,7 +645,7 @@ def invented(**changes):
     specs = json.loads(STUB.read_text(encoding="utf-8"))["values"]
     return synthetic_final_results(**{
         name: {**specs[name], "value": changes.get(name, INVENTED.get(name, 1))}
-        for name in {**INVENTED, "resSensCostLowRate": 1, "resLandHomesEngland": 1, "resSeatMeanChangeLow": 1}
+        for name in {**INVENTED, **changes, "resSensCostLowRate": 1, "resLandHomesEngland": 1, "resSeatMeanChangeLow": 1}
     })
 
 
@@ -664,6 +664,7 @@ def test_figures_that_agree_pass_and_every_check_is_exercised():
     ({"resSdltCompanyRevenue": 11}, "resSdltCompanyRevenue does not equal resSdltRevenue"),
     ({"resLandValueRatio": 0.6}, "resLandHomesEW does not equal resLandValueRatio"),
     ({"resSeatsWithheld": 630}, "add up to 631, not the 632 modelled"),
+    ({"resSeatsMostBetter": 600, "resSeatsHalfBetter": 3, "resSeatsShareWithheld": 30}, "add up to 633, more than"),
     *(({low: INVENTED.get(high, 1)} if isinstance(low, str) else {high: low},
        f"{low} is not below {high}, but the text says") for low, high, _ in mm.ORDER),
 ])

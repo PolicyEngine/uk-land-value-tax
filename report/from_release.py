@@ -89,7 +89,7 @@ OWNED = {
     *(
         f"{name}{suffix}" for suffix in ("", "RouteB") for name in (
             "resCtRate", "resCtSdltRate", "resSeatsMostBetter", "resSeatsHalfBetter", "resSeatsMostBetterSdlt",
-            "resSeatsHalfBetterSdlt", "resTabUK",
+            "resSeatsHalfBetterSdlt", "resSeatsShareWithheld", "resSeatsShareWithheldSdlt", "resTabUK",
         )
     ),
     "resCostLevel", "resHomesSocial", "resLandHomesEW", "resLandHomesEngland", "resValueHomesEW",
@@ -179,17 +179,15 @@ def _national_shares(release: Release, name: str, old: dict) -> dict:
     return _table(name, rows, old)
 
 
-def _most_gain(release: Release, reform: str) -> tuple[int | None, int | None]:
-    """Seats whose published share gaining is above half, and those where it is exactly half.
+def _most_gain(release: Release, reform: str) -> tuple[int, int, int]:
+    """Seats whose published share gaining is above half, exactly half, and withheld.
 
     Published shares are rounded, so a share shown as half can be on either
-    side. Both are None if any seat's share is withheld.
+    side, and so can a withheld one. The report gives all three counts together.
     """
     rows = release.seats(reform, "share_gaining")
-    if any(row["tier"] == "withheld" for row in rows):
-        return None, None
-    shares = [float(row["value"]) for row in rows]
-    return sum(share > 0.5 for share in shares), shares.count(0.5)
+    shares = [float(row["value"]) for row in rows if row["tier"] != "withheld"]
+    return sum(share > 0.5 for share in shares), shares.count(0.5), len(rows) - len(shares)
 
 
 def _largest(rows: list[dict]) -> list[dict]:
@@ -348,9 +346,10 @@ def fill(
         number(f"resCtRate{suffix}", run.rates[COUNCIL_TAX])
         number(f"resCtSdltRate{suffix}", run.rates[WITH_SDLT])
         for swap, reform in (("", COUNCIL_TAX), ("Sdlt", WITH_SDLT)):
-            most, half = _most_gain(run, reform)
+            most, half, withheld = _most_gain(run, reform)
             number(f"resSeatsMostBetter{swap}{suffix}", most)
             number(f"resSeatsHalfBetter{swap}{suffix}", half)
+            number(f"resSeatsShareWithheld{swap}{suffix}", withheld)
         put(f"resTabUK{suffix}", _national_shares(run, f"resTabUK{suffix}", values[f"resTabUK{suffix}"]))
 
     if land:
