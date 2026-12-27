@@ -109,6 +109,14 @@ def copy_report(tmp_path):
     return shutil.copytree(ROOT / "report", tmp_path / "report", ignore=shutil.ignore_patterns("build"))
 
 
+def test_the_bibliography_is_checked_like_any_section(tmp_path):
+    report = copy_report(tmp_path)
+    path = report / "bibliography.tex"
+    path.write_text(path.read_text() + "\\includegraphics{figures/other.pdf}\n\\todo{Check.}\n")
+    assert "figures/other.pdf" in guard.figure_paths(report)
+    assert any("bibliography.tex" in problem for problem in guard.source_problems(report, True))
+
+
 def test_quoted_build_figures_must_match_the_build_behind_the_results():
     allowed = {
         "more than £1 a year": "A threshold.",
@@ -471,6 +479,14 @@ def test_actual_tex_final_accepts_only_the_recorded_results_and_map(tmp_path, en
     assert "7402" in guard.read_build(pdf)[0]
     accepted = run_final(tmp_path, pdf)
     assert accepted.returncode == 0, accepted.stderr
+
+    # Without the record, every page says so.
+    record = tmp_path / guard.RECORD
+    approved = record.read_bytes()
+    record.unlink()
+    subprocess.run(["bash", "report/compile.sh"], cwd=tmp_path, check=True)
+    assert "Not approved for release" in guard.normalise(guard.read_build(pdf)[0])
+    record.write_bytes(approved)
 
     # A map that says it is illustrative fails even if its hash is recorded.
     draw_map(report, "ILLUSTRATIVE DATA")

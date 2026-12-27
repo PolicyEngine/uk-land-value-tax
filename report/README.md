@@ -100,6 +100,8 @@ A complete file with a well-formed stamp can still hold invented results. So
 the final check also needs `report/release.json`, which pins the approved
 results and figures. **No release has been approved, so this file does not
 exist and every final check fails.** Do not add one for a test or a draft.
+Without it, a report on real results says "Not approved for release" on every
+page.
 
 The person who approves a release adds the record in its own reviewed commit,
 taking the hashes from the release they checked and not from the working copy.
@@ -116,7 +118,8 @@ The check compares the record with its committed copy, the results file and
 each figure. It also refuses the words stub, synthetic, illustrative, example
 and placeholder in the results path, the descriptions and the row labels. The
 record shows that someone approved these exact files. It does not check the
-analysis behind them.
+analysis behind them. Nor does any check see a result written in words, such as
+"two thirds of seats gain", so a reviewer must look for those.
 
 ## Fill the results from a published run
 
@@ -153,6 +156,8 @@ build and is in none of Microcosm's public files.
 The rest, such as the revenue totals and the sensitivities, comes from other
 work. The script lists what is still empty. `--base` takes a results file that
 already has those figures, and refuses one made for a different release.
+It never takes from that file a figure the script itself can fill, so give every
+input in one command.
 
 A run on real households gives a file marked as not illustrative.
 `make_macros.py` refuses it until every figure is there and the text describes
