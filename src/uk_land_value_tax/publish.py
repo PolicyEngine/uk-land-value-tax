@@ -100,6 +100,16 @@ RELATIVE_CHANGE_INCOME = (
     "stamp duty charged in full to this year's drawn buyers. Every swap's relative "
     "change divides by it, whatever its sdlt_method."
 )
+INCOME_TENTHS_INCOME = {
+    "annualised": (
+        "Equivalised household net income before either swap, before the stamp duty that "
+        "this year's drawn buyers paid on main homes in England and Northern Ireland."
+    ),
+    "drawn": (
+        "Equivalised household net income before either swap as policyengine-uk calculates "
+        "it, with stamp duty charged in full to this year's drawn buyers."
+    ),
+}
 
 
 def income_or_wealth_groups(tenths) -> np.ndarray:
@@ -797,6 +807,9 @@ def write_table(
         "company_land_share": first.company_land_share,
         "supplied_home_land_share": first.supplied_home_land_share,
         "relative_change_income": RELATIVE_CHANGE_INCOME,
+        "income_tenths_income": INCOME_TENTHS_INCOME[
+            "annualised" if any(each.sdlt_method == "annualised" for each in results) else "drawn"
+        ],
         "disclosure": settings.model_dump(
             include={
                 "min_sources", "max_top_share", "min_rest_share", "noise", "interval",

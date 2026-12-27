@@ -805,6 +805,15 @@ def test_the_written_files_pass_the_layers_own_check(tmp_path):
     assert "components" not in json.dumps(meta)
     assert [scenario["sdlt_method"] for scenario in meta["scenarios"]] == [None, "drawn"]
     assert "drawn buyers" in meta["relative_change_income"]
+    assert "calculates it" in meta["income_tenths_income"]
+
+
+def test_the_file_says_when_tenths_rank_before_drawn_stamp_duty(tmp_path):
+    paths = write_table(
+        with_annualised_baseline(made_up_results()), MANIFEST, year=2026, output_dir=tmp_path,
+    )
+    meta = json.loads(paths["meta"].read_text())
+    assert "before the stamp duty" in meta["income_tenths_income"]
 
 
 def test_real_results_need_confirmation(tmp_path):
