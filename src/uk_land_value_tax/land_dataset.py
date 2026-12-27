@@ -509,19 +509,23 @@ def _metadata(
     if lower_level_factor is not None:
         main_columns[LOWER_LEVEL_COLUMN] = (
             f"The central land value times {lower_level_factor}, the same factor for "
-            "every authority. It isn't one of the source's settings. Home value is "
+            "every authority, applied before any rounding. It isn't one of the source's settings. Home value is "
             "unchanged, so buildings at this level are home value less this column."
         )
     if include_comparison:
         main_columns[COMPARISON_COLUMN] = (
             "PolicyEngine's spread of England's land in proportion to MHCLG's land "
-            "value per new home, for comparison. It isn't MHCLG's estimate of the "
+            "value per new home times the authority's homes, with no authority above "
+            "its total home value. For comparison only. It isn't MHCLG's estimate of the "
             "land under an authority's homes. MHCLG says its estimates \"should not "
             "be used for purposes other than policy appraisal\". Empty where the "
             "source has none."
         )
     if round_gbp is None:
-        rounding = "None. Values are as in the source."
+        rounding = "None. Values are as in the source"
+        if lower_level_factor is not None:
+            rounding += f", except {LOWER_LEVEL_COLUMN}, which this export works out"
+        rounding += "."
     else:
         rounding = (
             f"Land and home values are rounded to the nearest £{round_gbp:,}, with "
