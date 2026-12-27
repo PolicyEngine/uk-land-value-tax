@@ -1070,6 +1070,8 @@ def national_totals(
     if second is None or SCENARIOS["A"].id not in by_id:
         raise ValueError("national totals need both swaps")
     check_totals_method(second.sdlt_method)
+    if second.northern_ireland != "exclude":
+        raise ValueError("national totals cover Great Britain, so Northern Ireland must be left out")
     if second.other_homes_sdlt is None or second.left_out is None:
         raise ValueError("national totals need the parts of stamp duty that they are checked on")
     arrays, left_out = second.arrays, second.left_out

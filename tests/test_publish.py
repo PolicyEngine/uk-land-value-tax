@@ -84,8 +84,8 @@ def made_up_results(sizes=(6, 84, 90, 90, 90, 40), seed=43, **overrides):
         **overrides,
     }
     common.setdefault("is_pension_age", common["head_age"] >= 66)
-    common["direct_land_value"] = common["land_value"]
-    common.setdefault("supplied_home_land", common["land_value"])
+    common.setdefault("direct_land_value", common["land_value"])
+    common.setdefault("supplied_home_land", common["direct_land_value"])
     results = []
     for scenario in SCENARIOS.values():
         swap = revenue_neutral_swap(common, scenario)
@@ -1362,12 +1362,26 @@ def test_one_total_gives_the_drawn_stamp_duty_so_none_is_published(tmp_path):
     assert not list(tmp_path.iterdir())
 
 
+def test_totals_for_great_britain_are_refused_when_northern_ireland_is_in():
+    first, second = with_total_parts(made_up_results())
+    with pytest.raises(ValueError, match="must be left out"):
+        totals_of([first, replace(second, northern_ireland="replace_domestic_rates")])
+
+
 def few(count, amount):
     """An amount for the first few of 400 households only."""
     return np.where(np.arange(400) < count, amount, 0.0)
 
 
+LAND = np.full(400, 200_000.0)
+
+
 @pytest.mark.parametrize(("change", "parts", "message"), [
+    ({"council_tax": 1_600 + few(1, 1e8)}, {}, "council_tax_gbp rests"),
+    ({"land_value": LAND + few(1, 1e10)}, {}, "land_base_gbp rests"),
+    ({"sdlt_annualised": few(1, 1e7)}, {}, ": sdlt_gbp rests"),
+    ({"land_value": LAND, "direct_land_value": LAND - few(9, 1e4)}, {}, ": company land rests"),
+    ({"land_value": LAND, "supplied_home_land": LAND - few(9, 1e4)}, {}, "other land held directly rests"),
     ({"residential_corporate_sdlt": few(9, 5.0)}, {}, "company_sdlt_gbp rests"),
     ({"residential_corporate_sdlt": 5 + few(1, 1e4)}, {}, "company_sdlt_gbp rests"),
     ({"sdlt_annualised": few(9, 500.0)}, {}, "household_sdlt_gbp rests"),
