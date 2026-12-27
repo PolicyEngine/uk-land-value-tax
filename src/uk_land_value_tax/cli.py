@@ -4,6 +4,7 @@ import argparse
 import sys
 from pathlib import Path
 
+from .land_pattern import DEFAULT_LAND_PATTERN, LAND_PATTERNS
 from .pipeline import (
     DEFAULT_DASHBOARD_OUTPUT_PATH,
     DEFAULT_OUTPUT_PATH,
@@ -114,6 +115,18 @@ def _add_publish_options(publish: argparse.ArgumentParser) -> None:
         "--home-land-factor", type=float, default=1.0,
         help="Scale land under property. 0.933 gives route (b) of the national land level.",
     )
+    publish.add_argument(
+        "--land-pattern", choices=LAND_PATTERNS, default=DEFAULT_LAND_PATTERN,
+        help=(
+            "mhclg divides the land under main homes in England among local authorities as "
+            "MHCLG's appraisal estimates would, and keeps its total. For the report's "
+            "comparison only."
+        ),
+    )
+    publish.add_argument(
+        "--land-file", type=Path,
+        help="Microcosm's la_land_shares.json, for --land-pattern mhclg.",
+    )
     _add_sdlt_method(publish)
     publish.add_argument(
         "--output-dir", type=Path, required=True,
@@ -142,6 +155,8 @@ def _publish_arguments(args: argparse.Namespace) -> dict:
         "public_dir": args.output_dir,
         "internal_dir": args.internal_dir,
         "home_land_factor": args.home_land_factor,
+        "land_pattern": args.land_pattern,
+        "land_file": args.land_file,
         "sdlt_method": args.sdlt_method,
         "allow_sdlt_gap": args.allow_sdlt_gap,
         "confirm_public": args.confirm_public,

@@ -87,6 +87,7 @@ import numpy as np
 import pandas as pd
 
 from .constituency import MODEL_REGION_CODES, REGION_NAMES, normalise_ids
+from .land_pattern import HOME_LAND, HOME_LAND_SUPPLIED, LandPattern, mhclg_home_land
 from .release import VerifiedRelease
 from .sdlt import (
     DEFAULT_SDLT_METHOD,
@@ -110,8 +111,6 @@ from .swap import (
     revenue_neutral_swap,
 )
 
-HOME_LAND = "main_residence_land_value"
-HOME_LAND_SUPPLIED = "main_residence_land_value_supplied"
 REGIONAL_LAND_SHARES = "household.wealth.land.intensity.property_wealth_by_region"
 
 NORTHERN_IRELAND_OPTIONS = ("replace_domestic_rates", "exclude")
@@ -187,6 +186,8 @@ class EngineRun(Protocol):
 
     # The year the dataset holds, before uprating.
     data_year: int
+    # How much the limit on each home's land matters, on MHCLG's land pattern.
+    land_pattern_effect: dict[str, float] | None
 
     def calculate(self, variable: str, map_to: str = "household") -> np.ndarray: ...
 
@@ -214,6 +215,7 @@ class Engine(Protocol):
         dataset_year: int | None,
         reform: Mapping[str, object] | None,
         home_land_factor: float = 1.0,
+        land_pattern: LandPattern | None = None,
     ) -> EngineRun: ...
 
 
@@ -240,8 +242,12 @@ def dataset_file_problems(
 
 
 class _PolicyEngineUKRun:
-    def __init__(self, simulation, year: int, household: pd.DataFrame, data_year: int):
+    def __init__(
+        self, simulation, year: int, household: pd.DataFrame, data_year: int,
+        land_pattern_effect: dict[str, float] | None = None,
+    ):
         self.data_year = data_year
+        self.land_pattern_effect = land_pattern_effect
         self._simulation = simulation
         self._year = year
         self._household = household
@@ -294,6 +300,7 @@ class PolicyEngineUKEngine:
         dataset_year: int | None,
         reform: Mapping[str, object] | None,
         home_land_factor: float = 1.0,
+        land_pattern: LandPattern | None = None,
     ) -> EngineRun:
         try:
             from policyengine_uk import Microsimulation
@@ -323,11 +330,15 @@ class PolicyEngineUKEngine:
                 f"{REGIONAL_LAND_SHARES}.{region}": float(shares[region]) * home_land_factor
                 for region in (*MODEL_REGION_CODES, "UNKNOWN")
             }
+        effect = None
+        if land_pattern:
+            land, effect = mhclg_home_land(dataset.household, land_pattern)
+            dataset.household = dataset.household.assign(**{HOME_LAND: land})
         kwargs: dict = {"dataset": dataset}
         if parameters:
             window = f"{year}-01-01.{year}-12-31"
             kwargs["reform"] = {path: {window: value} for path, value in parameters.items()}
-        return _PolicyEngineUKRun(Microsimulation(**kwargs), year, household, file_year)
+        return _PolicyEngineUKRun(Microsimulation(**kwargs), year, household, file_year, effect)
 
 
 class _SavedRun:
@@ -335,6 +346,7 @@ class _SavedRun:
 
     def __init__(self, run: EngineRun):
         self.data_year = run.data_year
+        self.land_pattern_effect = run.land_pattern_effect
         self._budget_terms = run.budget_terms()
         self._corporate_sdlt_revenues = run.corporate_sdlt_revenues()
         variables = {
@@ -367,6 +379,10 @@ class SimulationResult:
     # Weighted main-home stamp duty on both methods, when annualised. Internal
     # only: the drawn total can rest on few buyers.
     main_home_sdlt_totals: dict[str, float] | None = None
+    # None for the dataset's own land.
+    land_pattern: LandPattern | None = None
+    # Internal only: it can rest on few homes.
+    land_pattern_effect: dict[str, float] | None = None
 
     @property
     def supplied_home_land_share(self) -> float:
@@ -678,6 +694,7 @@ def simulate_scenarios(
     home_land_factor: float = 1.0,
     sdlt_method: str = DEFAULT_SDLT_METHOD,
     allow_sdlt_gap: bool = False,
+    land_pattern: LandPattern | None = None,
 ) -> list[SimulationResult]:
     """Use one UK baseline for every reform and restrict both sides of each swap.
 
@@ -686,6 +703,7 @@ def simulate_scenarios(
     company land stay as they are. ``sdlt_method`` sets how a swap that replaces
     stamp duty measures it on main homes, and has no effect on other swaps.
     ``allow_sdlt_gap`` accepts annualised and drawn totals that are far apart.
+    ``land_pattern`` moves supplied main-home land between English authorities.
     """
     check_options(sdlt_method, home_land_factor)
     if northern_ireland == "replace_domestic_rates":
@@ -698,6 +716,7 @@ def simulate_scenarios(
         "year": year,
         "dataset_year": manifest.dataset_year,
         "home_land_factor": home_land_factor,
+        **({"land_pattern": land_pattern} if land_pattern else {}),
     }
     baseline = engine.run(release.dataset_path, **run_args, reform=None)
     uk = baseline_arrays(baseline, manifest.clone_id_multiplier, land_variable)
@@ -764,6 +783,7 @@ def simulate_scenarios(
             sdlt_method if STAMP_DUTY_LAND_TAX in scenario.replaces else None,
             main_homes.totals
             if annualise and STAMP_DUTY_LAND_TAX in scenario.replaces else None,
+            land_pattern, baseline.land_pattern_effect,
         ))
         del reformed
         gc.collect()

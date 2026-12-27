@@ -56,30 +56,37 @@ For another build, change `release` to its build id, `land_dataset_commit` to th
 
 ## 3. Check first
 
+Set `LAND` to the folder `packages/microcosm-build/src/microcosm/build/uk` of a Microcosm checkout at the manifest's `land_dataset_commit`. Nothing checks that commit for you. At the commit above, `shasum -a 256 "$LAND/la_land_shares.json"` gives `97954e085e05859f9f169cb7d6d77609b731f00a9bdf0aba6030800c88e25658`.
+
 ```sh
-OPTIONS=(--manifest .internal/manifest.json --data-dir .internal/data
-  --transition-params params/transition --confirm-public)
-uk-land-value-tax-build preflight "${OPTIONS[@]}" --output-dir ../lvt-run/route-a
+OPTIONS=(--manifest .internal/manifest.json --data-dir .internal/data --confirm-public)
+DEFERRAL=(--transition-params params/transition)
+PATTERN=(--land-pattern mhclg --land-file "$LAND/la_land_shares.json")
+uk-land-value-tax-build preflight "${OPTIONS[@]}" "${DEFERRAL[@]}" --output-dir ../lvt-run/route-a
+uk-land-value-tax-build preflight "${OPTIONS[@]}" "${PATTERN[@]}" --output-dir ../lvt-run/mhclg
 ```
+
+The second command also checks the land file, and that it has the local authority of every household in England.
 
 Preflight writes nothing. It lists every problem it finds, with what to do. Fix them and run it again until it says it found nothing that would stop `publish`.
 
-If it says the buying columns are missing or that too few owners have a chance of buying, add `--sdlt-method drawn` to `OPTIONS`. Use the same method in both runs below. Never publish both methods for one dataset.
+If it says the buying columns are missing or that too few owners have a chance of buying, add `--sdlt-method drawn` to `OPTIONS`. Use the same method in all three runs below. Never publish both methods for one dataset.
 
 `--confirm-public` is needed even for a rehearsal. It doesn't make the results fit to publish.
 
-## 4. Run both routes
+## 4. Run both routes and the land pattern test
 
-Route (a) uses the dataset's land values. Route (b) is the lower national level of land. Give each its own folder, outside this repository so nobody commits it by mistake.
+Route (a) uses the dataset's land values. Route (b) is the lower national level of land. The third run keeps England's total and divides it among local authorities on MHCLG's pattern. Give each its own folder, outside this repository so nobody commits it by mistake.
 
 ```sh
-uk-land-value-tax-build publish "${OPTIONS[@]}" --output-dir ../lvt-run/route-a
-uk-land-value-tax-build publish "${OPTIONS[@]}" --output-dir ../lvt-run/route-b --home-land-factor 0.933
+uk-land-value-tax-build publish "${OPTIONS[@]}" "${DEFERRAL[@]}" --output-dir ../lvt-run/route-a
+uk-land-value-tax-build publish "${OPTIONS[@]}" "${DEFERRAL[@]}" --output-dir ../lvt-run/route-b --home-land-factor 0.933
+uk-land-value-tax-build publish "${OPTIONS[@]}" "${PATTERN[@]}" --output-dir ../lvt-run/mhclg
 ```
 
 | File | What it is | Who may see it |
 |---|---|---|
-| `results.csv` | Both swaps, after the disclosure checks | The team only, until a release is approved |
+| `results.csv` | Both swaps, after the disclosure checks | The team only, until a release is approved. Never release the one in `mhclg`: the [README](../README.md#mhclgs-land-pattern) says why |
 | `results.meta.json` | Tax rates, versions, build id and hashes | The same |
 | `transitions.csv` | The first year of deferral | The same |
 | `.internal/constituency/*.support.json` | Stamp duty totals and household counts, with no disclosure checks | **Private. Never share or publish it.** |
@@ -90,9 +97,10 @@ Each run prints many `UserWarning` lines and no progress. On 25,000 made-up hous
 
 ## 5. Look before you believe
 
-- In both `results.meta.json` files, check the build id, versions and land commit. `illustrative` must be false, and `home_land_factor` should be the only setting that you changed. The rates, hashes and land shares also differ.
+- In every `results.meta.json`, check the build id, versions and land commit. `illustrative` must be false, and `home_land_factor` in route (b), and `land_pattern` and `land_file_sha256` in the third run, should be the only settings that you changed. The rates, hashes and land shares also differ.
 - `supplied_home_land_share` is the share of the land that comes from the dataset's own home values. If it is near zero, stop.
 - Compare the tax rates. Route (b) has less land, so its rates must be higher.
+- The third run's rates must equal route (a)'s, apart from rounding. Its private file has `land_over_limit_share`. The larger that is, the further the run is from MHCLG's pattern. Expect about 0.04, from Microcosm's public table of homes.
 - `regions_not_covered`, under `transitions`, should list Scotland only (`S92000003`). The report says that Scottish homes can't defer.
 - Great Britain's average change should be withheld. It is zero by design.
 - See how many constituencies are withheld in `results.csv`. If most are, the table isn't ready to use.
@@ -100,7 +108,7 @@ Each run prints many `UserWarning` lines and no progress. On 25,000 made-up hous
 
 ## 6. Fill the report
 
-The filler isn't on this branch. It comes from [#46](https://github.com/PolicyEngine/uk-land-value-tax/pull/46), and [#48](https://github.com/PolicyEngine/uk-land-value-tax/pull/48) adds the comparisons with public totals. #48 has both. Check it out in a second folder, because that branch doesn't have this page, and run the commands below there with the same environment active:
+The filler isn't on this branch. It comes from [#46](https://github.com/PolicyEngine/uk-land-value-tax/pull/46), MHCLG's land pattern needs the branch `lvt/report-mhclg-pattern` on top of it, and [#48](https://github.com/PolicyEngine/uk-land-value-tax/pull/48) adds the comparisons with public totals. #48 has both. Check it out in a second folder, because that branch doesn't have this page, and run the commands below there with the same environment active:
 
 ```sh
 git fetch origin lvt/report-public-comparisons
@@ -108,16 +116,16 @@ git worktree add ../lvt-report origin/lvt/report-public-comparisons
 cd ../lvt-report
 ```
 
-Set `RUN` to the full path of `lvt-run`, and `LAND` to the folder `packages/microcosm-build/src/microcosm/build/uk` of a Microcosm checkout at the manifest's `land_dataset_commit`.
+Set `RUN` to the full path of `lvt-run`. `LAND` is the folder from step 3.
 
 ```sh
 python report/from_release.py "$RUN/route-a" .internal/report-results.json \
-  --route-b "$RUN/route-b" --land "$LAND/la_land_shares.json" \
+  --route-b "$RUN/route-b" --mhclg "$RUN/mhclg" --land "$LAND/la_land_shares.json" \
   --land-provenance "$LAND/stock_cells.provenance.json" \
   --comparisons report/comparison_sources.json
 ```
 
-It writes one private file, `.internal/report-results.json`, and lists the figures still missing. It stops if the two runs don't match.
+It writes one private file, `.internal/report-results.json`, and lists the figures still missing. It stops if the runs don't match. Leave out `--mhclg` until the branch you checked out has it.
 
 Then check the report:
 
@@ -154,7 +162,7 @@ bash scripts/check_report.sh --pdf report/build/main.pdf
 | Revenue replaced and the land base in pounds | No | #50 and #52 can add them, once Max agrees to release them |
 | Households deferring, and tax paid and deferred in total | No | Need disclosure checks first |
 | Land held by households as a share of the sector's total | No | Other work |
-| Results on MHCLG's land pattern | No | A separate run |
+| Results on MHCLG's land pattern | Yes, once the filler has `--mhclg` | `mhclg` |
 | The alternative tax rate | No | A separate run |
 | Rental value, rebuilding cost and capitalisation sensitivities | No | Separate runs |
 

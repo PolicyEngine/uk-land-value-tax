@@ -37,6 +37,13 @@ from .constituency_pipeline import (
     ensure_internal_dir,
     load_constituency_names,
 )
+from .land_pattern import (
+    DEFAULT_LAND_PATTERN,
+    LandPattern,
+    check_pattern_options,
+    load_land_pattern,
+    mhclg_home_land,
+)
 from .release import (
     DATASET_ROLE,
     ReleaseManifest,
@@ -131,11 +138,22 @@ def preflight(
     allow_sdlt_gap: bool = False,
     confirm_public: bool = False,
     transition_params: Path | None = None,
+    land_pattern: str = DEFAULT_LAND_PATTERN,
+    land_file: Path | None = None,
 ) -> Report:
     """Check what ``publish`` needs. It takes the same arguments."""
     report = Report()
     check = report.attempt
     check("Correct the options.", check_options, sdlt_method, home_land_factor)
+    check(
+        "Correct the options.", check_pattern_options, land_pattern, land_file, home_land_factor,
+        transition_params,
+    )
+    pattern = None
+    if land_file:
+        pattern = check(
+            "Use the file from the Microcosm commit in the manifest.", load_land_pattern, land_file
+        )
     check(
         "Use --internal-dir .internal/constituency from the repository root.",
         ensure_internal_dir, internal_dir,
@@ -211,14 +229,14 @@ def preflight(
     check(
         "Fix this first, then run preflight again. More checks may follow.",
         _check_dataset, report, release.dataset_path, manifest, names, deferral, sdlt_method,
-        year,
+        year, pattern,
     )
     return report
 
 
 def _check_dataset(
     report: Report, path: Path, manifest: ReleaseManifest, names: dict | None,
-    deferral: DeferralFile | None, sdlt_method: str, year: int,
+    deferral: DeferralFile | None, sdlt_method: str, year: int, pattern: LandPattern | None,
 ) -> None:
     import_module("policyengine_uk.data").UKSingleYearDataset.validate_file_path(str(path))
     with pd.HDFStore(path, mode="r") as store:
@@ -255,11 +273,11 @@ def _check_dataset(
             report.warnings.append("The dataset's values weren't checked, because of the above.")
             return
         tables = {table: store[table] for table in IDENTIFIERS}
-    _check_values(report, *tables.values(), manifest, names, deferral, sdlt_method)
+    _check_values(report, *tables.values(), manifest, names, deferral, sdlt_method, pattern)
 
 
 def _check_values(
-    report, person, benunit, household, manifest, names, deferral, sdlt_method
+    report, person, benunit, household, manifest, names, deferral, sdlt_method, pattern
 ) -> None:
     check = report.attempt
     another_build = "Use another build, or ask Microcosm's maintainers."
@@ -294,6 +312,11 @@ def _check_values(
     weight = check(another_build, household_values, run, "household_weight")
     if weight is None:
         return
+    if pattern:
+        check(
+            "Use the land file from the Microcosm commit the dataset was built from.",
+            mhclg_home_land, household, pattern,
+        )
     if not household["tenure_type"].isin(TENURE_CATEGORIES).all():
         report.problems.append(f"tenure_type has a value policyengine-uk refuses. {another_build}")
     included = region != MODEL_REGION_CODES["NORTHERN_IRELAND"]

@@ -19,8 +19,10 @@ from test_constituency_pipeline import (  # noqa: E402
     PINS,
     write_synthetic_release,
 )
+from test_land_pattern import write_land_file  # noqa: E402
 
 from uk_land_value_tax import cli, constituency_pipeline, release  # noqa: E402
+from uk_land_value_tax.land_pattern import load_land_pattern  # noqa: E402
 from uk_land_value_tax.publish import (  # noqa: E402
     _Checks,
     _DeferralChecks,
@@ -31,8 +33,17 @@ from uk_land_value_tax.publish import (  # noqa: E402
     table_levels,
     write_table,
 )
-from uk_land_value_tax.release import ReleaseManifest, sha256_of  # noqa: E402
-from uk_land_value_tax.simulate import SimulationResult, weighted_tenths  # noqa: E402
+from uk_land_value_tax.release import (  # noqa: E402
+    ReleaseManifest,
+    load_manifest,
+    sha256_of,
+    verify,
+)
+from uk_land_value_tax.simulate import (  # noqa: E402
+    SimulationResult,
+    simulate_scenarios,
+    weighted_tenths,
+)
 from uk_land_value_tax.swap import SCENARIOS, revenue_neutral_swap  # noqa: E402
 from uk_land_value_tax.transition import (  # noqa: E402
     DeferralFile,
@@ -1351,3 +1362,59 @@ def test_the_command_withholds_everything_from_three_survey_households(
     public = "".join(path.read_text() for path in (tmp_path / "out").iterdir())
     for private in ("total_deferred", "eligible_with", "without_home_land", "pension_age_test"):
         assert private not in public
+
+
+def test_the_command_runs_mhclgs_land_pattern_beside_the_main_run(tmp_path, monkeypatch, capsys):
+    (tmp_path / ".gitignore").write_text(".internal/\n")
+    manifest_path, data_dir = write_synthetic_release(tmp_path)
+    manifest = json.loads(manifest_path.read_text())
+    del manifest["files"][1]
+    manifest_path.write_text(json.dumps(manifest))
+    engine = SyntheticEngine()
+    # Each clone of the only owner is in its own authority, with £200,000 of land.
+    engine.households["la_code_oa"] = ["E1", "E2", "W1", "W1", "E1", "E1"]
+    engine.households["main_residence_value"] = 500_000.0
+    monkeypatch.setattr(constituency_pipeline, "default_engine", lambda: engine)
+    monkeypatch.setattr(release, "installed_version", PINS.get)
+    land_file = write_land_file(tmp_path / "land.json")
+    pattern = ["--land-pattern", "mhclg", "--land-file", str(land_file)]
+
+    def command(out, *extra):
+        return [
+            "publish", "--manifest", str(manifest_path), "--data-dir", str(data_dir),
+            "--output-dir", str(tmp_path / out), "--internal-dir", str(tmp_path / ".internal"),
+            *extra,
+        ]
+
+    assert cli.main(command("refused", *pattern, "--home-land-factor", "0.933")) == 2
+    assert "can't go with --home-land-factor" in capsys.readouterr().err
+    assert not engine.calls and not (tmp_path / "refused").exists()
+
+    metas = {}
+    for out, extra in (("main", []), ("mhclg", pattern)):
+        assert cli.main(command(out, *extra)) == 0
+        metas[out] = json.loads((tmp_path / out / "results.meta.json").read_text())
+    assert not {"land_pattern", "land_file_sha256"} & set(metas["main"])
+    assert metas["mhclg"]["land_pattern"] == "mhclg"
+    assert metas["mhclg"]["land_file_sha256"] == sha256_of(land_file)
+    # The land base keeps its total, so the rates don't change.
+    main_rates, rates = ([each["lvt_rate"] for each in metas[out]["scenarios"]] for out in metas)
+    assert rates == pytest.approx(main_rates)
+
+    support = {path.name: json.loads(path.read_text()) for path in (tmp_path / ".internal").iterdir()}
+    [name] = [name for name in support if "land-mhclg" in name]
+    assert len(support) == 2
+    assert support.pop(name)["land_pattern_effect"] == {"land_over_limit_share": 0, "scale": 1}
+    assert "land_pattern" not in json.dumps(support)
+    assert "land_over_limit_share" not in json.dumps(metas)
+    # The baseline and both reforms of the second run use the pattern.
+    patterns = [call.get("land_pattern") for call in engine.calls]
+    assert patterns[:3] == [None] * 3 and all(patterns[3:]) and len(patterns) == 6
+    moved = simulate_scenarios(
+        verify(load_manifest(manifest_path), data_dir, version_lookup=PINS.get),
+        tuple(SCENARIOS.values()), year=2026, engine=engine,
+        land_pattern=load_land_pattern(land_file),
+    )
+    np.testing.assert_allclose(moved[0].arrays["supplied_home_land"], [300_000, 100_000, 0, 0, 0, 0])
+    with pytest.raises(ValueError, match="differ in 'land_pattern'"):
+        build_table([moved[0], replace(moved[1], land_pattern=None)], year=2026)
