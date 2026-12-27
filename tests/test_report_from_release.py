@@ -8,6 +8,7 @@ import hashlib
 import importlib.util
 import io
 import json
+import random
 import sys
 from pathlib import Path
 
@@ -171,6 +172,70 @@ def test_route_b_must_be_the_same_run_with_less_land(tmp_path, meta, message):
     main_run, route_b = (fr.Release(write(tmp_path / name, **each)) for name, each in (("a", {}), ("b", meta)))
     with pytest.raises(fr.mm.ResultsError, match=message):
         fr.fill(STUB, main_run, route_b)
+
+
+def national_totals(council_tax, land, household, company):
+    """The metadata block that publish writes with --national-totals, in its rounding."""
+    amounts = {
+        "council_tax_gbp": (council_tax, 10**8), "land_base_gbp": (land, 10**10),
+        "sdlt_gbp": (household + company, 10**8), "household_sdlt_gbp": (household, 10**8),
+        "company_sdlt_gbp": (company, 10**8),
+    }
+    return {
+        "area_code": fr.GB, "year": 2026,
+        **{name: round(amount / step) * step for name, (amount, step) in amounts.items()},
+        "rounding_gbp": {name: step for name, (_, step) in amounts.items()}, "notes": ["Invented."],
+    }
+
+
+def test_national_totals_fill_five_figures(tmp_path):
+    release = fr.Release(write(
+        tmp_path / "a", rates=(0.008, 0.01),
+        national_totals=national_totals(44.87872e9, 5.60984e12, 8.41476e9, 2.80492e9),
+    ))
+    data, missing = fr.fill(STUB, release)
+    values = {name: data["values"][name]["value"] for name in fr.TOTALS}
+    assert values == {
+        "resCtRevenue": 44.9, "resLandBase": 5.61, "resSdltRevenue": 11.2,
+        "resSdltHouseholdRevenue": 8.4, "resSdltCompanyRevenue": 2.8,
+    }
+    assert not set(fr.TOTALS) & set(missing)
+    macros = fr.mm.build_macros(data, b"{}", "test")
+    assert r"\pounds 44.9 billion" in macros and r"\pounds 5.61 trillion" in macros
+    # The generator compares them with the rate.
+    data["values"]["resLandBase"]["value"] = 6.0
+    with pytest.raises(fr.mm.ResultsError, match="resCtRevenue does not equal"):
+        fr.mm.build_macros(data, b"{}", "test")
+
+
+def test_a_release_without_the_totals_leaves_them_empty(tmp_path):
+    totals = national_totals(45e9, 5.6e12, 8e9, 3e9)
+    del totals["company_sdlt_gbp"]
+    for name, meta, absent in (
+        ("none", {}, set(fr.TOTALS)),
+        ("some", {"national_totals": totals}, {"resSdltCompanyRevenue"}),
+    ):
+        data, missing = fr.fill(STUB, fr.Release(write(tmp_path / name, rates=(0.008, 0.01), **meta)))
+        assert set(fr.TOTALS) & set(missing) == absent
+        assert all(data["values"][each]["value"] is None for each in absent)
+        fr.mm.build_macros(data, b"{}", "test")
+
+
+def test_rounded_totals_always_pass_the_consistency_checks():
+    """The rates come in full, so only the totals' rounding can put them apart."""
+    rng = random.Random(1)
+    for _ in range(2_000):
+        council_tax, household, company = (
+            rng.uniform(*each) for each in ((30e9, 60e9), (2e9, 20e9), (0.5e9, 8e9))
+        )
+        land = rng.uniform(2e12, 9e12)
+        totals = national_totals(council_tax, land, household, company)
+        values = copy.deepcopy(STUB["values"])
+        for name, (key, unit) in fr.TOTALS.items():
+            values[name]["value"] = totals[key] / unit
+        values["resCtRate"]["value"] = council_tax / land * 100
+        values["resCtSdltRate"]["value"] = (council_tax + household + company) / land * 100
+        fr.mm._check_ranges(values, True)
 
 
 def test_other_figures_are_kept_only_for_the_same_release(tmp_path):

@@ -72,6 +72,14 @@ DEFERRAL_TABLES = {
     "resTabDeferralIncome": ("national_by_income", TENTHS),
     "resTabDeferralWealth": ("national_by_wealth", TENTHS),
 }
+# Great Britain's totals, if the release has them, and pounds in one printed unit.
+TOTALS = {
+    "resCtRevenue": ("council_tax_gbp", 1e9),
+    "resLandBase": ("land_base_gbp", 1e12),
+    "resSdltRevenue": ("sdlt_gbp", 1e9),
+    "resSdltHouseholdRevenue": ("household_sdlt_gbp", 1e9),
+    "resSdltCompanyRevenue": ("company_sdlt_gbp", 1e9),
+}
 SWAPS = {COUNCIL_TAX: "Council tax", WITH_SDLT: "Council tax and residential SDLT"}
 
 
@@ -293,6 +301,11 @@ def fill(
                      mm.TABLES[name][1])
                 for row in _largest(rows)
             ], values[name]))
+
+    totals = meta.get("national_totals", {})
+    for name, (key, unit) in TOTALS.items():
+        if key in totals:
+            number(name, totals[key] / unit)
 
     runs = [("", release)]
     if route_b:
