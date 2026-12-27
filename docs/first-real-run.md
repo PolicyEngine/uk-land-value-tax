@@ -108,11 +108,11 @@ Each run prints many `UserWarning` lines and no progress. On 25,000 made-up hous
 
 ## 6. Fill the report
 
-The filler isn't on this branch. It comes from [#46](https://github.com/PolicyEngine/uk-land-value-tax/pull/46), and [#48](https://github.com/PolicyEngine/uk-land-value-tax/pull/48) adds the comparisons with public totals. #48 has both. The branch `lvt/report-mhclg-pattern`, also on top of #46, adds `--mhclg`. #48 doesn't have it yet, and the two conflict, so leave `--mhclg` out below until it does. Check #48 out in a second folder, because that branch doesn't have this page, and run the commands below there with the same environment active:
+The filler isn't on this branch. It comes from [#46](https://github.com/PolicyEngine/uk-land-value-tax/pull/46), and [#48](https://github.com/PolicyEngine/uk-land-value-tax/pull/48) adds the comparisons with public totals. The branch `lvt/report-mhclg-pattern`, on top of #48, adds `--mhclg`, so it has all of them. Check it out in a second folder, because it doesn't have this page, and run the commands below there with the same environment active:
 
 ```sh
-git fetch origin lvt/report-public-comparisons
-git worktree add ../lvt-report origin/lvt/report-public-comparisons
+git fetch origin lvt/report-mhclg-pattern
+git worktree add ../lvt-report origin/lvt/report-mhclg-pattern
 cd ../lvt-report
 ```
 
@@ -162,7 +162,7 @@ bash scripts/check_report.sh --pdf report/build/main.pdf
 | Revenue replaced and the land base in pounds | No | #50 and #52 can add them, once Max agrees to release them |
 | Households deferring, and tax paid and deferred in total | No | Need disclosure checks first |
 | Land held by households as a share of the sector's total | No | Other work |
-| Results on MHCLG's land pattern | Yes, once the filler has `--mhclg` | `mhclg` |
+| Results on MHCLG's land pattern | Yes | `mhclg` |
 | The alternative tax rate | No | A separate run |
 | Rental value, rebuilding cost and capitalisation sensitivities | No | Separate runs |
 
