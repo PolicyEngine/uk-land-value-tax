@@ -51,7 +51,6 @@ EXPLAINED = re.compile(
     r"|tenths 1 to 3|middle group covers 4 to 7|upper group covers 8 to 10"
     r"|D\d{1,2} in issue 20"
     r"|CTSOP[134]\.1|TS054|MJF[78]|E44[NR]|E46Y"
-    r"|Open Government Licence v3\.0|Creative Commons Attribution 4\.0"
     r")(?!\w|[.,]\d)", re.I
 )
 BIBLIOGRAPHIC = re.compile(
