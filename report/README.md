@@ -130,7 +130,8 @@ python report/from_release.py out/ .internal/report-results.json --route-b out-r
 `out/` holds what `uk-land-value-tax-build publish` wrote: `results.csv`,
 `results.meta.json` and, with a deferral design, `transitions.csv`. The second
 folder is the same run with `--home-land-factor 0.933`, and any other factor is
-refused. So is a deferral rule other than the one the text describes. The script copies
+refused. So is a deferral rule other than the one the text describes, or a run
+that leaves homes outside Scotland out of deferral. The script copies
 published figures only, so a withheld figure stays withheld. It stops if a file
 doesn't match its hash, or if the two runs differ in release, versions, year,
 coverage, land measure, disclosure settings or stamp duty method.
