@@ -352,6 +352,12 @@ class SimulationResult:
     # Weighted main-home stamp duty on both methods, when annualised. Internal
     # only: the drawn total can rest on few buyers.
     main_home_sdlt_totals: dict[str, float] | None = None
+    # Two parts of the stamp duty replaced, for the checks on national totals.
+    # Second homes and leases stay on this year's drawn purchases whatever the
+    # method. The households left out are Northern Ireland's, with the weight,
+    # survey household and company stamp duty of each.
+    other_homes_sdlt: np.ndarray | None = None
+    left_out: dict[str, np.ndarray] | None = None
 
     @property
     def supplied_home_land_share(self) -> float:
@@ -702,16 +708,24 @@ def simulate_scenarios(
         # The budget terms this swap changes: the tax it adds and those it replaces.
         moved = {"LVT"}
         sdlt = {}
+        other_homes = left_out = None
         if COUNCIL_TAX in scenario.replaces:
             moved.update(council_tax_terms)
         if STAMP_DUTY_LAND_TAX in scenario.replaces:
             moved.update(SDLT_TERMS)
             sdlt = {term: household_values(baseline, term)[included] for term in SDLT_TERMS}
-            arrays["residential_corporate_sdlt"] = residential_corporate_sdlt(baseline)[included]
+            company = residential_corporate_sdlt(baseline)
+            arrays["residential_corporate_sdlt"] = company[included]
+            left_out = {
+                "weight": uk["weight"][~included],
+                "source_household_id": uk["source_household_id"][~included],
+                "residential_corporate_sdlt": company[~included],
+            }
             if annualise:
                 # The engine takes the drawn charge off net income. Swap in the
                 # annualised one, in the target and in income before the reform.
-                arrays["sdlt_annualised"] = arrays["sdlt_annualised"] - drawn + annualised
+                other_homes = arrays["sdlt_annualised"] - drawn
+                arrays["sdlt_annualised"] = other_homes + annualised
                 arrays["baseline_net_income"] = arrays["baseline_net_income"] + drawn - annualised
         swap = revenue_neutral_swap(arrays, scenario)
         reformed = engine.run(
@@ -737,6 +751,7 @@ def simulate_scenarios(
             sdlt_method if STAMP_DUTY_LAND_TAX in scenario.replaces else None,
             main_homes.totals
             if annualise and STAMP_DUTY_LAND_TAX in scenario.replaces else None,
+            other_homes, left_out,
         ))
         del reformed
         gc.collect()

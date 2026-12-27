@@ -154,7 +154,7 @@ The layer also withholds an average when large gains and losses nearly cancel ou
 
 The parts of each change (council tax, stamp duty, land value tax) aren't published, because they add up to the change. Income groups within constituencies aren't either. The command counts how many of those would clear a floor of 10 and of 3, and writes the counts to `.internal/`, for the decision in issue 20.
 
-The checks assume a reader doesn't already know survey households' weights and locations. A reader who did could sometimes narrow down a withheld share from the share for its region. The income and wealth groups are two different cuts of the same region, and the checks don't cover every sum that mixes them. The metadata gives both tax rates in full, so a reader who knows the council tax total can work out Great Britain's stamp duty total in the second swap.
+The checks assume a reader doesn't already know survey households' weights and locations. A reader who did could sometimes narrow down a withheld share from the share for its region. The income and wealth groups are two different cuts of the same region, and the checks don't cover every sum that mixes them. The metadata gives both tax rates in full, so a reader who knows the council tax total can work out Great Britain's stamp duty total in the second swap. `--national-totals` publishes that total, after checking it.
 
 A figure is also withheld when it says the same of every household and covers a whole area with few survey households. If everyone in a region loses, for example, that would give the share for each of its constituencies.
 
@@ -163,6 +163,26 @@ A reader can also combine the two swaps' averages. Subtracting them leaves the s
 Under annualised stamp duty, each swap's change is measured from its own income before the reform. Both relative changes still divide by the same income: policyengine-uk's own, with stamp duty charged in full to this year's drawn buyers. If each used its own income, a reader could work out every area's average income on both, and so the gap between drawn and annualised stamp duty, which points at the drawn buyers. `results.meta.json` records this as `relative_change_income`, and each scenario's `sdlt_method` (null for the council tax swap). `publish` takes `--sdlt-method` too.
 
 Real data needs `--confirm-public`.
+
+#### National totals
+
+`--national-totals` adds Great Britain's totals to `results.meta.json`, under `national_totals`: council tax after reductions, the land base, and residential stamp duty in total, from households and from companies. It is off by default, because these amounts aren't agreed for release. Without it the files don't change by a byte. `results.csv` is the same either way.
+
+Money totals are rounded to £100 million and land to £10 billion, the decimals the report prints. The steps are in the metadata. Rate times land equals revenue within that rounding. The rounding doesn't protect anyone. The metadata gives both rates in full, on one land base, so any one total gives the others:
+
+- Council tax is the first rate times the land. Stamp duty is the land times the gap between the rates.
+- So leaving out one total hides nothing. The command writes all of them or none.
+- **It refuses `--sdlt-method drawn`.** Council tax or land alone would give the drawn stamp duty total, which can rest on few buyers.
+- **Don't publish totals and a `drawn` run of the same data.** The rates from one and the land base from the other give the drawn total. The command can't see what an earlier run published.
+
+The totals also turn published shares into amounts. So each amount below must pass the same rules as a published figure, or the command stops and writes nothing:
+
+- the five totals
+- company land, main-home land with a supplied value, and other land held directly
+- stamp duty on second homes and leases, which is still charged to this year's drawn buyers. A reader could take an estimate of the main-home charge from the household total
+- Northern Ireland's share of companies' stamp duty. Companies' UK land and stamp duty are public model parameters, so Great Britain's part leaves Northern Ireland's
+
+No figure for a smaller area can be solved for from the totals, on its own or as a sum. Both national changes were already known to be zero, so the totals only add the size of council tax, stamp duty and the land base. No published figure for an area is an amount of one of those alone. This assumes that some households outside the area don't defer. If all of them did, `transitions.csv` would give their land value tax, and the totals would leave the area's. The totals do limit what a withheld average can be, because no area's land or tax can pass the national total. A reader with a public council tax total could already do that, and the limits are wide.
 
 #### Deferral
 

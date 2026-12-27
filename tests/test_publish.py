@@ -27,6 +27,7 @@ from uk_land_value_tax.publish import (  # noqa: E402
     build_table,
     build_transitions,
     income_or_wealth_groups,
+    national_totals,
     seat_group_support,
     table_levels,
     write_table,
@@ -1267,6 +1268,150 @@ def test_deferral_goes_to_its_own_file_and_leaves_the_static_one_alone(tmp_path)
     assert transitions["params_sha256"] == sha256_of(PARAMS / "deferral.json")
 
 
+def with_total_parts(results, buys_another=None, left_out_company=None):
+    """Annualised results with the parts that the checks on national totals need."""
+    first, second = with_annualised_baseline(results)
+    if buys_another is None:
+        buys_another = np.arange(len(first.arrays["weight"])) % 2 == 0
+    company = np.full(20, 5.0) if left_out_company is None else np.array(left_out_company)
+    return [first, replace(
+        second,
+        other_homes_sdlt=second.arrays["sdlt_annualised"] * buys_another,
+        left_out={
+            "weight": np.full(len(company), 100.0),
+            "source_household_id": np.array([f"left-out-{i}" for i in range(len(company))]),
+            "residential_corporate_sdlt": company,
+        },
+    )]
+
+
+def totals_of(results):
+    return national_totals(results, year=2026, settings=DisclosureSettings())
+
+
+def test_national_totals_match_a_hand_calculation():
+    count = 400
+    results = made_up_results(
+        weight=np.full(count, 70_123.0), council_tax=np.full(count, 1_600.0),
+        land_value=np.full(count, 200_000.0), sdlt_annualised=np.full(count, 300.0),
+        residential_corporate_sdlt=np.full(count, 100.0),
+    )
+    totals = totals_of(with_total_parts(results))
+    # 400 x 70,123 is 28,049,200 households. Council tax is then £44.87872bn, land
+    # £5.60984tn and stamp duty £8.41476bn from households and £2.80492bn from companies.
+    assert {name: each for name, each in totals.items() if name.endswith("_gbp")} == {
+        "council_tax_gbp": 44_900_000_000,
+        "land_base_gbp": 5_610_000_000_000,
+        "sdlt_gbp": 11_200_000_000,
+        "household_sdlt_gbp": 8_400_000_000,
+        "company_sdlt_gbp": 2_800_000_000,
+        "rounding_gbp": {
+            "council_tax_gbp": 100_000_000, "land_base_gbp": 10_000_000_000,
+            "sdlt_gbp": 100_000_000, "household_sdlt_gbp": 100_000_000,
+            "company_sdlt_gbp": 100_000_000,
+        },
+    }
+    assert (totals["area_code"], totals["year"]) == ("K03000001", 2026)
+
+
+def test_national_totals_are_off_by_default_and_change_nothing_else(tmp_path):
+    results = with_total_parts(made_up_results())
+    options = {"year": 2026, "built_at": "2026-01-01T00:00:00Z"}
+    plain = write_table(results, MANIFEST, output_dir=tmp_path / "plain", **options)
+    paths = write_table(
+        results, MANIFEST, output_dir=tmp_path / "totals", include_national_totals=True, **options
+    )
+    assert paths["results"].read_bytes() == plain["results"].read_bytes()
+    meta, before = (json.loads(each["meta"].read_text()) for each in (paths, plain))
+    assert "national_totals" not in before
+    assert meta.pop("national_totals") == totals_of(results)
+    assert meta == before
+
+
+def test_one_total_gives_the_drawn_stamp_duty_so_none_is_published(tmp_path):
+    results = made_up_results()
+    first, second = results
+    # Council tax and the two published rates are enough.
+    solved = first.swap.revenue_replaced * (second.swap.rate / first.swap.rate - 1)
+    drawn = second.arrays["sdlt_annualised"] + second.arrays["residential_corporate_sdlt"]
+    assert solved == pytest.approx(second.arrays["weight"] @ drawn, rel=1e-9)
+    with pytest.raises(ValueError, match="need annualised stamp duty"):
+        write_table(
+            results, MANIFEST, year=2026, output_dir=tmp_path, include_national_totals=True
+        )
+    assert not list(tmp_path.iterdir())
+
+
+def few(count, amount):
+    """An amount for the first few of 400 households only."""
+    return np.where(np.arange(400) < count, amount, 0.0)
+
+
+@pytest.mark.parametrize(("change", "parts", "message"), [
+    ({"residential_corporate_sdlt": few(9, 5.0)}, {}, "company_sdlt_gbp rests"),
+    ({"residential_corporate_sdlt": 5 + few(1, 1e4)}, {}, "company_sdlt_gbp rests"),
+    ({"sdlt_annualised": few(9, 500.0)}, {}, "household_sdlt_gbp rests"),
+    ({"sdlt_annualised": np.full(400, 90.0)}, {"buys_another": few(9, 1.0)}, "second homes"),
+    ({"sdlt_annualised": 90 + few(1, 1e4)}, {"buys_another": few(40, 1.0)}, "second homes"),
+    ({"supplied_home_land": few(9, 1e4)}, {}, "supplied main-home land rests"),
+    ({}, {"left_out_company": [5.0] * 9}, "Northern Ireland"),
+    ({}, {"left_out_company": [1e4] + [5.0] * 19}, "Northern Ireland"),
+])
+def test_a_total_that_gives_a_few_households_away_stops_them_all(change, parts, message):
+    with pytest.raises(RuntimeError, match=message):
+        totals_of(with_total_parts(made_up_results(**change), **parts))
+
+
+@pytest.mark.parametrize("seed", range(3))
+def test_no_figure_for_an_area_can_be_solved_for_from_the_totals(seed):
+    """Independent of the publisher, like the test that no withheld figure can be solved for.
+
+    The unknowns are the council tax, stamp duty, land and income of each set of
+    households alike at every level. The reader knows every area's weight and
+    holds every shown average, which also gives its income. The totals may give
+    national amounts, but no amount for any smaller area that wasn't already known.
+    """
+    sizes = np.random.default_rng(seed).choice([4, 8, 12, 60, 100], 6)
+    results = made_up_results(sizes, seed=seed)
+    frame, _ = build_table(results, year=2026)
+    labels, _ = table_levels(results[0].arrays)
+    atoms = pd.DataFrame(labels).astype(str).drop_duplicates().reset_index(drop=True)
+    council_tax, stamp_duty, land, income = np.eye(4)
+    rates = [result.swap.rate for result in results]
+    # Scale land so that all the columns are of similar size.
+    scale = rates[0]
+    changes = {
+        results[0].swap.scenario.id: council_tax - rates[0] / scale * land,
+        results[1].swap.scenario.id: council_tax + stamp_duty - rates[1] / scale * land,
+    }
+
+    def vector(here, amount):
+        return np.outer(here, amount).ravel()
+
+    everyone = np.ones(len(atoms))
+    known = [vector(everyone, change) for change in changes.values()]
+    shown = frame.loc[(frame["outcome"] == "average_change") & (frame["tier"] != "withheld")]
+    for row in shown.itertuples():
+        here = (atoms[row.level] == row.area_code).to_numpy(float)
+        known += [vector(here, changes[row.reform]), vector(here, income)]
+    totals = [vector(everyone, each) for each in (council_tax, stamp_duty, land)]
+    targets = [
+        vector((atoms[level] == code).to_numpy(float), amount)
+        for level, codes in labels.items() if level != "national" for code in sorted(set(codes))
+        for amount in (council_tax, stamp_duty, land, income, *changes.values())
+    ]
+    before, after = (
+        can_make(basis(np.array(rows), 4 * len(atoms)), np.array(targets))
+        for rows in (known, known + totals)
+    )
+    assert before.any() and not before.all()
+    np.testing.assert_array_equal(before, after)
+    # The check can see a total: they do give all three national amounts.
+    national = np.array(totals)
+    assert not can_make(basis(np.array(known), 4 * len(atoms)), national).any()
+    assert can_make(basis(np.array(known + totals[:1]), 4 * len(atoms)), national).all()
+
+
 def test_real_results_need_confirmation(tmp_path):
     with pytest.raises(ValueError, match="--confirm-public"):
         write_table(
@@ -1277,7 +1422,7 @@ def test_real_results_need_confirmation(tmp_path):
 
 @pytest.mark.parametrize("method", [None, "annualised", "drawn"])
 def test_the_command_withholds_everything_from_three_survey_households(
-    tmp_path, monkeypatch, method
+    tmp_path, monkeypatch, capsys, method
 ):
     (tmp_path / ".gitignore").write_text(".internal/\n")
     manifest_path, data_dir = write_synthetic_release(tmp_path)
@@ -1298,6 +1443,11 @@ def test_the_command_withholds_everything_from_three_survey_households(
     ]
     assert cli.main([*command, "--transition-params", str(tmp_path / "missing")]) == 2
     assert not (tmp_path / "out").exists()
+    # Three survey households are too few for national totals too.
+    assert cli.main([*command, "--national-totals"]) == 2
+    assert not (tmp_path / "out").exists()
+    message = "need annualised" if method == "drawn" else "too few survey households"
+    assert message in capsys.readouterr().err
     assert cli.main(command) == 0
     assert not (tmp_path / "out" / "transitions.csv").exists()
     assert cli.main([*command, "--transition-params", str(PARAMS)]) == 0

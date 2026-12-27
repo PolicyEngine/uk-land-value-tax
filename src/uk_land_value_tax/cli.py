@@ -116,6 +116,13 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     publish.add_argument(
+        "--national-totals", action="store_true",
+        help=(
+            "Also write Great Britain's council tax, stamp duty and land totals to "
+            "results.meta.json. Needs annualised stamp duty."
+        ),
+    )
+    publish.add_argument(
         "--internal-dir", type=Path, default=Path(".internal/constituency"),
         help="Where to write the private support counts, inside .internal/.",
     )
@@ -142,6 +149,7 @@ def run_publish(args: argparse.Namespace) -> int:
             allow_sdlt_gap=args.allow_sdlt_gap,
             confirm_public=args.confirm_public,
             transition_params=args.transition_params,
+            national_totals=args.national_totals,
         )
     except (ValueError, RuntimeError, ReleaseVerificationError, NotImplementedError) as error:
         print(f"error: {error}", file=sys.stderr)
