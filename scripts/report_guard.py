@@ -51,6 +51,7 @@ EXPLAINED = re.compile(
     r"|tenths 1 to 3|middle group covers 4 to 7|upper group covers 8 to 10"
     r"|D\d{1,2} in issue 20"
     r"|CTSOP[134]\.1|TS054|MJF[78]|E44[NR]|E46Y"
+    r"|Open Government Licence v3\.0|Creative Commons Attribution 4\.0"
     r")(?!\w|[.,]\d)", re.I
 )
 BIBLIOGRAPHIC = re.compile(
@@ -75,6 +76,12 @@ FIGURE = re.compile(r"\\(?:safefig|includegraphics)\*?\s*(?:\[[^\]]*\])?\s*\{([^
 # An underscore separates words in a file name. A place name such as Stubbington is fine.
 PLACEHOLDER_WORD = re.compile(
     r"(?<![a-z])(?:stub|synthetic|illustrative|example|placeholder)s?(?![a-z])", re.I
+)
+
+
+# Pages are numbered in roman here, so an arabic number before a break is still checked.
+PAGE_BREAK = re.compile(
+    r"\n\s*[ivxlc]+\s*\f(?:\s*(?:Illustrative data|Not approved for release)[ \t]*\n)?"
 )
 
 
@@ -133,7 +140,8 @@ def load_allowed(report: Path) -> dict:
 
 
 def amount_problems(text: str, allowed: dict) -> list[str]:
-    text = normalise(text)
+    # A page break can fall inside an allowed phrase.
+    text = normalise(PAGE_BREAK.sub("\n", text))
     problems = []
     if not isinstance(allowed, dict):
         return ["design values must map phrases to reasons"]
