@@ -637,6 +637,7 @@ INVENTED = {
     "resValueHomesEW": 4, "resLandHomesEW": 2, "resLandValueRatio": 0.5, "resLandHomesEWRouteB": 1,
     "resLandHouseholdPctSector": 120, "resLandHouseholdPctSectorRouteB": 110,
     "resSeatsPublished": 1, "resSeatsWithheld": 631, "resSeatMeanChangeHigh": 2, "resCtRateMhclg": 2,
+    "resSeatsNotComparedMhclg": 631,
 }
 
 
