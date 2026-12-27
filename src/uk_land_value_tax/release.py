@@ -60,7 +60,7 @@ ENGINE_DISTRIBUTIONS = {
     "policyengine_uk": "policyengine-uk",
 }
 DOMESTIC_RATES_CHECKS = {
-    "gross_or_net": "whether the bills are before or after rate rebate and reliefs",
+    "gross_or_net": "that rate rebate and reliefs are off the bills",
     "total": "the weighted total against Land & Property Services' domestic rates receipts",
 }
 _SHA256_PATTERN = re.compile(r"^[0-9a-f]{64}$")

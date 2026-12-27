@@ -306,7 +306,7 @@ class PolicyEngineUKEngine:
             raise ValueError("the file doesn't say whether savings interest includes ISA interest")
         if HOME_LAND in household and HOME_LAND_SUPPLIED not in household:
             raise ValueError(f"the file has {HOME_LAND} but not {HOME_LAND_SUPPLIED}")
-        # They are an input with no formula and no switch, so zero the input.
+        # They are an input, and 3.12.3 has no switch for them, so zero the input.
         if zero_domestic_rates:
             household = household.assign(**{DOMESTIC_RATES: 0.0})
             dataset.household = household
