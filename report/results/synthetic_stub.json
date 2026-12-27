@@ -66,6 +66,11 @@
       "description": "Constituencies where the share of households better off rounds to exactly half, council tax replaced",
       "value": null
     },
+    "resSeatsShareWithheld": {
+      "format": "count",
+      "description": "Constituencies where the share of households better off is withheld, council tax replaced",
+      "value": null
+    },
     "resSeatsMostBetterSdlt": {
       "format": "count",
       "description": "Constituencies where more than half of households are better off, council tax and stamp duty replaced",
@@ -74,6 +79,11 @@
     "resSeatsHalfBetterSdlt": {
       "format": "count",
       "description": "Constituencies where the share of households better off rounds to exactly half, council tax and stamp duty replaced",
+      "value": null
+    },
+    "resSeatsShareWithheldSdlt": {
+      "format": "count",
+      "description": "Constituencies where the share of households better off is withheld, council tax and stamp duty replaced",
       "value": null
     },
     "resSeatMeanChangeLow": {
@@ -204,6 +214,11 @@
       "description": "Constituencies where the share of households better off rounds to exactly half, council tax replaced, land at route (b)",
       "value": null
     },
+    "resSeatsShareWithheldRouteB": {
+      "format": "count",
+      "description": "Constituencies where the share of households better off is withheld, council tax replaced, land at route (b)",
+      "value": null
+    },
     "resSeatsMostBetterSdltRouteB": {
       "format": "count",
       "description": "Constituencies where more than half of households are better off, council tax and stamp duty replaced, land at route (b)",
@@ -212,6 +227,11 @@
     "resSeatsHalfBetterSdltRouteB": {
       "format": "count",
       "description": "Constituencies where the share of households better off rounds to exactly half, council tax and stamp duty replaced, land at route (b)",
+      "value": null
+    },
+    "resSeatsShareWithheldSdltRouteB": {
+      "format": "count",
+      "description": "Constituencies where the share of households better off is withheld, council tax and stamp duty replaced, land at route (b)",
       "value": null
     },
     "resLandHouseholdPctSector": {

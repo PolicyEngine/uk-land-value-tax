@@ -290,6 +290,8 @@ SEAT_COUNTS = {
     "resSeatsPublished", "resSeatsWithheld", "resSeatsMostBetter", "resSeatsMostBetterSdlt",
     "resSeatsMostBetterRouteB", "resSeatsMostBetterSdltRouteB", "resSeatsMostBetterMhclg",
     "resSeatsHalfBetter", "resSeatsHalfBetterSdlt", "resSeatsHalfBetterRouteB", "resSeatsHalfBetterSdltRouteB",
+    "resSeatsShareWithheld", "resSeatsShareWithheldSdlt", "resSeatsShareWithheldRouteB",
+    "resSeatsShareWithheldSdltRouteB",
 }
 # Separate groups of households, whose shares cannot pass 100 per cent together.
 PARTS = (("resSensRentalGainToLoss", "resSensRentalLossToGain"),)
@@ -503,6 +505,10 @@ def _check_ranges(values: dict, exclude_ni: bool) -> None:
     for names in PARTS:
         if sum(numbers.get(name, 0) for name in names) > 100:
             problems.append(f"{' and '.join(names)} add up to more than 100")
+    for suffix in ("", "Sdlt", "RouteB", "SdltRouteB"):
+        names = [f"resSeats{kind}{suffix}" for kind in ("MostBetter", "HalfBetter", "ShareWithheld")]
+        if set(names) <= numbers.keys() and (counted := sum(numbers[name] for name in names)) > seats:
+            problems.append(f"{', '.join(names)} add up to {counted}, more than the {seats} modelled")
     if {"resSeatsPublished", "resSeatsWithheld"} <= numbers.keys():
         counted = numbers["resSeatsPublished"] + numbers["resSeatsWithheld"]
         if counted != seats:
