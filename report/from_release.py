@@ -254,8 +254,9 @@ def fill(
     """The results file, and the names of the figures the release can't give."""
     meta = release.meta
     stamp = {key: meta[key] for key in ("microcosm_release", "engine", "land_dataset_commit", "built_at")}
+    owned = OWNED | (TOTALS.keys() if "national_totals" in meta else set())
     blank = json.loads(mm.DEFAULT_INPUT.read_text())["values"]
-    base = {**base, "values": {**base["values"], **{name: blank[name] for name in OWNED}}}
+    base = {**base, "values": {**base["values"], **{name: blank[name] for name in owned}}}
     kept = {name for name, spec in base["values"].items() if spec.get("value") is not None or "tier" in spec or any(
         value is not None for row in spec.get("rows", []) for value in row["values"]
     )}
@@ -273,7 +274,7 @@ def fill(
     )
 
     def put(name: str, spec: dict) -> None:
-        assert name in OWNED, name
+        assert name in owned, name
         values[name] = spec
         given.add(name)
 
