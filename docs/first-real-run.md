@@ -144,7 +144,7 @@ bash scripts/check_report.sh --pdf report/build/main.pdf
 |---|---|---|
 | Tax rates and household tables, route (a) | Yes | `route-a` |
 | Seats: largest changes, published and withheld | Yes | `route-a` |
-| Seats where most households gain | Only if no seat's share is withheld | `route-a`, `route-b` |
+| Seats where most households gain, among those with a published share, and how many are withheld | Yes | `route-a`, `route-b` |
 | First year of deferral, tables | Yes | `route-a`, `transitions.csv` |
 | Rates and national table, route (b) | Yes, unless withheld | `route-b` |
 | The constituency map | No | #34, or #41 for bands |
