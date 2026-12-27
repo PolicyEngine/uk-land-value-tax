@@ -1256,6 +1256,13 @@ def test_unusable_domestic_rates_stop_the_run_after_the_baseline(tmp_path, rates
     assert len(engine.calls) == 1
 
 
+def test_a_household_with_both_taxes_in_northern_ireland_is_refused(tmp_path):
+    households = with_northern_ireland(synthetic_microcosm_households()[0])
+    households.loc[households["region"] == "NORTHERN_IRELAND", "council_tax"] = 100.0
+    with pytest.raises(ValueError, match="have council tax too"):
+        replace_rates(tmp_path, households)
+
+
 def test_an_engine_that_keeps_domestic_rates_is_refused(tmp_path):
     class KeepingEngine(SyntheticEngine):
         def run(self, *args, zero_domestic_rates=False, **kwargs):

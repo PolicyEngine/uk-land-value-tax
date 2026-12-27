@@ -486,7 +486,9 @@ def revenue_from(run: EngineRun, terms: Mapping[str, int]) -> np.ndarray:
     return revenue
 
 
-def northern_ireland_rates(run: EngineRun, regions: np.ndarray, weights) -> np.ndarray:
+def northern_ireland_rates(
+    run: EngineRun, regions: np.ndarray, weights: np.ndarray, council_tax: np.ndarray
+) -> np.ndarray:
     """Each household's domestic rates, once they look usable."""
     # The engine reads a column the dataset lacks as zero.
     if run.household_column(DOMESTIC_RATES) is None:
@@ -499,6 +501,8 @@ def northern_ireland_rates(run: EngineRun, regions: np.ndarray, weights) -> np.n
         raise ValueError(f"{outside} households outside Northern Ireland have domestic rates")
     if not (rates * weights).any():
         raise ValueError("no household in Northern Ireland pays domestic rates")
+    if both := np.count_nonzero(council_tax[here]):
+        raise ValueError(f"{both} households in Northern Ireland have council tax too")
     return rates
 
 
@@ -708,7 +712,9 @@ def simulate_scenarios(
     uk = baseline_arrays(baseline, manifest.clone_id_multiplier, land_variable)
     council_tax_terms = baseline.terms_dropped_by(ABOLISH_COUNCIL_TAX)
     if replace_rates:
-        uk["domestic_rates"] = northern_ireland_rates(baseline, uk["region"], uk["weight"])
+        uk["domestic_rates"] = northern_ireland_rates(
+            baseline, uk["region"], uk["weight"], uk["council_tax"]
+        )
         included = np.ones(len(uk["region"]), dtype=bool)
     else:
         included = uk["region"] != MODEL_REGION_CODES["NORTHERN_IRELAND"]
