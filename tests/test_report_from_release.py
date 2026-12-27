@@ -186,6 +186,20 @@ def test_other_figures_are_kept_only_for_the_same_release(tmp_path):
         fr.fill(base, other)
 
 
+def test_a_count_from_an_earlier_run_never_stands_where_this_one_withholds_it(tmp_path):
+    base, _ = fr.fill(STUB, fr.Release(write(tmp_path / "a")))
+    assert base["values"]["resSeatsMostBetter"]["value"] is not None
+    rows = invented_rows()
+    hidden = next(
+        each for each in rows if each["level"] == "constituency"
+        and (each["reform"], each["outcome"]) == (fr.COUNCIL_TAX, "share_gaining")
+    )
+    hidden.update(value="", lo="", hi="", tier="withheld")
+    again, missing = fr.fill(base, fr.Release(write(tmp_path / "b", rows)))
+    assert again["values"]["resSeatsMostBetter"].get("value") is None
+    assert {"resSeatsMostBetter", "resSeatsHalfBetter"} <= set(missing)
+
+
 def test_a_real_run_is_not_printed_until_it_is_complete(tmp_path):
     """The file says it isn't illustrative, and the generator then refuses gaps and another version."""
     for version, message in ((fr.mm.TEXT_POLICYENGINE_UK, "missing: "), ("9.9.9", "the text describes")):
@@ -263,6 +277,8 @@ def test_the_file_records_its_inputs(tmp_path):
     for path in (land, provenance):
         assert hashlib.sha256(path.read_bytes()).hexdigest() in description
     assert "by 0.933" in description
+    for folder in (tmp_path / "a", route_b):
+        assert hashlib.sha256((folder / "results.csv").read_bytes()).hexdigest() in description
     with pytest.raises(SystemExit):
         fr.main([*folders, "--land-provenance", str(provenance)])
 

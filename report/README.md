@@ -139,7 +139,8 @@ number of private homes. Take both from the release's `land_dataset_commit`,
 because the script can't check which commit they came from. The rest, such as
 the revenue totals and the sensitivities, comes from other work. The script
 lists what is still empty. `--base` takes a results file that already has those
-figures, and refuses one made for a different release.
+figures, and refuses one made for a different release. It never takes from that
+file a figure the script itself can fill, so give every input in one command.
 
 A run on real households gives a file marked as not illustrative.
 `make_macros.py` refuses it until every figure is there and the text describes

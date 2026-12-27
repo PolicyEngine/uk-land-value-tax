@@ -73,6 +73,20 @@ DEFERRAL_TABLES = {
     "resTabDeferralWealth": ("national_by_wealth", TENTHS),
 }
 SWAPS = {COUNCIL_TAX: "Council tax", WITH_SDLT: "Council tax and residential SDLT"}
+# Every figure this script can fill. None may come from the base file: a count
+# from an earlier run would otherwise stand where this run withholds it.
+OWNED = {
+    *TABLES, *DEFERRAL_TABLES, "resTabSeatsGain", "resTabSeatsLoss", "resSeatsPublished", "resSeatsWithheld",
+    "resSeatMeanChangeLow", "resSeatMeanChangeHigh",
+    *(
+        f"{name}{suffix}" for suffix in ("", "RouteB") for name in (
+            "resCtRate", "resCtSdltRate", "resSeatsMostBetter", "resSeatsHalfBetter", "resSeatsMostBetterSdlt",
+            "resSeatsHalfBetterSdlt", "resTabUK",
+        )
+    ),
+    "resCostLevel", "resHomesSocial", "resLandHomesEW", "resLandHomesEngland", "resValueHomesEW",
+    "resLandValueRatio", "resLandMhclgRankCorr", "resLandTpaRankCorr", "resLandHomesEWRouteB", "resHomesPrivate",
+}
 
 
 LAND_KIND = "uk_la_land_shares"
@@ -232,6 +246,8 @@ def fill(
     """The results file, and the names of the figures the release can't give."""
     meta = release.meta
     stamp = {key: meta[key] for key in ("microcosm_release", "engine", "land_dataset_commit", "built_at")}
+    blank = json.loads(mm.DEFAULT_INPUT.read_text())["values"]
+    base = {**base, "values": {**base["values"], **{name: blank[name] for name in OWNED}}}
     kept = {name for name, spec in base["values"].items() if spec.get("value") is not None or "tier" in spec or any(
         value is not None for row in spec.get("rows", []) for value in row["values"]
     )}
@@ -244,10 +260,12 @@ def fill(
             key: meta["disclosure"][key]
             for key in ("min_sources", "max_top_share", "min_rest_share", "noise", "interval")
         },
-        description=f"Published figures from {meta['microcosm_release']}, filled in by report/from_release.py.",
+        description=f"Published figures from {meta['microcosm_release']}, filled in by report/from_release.py. "
+                    f"results.csv sha256: {meta['results_sha256']}.",
     )
 
     def put(name: str, spec: dict) -> None:
+        assert name in OWNED, name
         values[name] = spec
         given.add(name)
 
@@ -306,7 +324,8 @@ def fill(
             raise mm.ResultsError("the route (b) run differs in year")
         if route_b.meta["home_land_factor"] != ROUTE_B_FACTOR:
             raise mm.ResultsError(f"the route (b) run needs a home land factor of {ROUTE_B_FACTOR}")
-        data["description"] += f" Route (b) multiplies the land under homes by {ROUTE_B_FACTOR}."
+        data["description"] += f" Route (b) multiplies the land under homes by {ROUTE_B_FACTOR}. "
+        data["description"] += f"Its results.csv sha256: {route_b.meta['results_sha256']}."
         runs.append(("RouteB", route_b))
     if meta["home_land_factor"] != 1:
         raise mm.ResultsError("the main run needs a home land factor of 1, route (a)")
