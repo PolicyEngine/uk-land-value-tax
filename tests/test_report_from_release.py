@@ -399,3 +399,19 @@ def test_deferral_under_another_rule_is_refused(tmp_path, change):
     folder = write(tmp_path / "a", deferral=deferral_rows(), rule={"params": {**fr.DEFERRAL_RULE, **change}})
     with pytest.raises(fr.mm.ResultsError, match="used another rule"):
         fr.fill(STUB, fr.Release(folder))
+
+
+@pytest.mark.parametrize(("illustrative", "left_out", "message"), [
+    (False, [fr.SCOTLAND], None),
+    (True, [], None),
+    (False, [], "leaves out no region"),
+    (True, [fr.SCOTLAND, "W92000004"], "leaves out S92000003, W92000004"),
+])
+def test_only_scottish_homes_may_be_left_out_of_deferral(tmp_path, illustrative, left_out, message):
+    folder = write(tmp_path / "a", deferral=deferral_rows(), rule={"regions_not_covered": left_out},
+                   illustrative=illustrative)
+    if not message:
+        assert "resTabDeferralIncome" not in fr.fill(STUB, fr.Release(folder))[1]
+        return
+    with pytest.raises(fr.mm.ResultsError, match=message):
+        fr.fill(STUB, fr.Release(folder))

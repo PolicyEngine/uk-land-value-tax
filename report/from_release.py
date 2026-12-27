@@ -25,7 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import make_macros as mm  # noqa: E402
 
 COUNCIL_TAX, WITH_SDLT = "council_tax_swap", "council_tax_sdlt_swap"
-GB, NI = "K03000001", "N92000002"
+GB, NI, SCOTLAND = "K03000001", "N92000002", "S92000003"
 CELL_FIELDS = ("value", "lo", "hi", "direction", "support_band")
 OUTCOMES = {"share_unchanged": "share_no_change"}
 
@@ -292,6 +292,13 @@ def fill(
         if any(params.get(key) != rule for key, rule in DEFERRAL_RULE.items()):
             raise mm.ResultsError(
                 "the report describes deferral of tax above 10 per cent of net income, and this run used another rule"
+            )
+        # Made-up households can have land in Scotland. Real ones don't yet.
+        left_out = set(meta["transitions"].get("regions_not_covered", ()))
+        if left_out - {SCOTLAND} or not (left_out or meta["illustrative"]):
+            raise mm.ResultsError(
+                "the report says that homes can't defer in Scotland only, and this run leaves out "
+                + (", ".join(sorted(left_out)) or "no region")
             )
         for name, (level, rows) in DEFERRAL_TABLES.items():
             put(name, _table(name, [
