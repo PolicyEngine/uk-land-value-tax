@@ -13,6 +13,8 @@ uv venv --python 3.13 && source .venv/bin/activate
 uv pip install -e '.[simulation]' 'policyengine==6.28.11' 'policyengine-uk==3.12.3'
 ```
 
+The download needs a Hugging Face login with access (`hf auth login`). The report step needs `pdftotext` (from Poppler) and Tectonic or `latexmk`.
+
 ## 2. Get the files
 
 Use Microcosm's **dense** build. The national build has no land values for main homes.
@@ -84,9 +86,11 @@ uk-land-value-tax-build publish "${OPTIONS[@]}" --output-dir ../lvt-run/route-b 
 
 Everything else in `.internal/` is private too, above all the dataset. Git ignores that folder.
 
+Each run prints many `UserWarning` lines and no progress. On 25,000 made-up households a run took about 10 minutes on a busy computer. The real file is larger, so allow much longer.
+
 ## 5. Look before you believe
 
-- In both `results.meta.json` files, check the build id, versions and land commit. `illustrative` must be false, and only `home_land_factor` should differ in the settings.
+- In both `results.meta.json` files, check the build id, versions and land commit. `illustrative` must be false, and `home_land_factor` should be the only setting that you changed. The rates, hashes and land shares also differ.
 - `supplied_home_land_share` is the share of the land that comes from the dataset's own home values. If it is near zero, stop.
 - Compare the tax rates. Route (b) has less land, so its rates must be higher.
 - Great Britain's average change should be withheld. It is zero by design.
@@ -95,7 +99,15 @@ Everything else in `.internal/` is private too, above all the dataset. Git ignor
 
 ## 6. Fill the report
 
-The filler isn't on this branch. It comes from [#46](https://github.com/PolicyEngine/uk-land-value-tax/pull/46), and [#48](https://github.com/PolicyEngine/uk-land-value-tax/pull/48) adds the comparisons with public totals. Use a checkout of #48, which has both. Set `RUN` to the full path of `lvt-run`, and `LAND` to the folder `packages/microcosm-build/src/microcosm/build/uk` of a Microcosm checkout at the manifest's `land_dataset_commit`.
+The filler isn't on this branch. It comes from [#46](https://github.com/PolicyEngine/uk-land-value-tax/pull/46), and [#48](https://github.com/PolicyEngine/uk-land-value-tax/pull/48) adds the comparisons with public totals. #48 has both. Check it out in a second folder, because that branch doesn't have this page, and run the commands below there with the same environment active:
+
+```sh
+git fetch origin lvt/report-public-comparisons
+git worktree add ../lvt-report origin/lvt/report-public-comparisons
+cd ../lvt-report
+```
+
+Set `RUN` to the full path of `lvt-run`, and `LAND` to the folder `packages/microcosm-build/src/microcosm/build/uk` of a Microcosm checkout at the manifest's `land_dataset_commit`.
 
 ```sh
 python report/from_release.py "$RUN/route-a" .internal/report-results.json \
@@ -114,7 +126,9 @@ bash report/compile.sh
 bash scripts/check_report.sh --pdf report/build/main.pdf
 ```
 
-**The first command will refuse the file for now**, because some figures come from other work. That is expected. Stop there, and don't mark the file as illustrative to get past it. The other two commands are for when every figure is in.
+**`make_macros.py` will refuse the file for now**, because some figures come from other work. That is expected. Stop there, and don't mark the file as illustrative to get past it. The other two commands are for when every figure is in.
+
+**Don't commit after `make_macros.py` accepts a real file.** It writes the figures into `report/results/macros.tex`, which git tracks. Until the release is approved, undo that with `git restore report/results/macros.tex`.
 
 ## 7. What stops a public release
 
@@ -129,9 +143,11 @@ bash scripts/check_report.sh --pdf report/build/main.pdf
 | Part of the report | Filled? | From |
 |---|---|---|
 | Tax rates and household tables, route (a) | Yes | `route-a` |
-| Seats: most households gaining, largest changes, published and withheld | Yes, unless withheld | `route-a` |
+| Seats: largest changes, published and withheld | Yes | `route-a` |
+| Seats where most households gain | Only if no seat's share is withheld | `route-a`, `route-b` |
 | First year of deferral, tables | Yes | `route-a`, `transitions.csv` |
-| Rates, national table and seat counts, route (b) | Yes, unless withheld | `route-b` |
+| Rates and national table, route (b) | Yes, unless withheld | `route-b` |
+| The constituency map | No | #34, or #41 for bands |
 | Land under homes and number of homes | Yes | Microcosm's public land files |
 | Land compared with public UK totals | Yes, with #48 | `comparison_sources.json` |
 | Revenue replaced and the land base in pounds | No | #50 and #52 can add them, once Max agrees to release them |
