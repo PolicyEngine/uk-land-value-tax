@@ -860,6 +860,17 @@ def test_deferral_must_use_the_static_swaps_rate(published):
         build_transitions(results, design, static, year=2026)
 
 
+def test_deferral_is_refused_on_a_swap_with_its_own_income(published):
+    results, static = published
+    design = deferral_design()
+    changed = [
+        replace(each, sdlt_method="annualised") if each.swap.scenario.id == design.params.scenario else each
+        for each in results
+    ]
+    with pytest.raises(ValueError, match="own income"):
+        build_transitions(changed, design, static, year=2026)
+
+
 @pytest.mark.parametrize("few", ["deferring", "still losing", "no longer losing"])
 def test_regions_and_groups_together_cannot_give_a_small_deferral(few):
     """The same pattern, in what deferral publishes or what it changes."""
@@ -1236,6 +1247,15 @@ def test_the_written_files_pass_the_layers_own_check(tmp_path):
     assert "components" not in json.dumps(meta)
     assert [scenario["sdlt_method"] for scenario in meta["scenarios"]] == [None, "drawn"]
     assert "drawn buyers" in meta["relative_change_income"]
+    assert "calculates it" in meta["income_tenths_income"]
+
+
+def test_the_file_says_when_tenths_rank_before_drawn_stamp_duty(tmp_path):
+    paths = write_table(
+        with_annualised_baseline(made_up_results()), MANIFEST, year=2026, output_dir=tmp_path,
+    )
+    meta = json.loads(paths["meta"].read_text())
+    assert "before the stamp duty" in meta["income_tenths_income"]
 
 
 def test_deferral_goes_to_its_own_file_and_leaves_the_static_one_alone(tmp_path):
