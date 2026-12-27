@@ -99,6 +99,7 @@ from .constituency import (
     check_constituency_names,
     validate_table_arrays,
 )
+from .land_pattern import LAND_PATTERN_RATIO
 from .release import ReleaseManifest, sha256_of
 from .simulate import SimulationResult
 from .transition import OWNER_OCCUPIER_TENURES, DeferralFile, check_home_land, regions_not_covered
@@ -1084,6 +1085,7 @@ def write_table(
         "home_land_factor": first.home_land_factor,
         **({
             "land_pattern": first.land_pattern.name,
+            "land_pattern_ratio": LAND_PATTERN_RATIO,
             "land_file_sha256": first.land_pattern.file_sha256,
             "for_report_comparison_only": True,
         } if first.land_pattern else {}),

@@ -1395,10 +1395,13 @@ def test_the_command_runs_mhclgs_land_pattern_beside_the_main_run(tmp_path, monk
         assert cli.main(command(out, *extra)) == 0
         assert ("Don't release this table" in capsys.readouterr().out) == (out == "mhclg")
         metas[out] = json.loads((tmp_path / out / "results.meta.json").read_text())
-    assert not {"land_pattern", "land_file_sha256", "for_report_comparison_only"} & set(metas["main"])
+    assert not {
+        "land_pattern", "land_pattern_ratio", "land_file_sha256", "for_report_comparison_only"
+    } & set(metas["main"])
     assert metas["mhclg"]["for_report_comparison_only"] is True
     assert metas["mhclg"]["land_pattern"] == "mhclg"
     assert metas["mhclg"]["land_file_sha256"] == sha256_of(land_file)
+    assert metas["mhclg"]["land_pattern_ratio"] == "per_private_home"
     # The land base keeps its total, so the rates don't change.
     main_rates, rates = ([each["lvt_rate"] for each in metas[out]["scenarios"]] for out in metas)
     assert rates == pytest.approx(main_rates)

@@ -12,9 +12,10 @@ stays the same. The land under social homes comes from
 ``stock_cells_structure.json``, in the same folder.
 
 Microcosm limits a home's land to 0.9 of the home's value. Where it divides
-England's land among authorities, it holds any authority above its limit there
-and scales up the others until the total is right (``scale_cap_rescale``). This
-does the same with homes, at Microcosm's limit for homes.
+England's land among authorities, it holds any authority above the full value of
+its homes there, and scales up the others until the total is right
+(``scale_cap_rescale``). This does the same with homes, at Microcosm's limit for
+homes.
 """
 
 from __future__ import annotations
@@ -32,6 +33,8 @@ from .constituency import MODEL_REGION_CODES, normalise_ids
 
 LAND_PATTERNS = ("central", "mhclg")
 DEFAULT_LAND_PATTERN = "central"
+# Goes in the metadata, so the report can refuse a run made with another rule.
+LAND_PATTERN_RATIO = "per_private_home"
 LAND_FILE_KIND = "uk_la_land_shares"
 STRUCTURE_FILE = "stock_cells_structure.json"
 STRUCTURE_FILE_KIND = "uk_stock_cells_structure"
