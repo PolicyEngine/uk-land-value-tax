@@ -325,6 +325,106 @@ def test_deferral_under_another_rule_is_refused(tmp_path, change):
         fr.fill(STUB, fr.Release(folder))
 
 
+SOURCES = json.loads((REPORT / "comparison_sources.json").read_text())
+
+
+def invented_comparisons():
+    """UK land 8, households' land 4 and land under UK dwellings 2.5 times 120 over 100, in trillions."""
+    sources = copy.deepcopy(SOURCES)
+    for sheet, (land, households) in (("balance_sheet", (8e6, 4e6)), ("later_balance_sheet", (5e6, 2e6))):
+        sources[sheet]["series"]["E44R"]["value"] = land
+        sources[sheet]["series"]["E44N"]["value"] = households
+    sources["dwellings_land"].update(value=2.5, printed_to=0.1)
+    sources["house_prices"].update(december_2021=100.0, months_of_2024=[110.0] * 7 + [134.0] * 5)
+    counts = {"england_and_wales": 80, "scotland": 15, "northern_ireland": 5}
+    for nation, homes in counts.items():
+        sources["homes"][nation]["value"] = homes
+    # Of the four trillion under homes, owners hold three.
+    level = {"level": {"uk_split": counts}, "stock_date": "2026-03-31"}
+    provenance = {**invented_provenance(), **level, "also_recorded": {
+        "land_against_ons": {
+            "by_target": {"a": {"all_tenures": 4e12, "owner_occupied": 3e12}},
+            "ons": {"e44r_uk_land_end_2024": 8e12, "e44n_uk_households_land_end_2024": 4e12,
+                    "land_underlying_uk_dwellings_at_basis": 3e12},
+        },
+        "new_build_like_for_like": {"authorities_compared": 3, "rank_correlation": 0.5, "median_ratio": 2.25},
+    }}
+    return sources, provenance
+
+
+def test_comparisons_with_public_totals(tmp_path):
+    run, land = fr.Release(write(tmp_path / "a")), invented_land_file()
+    sources, provenance = invented_comparisons()
+    before, missing_before = fr.fill(STUB, run, None, land, provenance)
+    data, missing = fr.fill(STUB, run, None, land, provenance, sources)
+    values = data["values"]
+    expected = {
+        "resLandHomesPctAllLand": 50, "resLandOwnerPctHouseholdSector": 75,
+        "resLandHomesGapOnsDwellings": 100 / 3, "resLandNewBuildRankCorr": 0.5, "resLandNewBuildRatio": 2.25,
+    }
+    assert set(missing_before) - set(missing) == set(expected)
+    for name, value in expected.items():
+        assert values[name]["value"] == pytest.approx(value)
+    assert {name for name in values if values[name] != before["values"][name]} == set(expected)
+    # The landlords' part of rented land is in no public file.
+    assert {"resLandHouseholdPctSector", "resLandHouseholdPctSectorRouteB"} <= set(missing)
+    # On the later edition, 4 of 5 and 3 of 2. For the nations' 0.8 of UK homes, 4 of 6.4 and 3 of 3.2.
+    for name, texts in {
+        "resLandHomesPctAllLand": ("2025 edition", "2026 edition, released 2026-12-18: 80.0.", "homes: 62.5."),
+        "resLandOwnerPctHouseholdSector": ("2025 edition", "released 2026-12-18: 150.0.", "homes: 93.8."),
+        # From 2.55 and 2.45 trillion before the index, then 4 over 2.4.
+        "resLandHomesGapOnsDwellings": ("27 June 2022", "between 30.7 and 36.1.", "homes: 66.7."),
+        "resLandNewBuildRatio": ("3 authorities in England", "1 October 2023"),
+    }.items():
+        assert all(text in values[name]["description"] for text in texts), values[name]["description"]
+    macros = fr.mm.build_macros(data, b"", "test")
+    assert r"\resLandHomesGapOnsDwellings}{$+$33 per cent" in macros
+    # Filling a filled file changes nothing.
+    assert fr.fill(data, run, None, land, provenance, sources)[0] == data
+
+
+@pytest.mark.parametrize(("change", "message"), [
+    (lambda sources, record: sources.update(kind="other"), "--comparisons needs"),
+    (lambda sources, record: sources["balance_sheet"]["series"]["E44R"].update(value=7e6), "another figure for E44R$"),
+    (lambda sources, record: sources["house_prices"].update(december_2021=99.0), "another figure for land under UK"),
+    (lambda sources, record: record["land_against_ons"]["by_target"]["a"].update(all_tenures=5e12), "land under homes$"),
+    (lambda sources, record: sources["homes"]["scotland"].update(value=99), "another figure for homes in Scotland$"),
+    (lambda sources, record: sources["homes"]["england_and_wales"].update(reference="1 January 1900"), "counted homes on"),
+    (lambda sources, record: record.pop("new_build_like_for_like"), "own comparisons in --land-provenance"),
+])
+def test_comparisons_need_the_figures_microcosm_used(change, message):
+    sources, provenance = invented_comparisons()
+    change(sources, provenance["also_recorded"])
+    with pytest.raises(fr.mm.ResultsError, match=message):
+        fr.comparison_figures(sources, invented_land_file(), provenance)
+
+
+def test_the_file_records_the_comparison_sources(tmp_path):
+    sources, provenance = invented_comparisons()
+    paths = {name: tmp_path / f"{name}.json" for name in ("land", "provenance", "sources")}
+    for name, each in (("land", invented_land_file()), ("provenance", provenance), ("sources", sources)):
+        paths[name].write_text(json.dumps(each))
+    output = tmp_path / "results.json"
+    command = [str(write(tmp_path / "a")), str(output), "--land", str(paths["land"])]
+    with pytest.raises(SystemExit):
+        fr.main([*command, "--comparisons", str(paths["sources"])])
+    command += ["--land-provenance", str(paths["provenance"]), "--comparisons", str(paths["sources"])]
+    assert fr.main(command) == 0
+    digest = hashlib.sha256(paths["sources"].read_bytes()).hexdigest()
+    assert f"Comparison sources sha256: {digest}." in json.loads(output.read_text())["description"]
+
+
+def test_the_pinned_public_totals():
+    """What the text says of them: the later edition has less land, and ONS prints 2021 to one decimal place."""
+    sheets = [SOURCES[name]["series"] for name in ("balance_sheet", "later_balance_sheet")]
+    assert all(new["value"] < old["value"] for old, new in zip(*(each.values() for each in sheets)))
+    assert SOURCES["dwellings_land"]["printed_to"] == 0.1
+    assert len(SOURCES["house_prices"]["months_of_2024"]) == 12
+    pinned = [SOURCES[name] for name in ("balance_sheet", "later_balance_sheet", "dwellings_land", "house_prices")]
+    for each in [*pinned, *SOURCES["homes"].values()]:
+        assert len(each["sha256"]) == 64 and each["url"].startswith("https://") and each["unit"]
+
+
 LAND_HASH = "a" * 64
 MHCLG = {"land_pattern": "mhclg", "land_file_sha256": LAND_HASH}
 
