@@ -23,6 +23,7 @@ BUDGET_TERMS = {
     "corporate_sdlt": (-1, None),
     "council_tax": (-1, ABOLISH_COUNCIL_TAX),
     "high_value_council_tax_surcharge": (-1, ABOLISH_COUNCIL_TAX),
+    "domestic_rates": (-1, None),
     "income_tax": (-1, None),
     "LVT": (-1, None),
     "council_tax_benefit": (1, ABOLISH_COUNCIL_TAX),
@@ -41,6 +42,7 @@ DATASET_COLUMNS = (
     "source_household_key",
     "main_residence_purchase_probability",
     "main_residence_first_purchase_share",
+    "domestic_rates",
 )
 
 
@@ -194,6 +196,8 @@ class SyntheticRun:
             after_tax = gross - self.calculate("household_tax")
             # Pension contributions are per person, so they come off in 64 bits.
             return after_tax.astype(np.float64) - self.calculate("pension_contributions")
+        if variable == "domestic_rates" and variable not in self.households:
+            return np.zeros(len(self.households))
         if variable == "is_SP_age":
             counts = self.persons.groupby("household_id")["is_SP_age"].sum()
             return counts.reindex(self.households["household_id"]).to_numpy()
@@ -225,7 +229,10 @@ class SyntheticEngine:
         self.reform_households = reform_households
         self.calls = []
 
-    def run(self, dataset_path, *, year, dataset_year, reform, home_land_factor=1.0):
+    def run(
+        self, dataset_path, *, year, dataset_year, reform, home_land_factor=1.0,
+        zero_domestic_rates=False,
+    ):
         self.calls.append(
             {
                 "dataset_path": dataset_path,
@@ -238,7 +245,19 @@ class SyntheticEngine:
         households = self.households
         if reform is not None and self.reform_households is not None:
             households = self.reform_households
+        if zero_domestic_rates:
+            households = households.assign(domestic_rates=0.0)
         return SyntheticRun(households, self.persons, reform)
+
+
+def with_northern_ireland(households: pd.DataFrame) -> pd.DataFrame:
+    """The first source household moved to Northern Ireland, with a £900 rates bill."""
+    here = households["household_id"] % SYNTHETIC_CLONE_ID_MULTIPLIER == 1
+    columns = ["region", "constituency_code_oa", "council_tax",
+               "high_value_council_tax_surcharge"]
+    households = households.copy()
+    households.loc[here, columns] = ["NORTHERN_IRELAND", "N05000001", 0.0, 0.0]
+    return households.assign(domestic_rates=np.where(here, 900.0, 0.0))
 
 
 def council_tax_removed(households: pd.DataFrame) -> pd.Series:

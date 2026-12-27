@@ -14,7 +14,7 @@ import pytest
 pytest.importorskip("policyengine.disclosure")
 
 from policyengine.disclosure import DisclosureSettings, validate_public  # noqa: E402
-from synthetic_engine import SyntheticEngine  # noqa: E402
+from synthetic_engine import SyntheticEngine, with_northern_ireland  # noqa: E402
 from test_constituency_pipeline import (  # noqa: E402
     PINS,
     write_synthetic_release,
@@ -99,6 +99,21 @@ def made_up_results(sizes=(6, 84, 90, 90, 90, 40), seed=43, **overrides):
             arrays, swap, {}, "land_value", "exclude", sdlt_method=method
         ))
     return results
+
+
+def moved_to_northern_ireland(results, northern_ireland="replace_domestic_rates"):
+    """The same households, with Wales's in Northern Ireland."""
+    codes = {"W07000001": "N05000001", "W92000004": "N92000002"}
+    return [
+        replace(result, northern_ireland=northern_ireland, arrays={
+            **result.arrays,
+            **{
+                name: np.array([codes.get(code, code) for code in result.arrays[name]])
+                for name in ("constituency", "region")
+            },
+        })
+        for result in results
+    ]
 
 
 def with_annualised_baseline(results):
@@ -1177,6 +1192,97 @@ def test_annualised_stamp_duty_leaves_the_council_tax_rows_alone(published):
         for frame in (published[1], build_table(others, year=2026)[0])
     )
     pd.testing.assert_frame_equal(before, after)
+
+
+def test_the_uk_is_protected_exactly_as_great_britain_is():
+    """Only the codes may differ, or a check still looks for Great Britain."""
+    results = made_up_results()
+    moved = moved_to_northern_ireland(results)
+    design = load_deferral(PARAMS)
+    static, _ = build_table(results, year=2026)
+    uk_static, _ = build_table(moved, year=2026)
+    pairs = [
+        (static, uk_static),
+        (build_transitions(results, design, static, year=2026)[0],
+         build_transitions(moved, design, uk_static, year=2026)[0]),
+    ]
+    for expected, frame in pairs:
+        codes = expected["area_code"].replace(
+            {"K03000001": "K02000001", "W92000004": "N92000002", "W07000001": "N05000001"},
+            regex=True,
+        )
+        assert list(frame["area_code"]) == list(codes)
+        same = [name for name in frame if name not in ("area_code", "area_name")]
+        pd.testing.assert_frame_equal(frame[same], expected[same])
+        assert (expected["tier"] == "withheld").any()
+        national = frame["area_code"].str.startswith("K02000001")
+        assert set(frame.loc[national, "area_name"]) == {"United Kingdom"}
+
+
+def test_northern_ireland_is_refused_unless_its_rates_are_replaced():
+    moved = moved_to_northern_ireland(made_up_results(), "exclude")
+    with pytest.raises(ValueError, match="without Northern Ireland"):
+        build_table(moved, year=2026)
+
+
+def test_with_domestic_rates_every_northern_ireland_seat_is_expected():
+    moved = moved_to_northern_ireland(made_up_results())
+    seats = sorted(set(moved[0].arrays["constituency"]))
+    build_table(moved, year=2026, constituency_names=dict.fromkeys(seats, "Made up"))
+    with pytest.raises(ValueError, match="1 named constituencies have no households"):
+        build_table(
+            moved, year=2026, constituency_names=dict.fromkeys([*seats, "N05000002"], "Made up")
+        )
+
+
+def test_real_domestic_rates_results_need_both_checks_recorded(tmp_path):
+    moved = moved_to_northern_ireland(made_up_results())
+    real = replace(MANIFEST, illustrative=False)
+    options = {"year": 2026, "output_dir": tmp_path / "out", "confirm_public": True}
+    with pytest.raises(ValueError, match="gross_or_net.*total"):
+        write_table(moved, real, **options)
+    assert not (tmp_path / "out").exists()
+    checked = replace(real, domestic_rates_checks={"gross_or_net": "a", "total": "b"})
+    paths = write_table(moved, checked, deferral=load_deferral(PARAMS), **options)
+    meta = json.loads(paths["meta"].read_text())
+    assert meta["northern_ireland"] == "replace_domestic_rates"
+    assert "provisional" in meta["northern_ireland_note"]
+    notes = " ".join(meta["transitions"]["notes"])
+    assert "Great Britain" not in notes
+    assert "The UK's average" in notes and "but the UK's figures" in notes
+
+
+def test_the_command_refuses_unchecked_domestic_rates_before_any_run(
+    tmp_path, monkeypatch, capsys
+):
+    (tmp_path / ".gitignore").write_text(".internal/\n")
+    manifest_path, data_dir = write_synthetic_release(tmp_path)
+    manifest = json.loads(manifest_path.read_text())
+    engine = SyntheticEngine()
+    engine.households = with_northern_ireland(engine.households)
+    names = data_dir / "synthetic_constituencies.csv"
+    names.write_text("code,name\n" + "".join(
+        f"{code},Made up\n" for code in sorted(set(engine.households["constituency_code_oa"]))
+    ))
+    manifest["files"][1]["sha256"] = sha256_of(names)
+    monkeypatch.setattr(constituency_pipeline, "default_engine", lambda: engine)
+    monkeypatch.setattr(release, "installed_version", PINS.get)
+    command = [
+        "publish", "--manifest", str(manifest_path), "--data-dir", str(data_dir),
+        "--output-dir", str(tmp_path / "out"), "--internal-dir", str(tmp_path / ".internal"),
+        "--northern-ireland", "replace_domestic_rates", "--confirm-public",
+    ]
+    manifest_path.write_text(json.dumps({**manifest, "illustrative": False}))
+    assert cli.main(command) == 2
+    assert "'gross_or_net'" in capsys.readouterr().err
+    assert not engine.calls and not (tmp_path / "out").exists()
+    manifest_path.write_text(json.dumps(manifest))
+    assert cli.main([*command, "--transition-params", str(PARAMS)]) == 0
+    [support] = (tmp_path / ".internal").iterdir()
+    assert support.name.endswith("_replace_domestic_rates.support.json")
+    support = json.loads(support.read_text())
+    assert support["northern_ireland"] == "replace_domestic_rates"
+    assert support["deferral"][0]["area_code"] == "K02000001"
 
 
 def test_a_named_constituency_without_households_stops_the_table():

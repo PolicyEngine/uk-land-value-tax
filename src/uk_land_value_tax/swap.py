@@ -3,7 +3,8 @@
 Two scenarios replace existing taxes with a flat land value tax at the rate
 that raises the same revenue:
 
-* Scenario A replaces council tax.
+* Scenario A replaces council tax. Where the run also replaces Northern
+  Ireland's domestic rates, the arrays hold them and both scenarios count them.
 * Scenario B also replaces residential stamp duty land tax. Wales's land
   transaction tax and Scotland's land and buildings transaction tax stay in place.
 
@@ -35,6 +36,7 @@ from .sdlt import residential_sdlt_parameters
 
 COUNCIL_TAX = "council_tax"
 STAMP_DUTY_LAND_TAX = "stamp_duty_land_tax"
+DOMESTIC_RATES = "domestic_rates"
 
 # The policyengine-uk switch that takes council tax and its reduction out of
 # household net income.
@@ -45,6 +47,7 @@ ABOLISH_COUNCIL_TAX = "gov.contrib.abolish_council_tax"
 # describes the two ways stamp duty can be measured.
 REPLACED_TAX_ARRAYS = {
     COUNCIL_TAX: "council_tax",
+    DOMESTIC_RATES: "domestic_rates",
     STAMP_DUTY_LAND_TAX: "sdlt_annualised",
 }
 
@@ -111,6 +114,27 @@ def _as_float_array(name: str, values) -> np.ndarray:
     return array
 
 
+def with_domestic_rates(
+    arrays: Mapping[str, np.ndarray], scenario: SwapScenario
+) -> SwapScenario:
+    """Add domestic rates to a council tax swap whose arrays hold them.
+
+    ``simulate`` supplies the array only when it replaces Northern Ireland's
+    domestic rates.
+    """
+    if (
+        COUNCIL_TAX not in scenario.replaces
+        or DOMESTIC_RATES in scenario.replaces
+        or REPLACED_TAX_ARRAYS[DOMESTIC_RATES] not in arrays
+    ):
+        return scenario
+    return replace(
+        scenario,
+        label=f"{scenario.label}, and domestic rates in Northern Ireland",
+        replaces=(*scenario.replaces, DOMESTIC_RATES),
+    )
+
+
 def replaced_revenue(
     arrays: Mapping[str, np.ndarray], scenario: SwapScenario
 ) -> np.ndarray:
@@ -118,6 +142,7 @@ def replaced_revenue(
 
     Count the residential part of corporate SDLT once, outside ``sdlt_annualised``.
     """
+    scenario = with_domestic_rates(arrays, scenario)
     parts = [
         _as_float_array(REPLACED_TAX_ARRAYS[tax], arrays[REPLACED_TAX_ARRAYS[tax]])
         for tax in scenario.replaces
@@ -243,6 +268,7 @@ def swap_at_rate(
     """Apply a given rate, or solve for revenue neutrality when it is None."""
     weights = _as_float_array("weight", arrays["weight"])
     land = _as_float_array("land_value", arrays["land_value"])
+    scenario = with_domestic_rates(arrays, scenario)
     replaced = replaced_revenue(arrays, scenario)
     if rate is None:
         rate = revenue_neutral_rate(replaced, land, weights)
@@ -269,7 +295,7 @@ def reform_parameters(
 
     ``land_variable`` names the policyengine-uk variable behind the
     ``land_value`` array, so the reform taxes the same land base the rate was
-    solved on.
+    solved on. Domestic rates have no parameter, so the engine adapter zeroes them.
     """
     if not (np.isfinite(rate) and rate >= 0):
         raise ValueError(f"rate must be finite and non-negative, got {rate}")

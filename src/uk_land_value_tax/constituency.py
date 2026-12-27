@@ -83,6 +83,12 @@ MODEL_REGION_CODES = {
     "NORTHERN_IRELAND": "N92000002",
 }
 
+
+def national_code(regions) -> str:
+    """The code of the area these households' ``regions`` add up to."""
+    return UK_CODE if NATION_CODES["N"] in set(regions) else GREAT_BRITAIN_CODE
+
+
 CONSTITUENCY_CODE_PATTERN = re.compile(r"^(E14|W07|S14|N05)[0-9]{6}$")
 
 
@@ -226,7 +232,7 @@ def validate_table_arrays(arrays: Mapping[str, Iterable]) -> dict[str, np.ndarra
 def _household_frame(arrays: Mapping[str, Iterable]) -> pd.DataFrame:
     checked = validate_table_arrays(arrays)
     net_change = checked["reform_net_income"] - checked["baseline_net_income"]
-    national = UK_CODE if NATION_CODES["N"] in checked["region"] else GREAT_BRITAIN_CODE
+    national = national_code(checked["region"])
     return pd.DataFrame(
         {
             CONSTITUENCY: checked["constituency"],

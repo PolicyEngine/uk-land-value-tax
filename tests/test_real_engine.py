@@ -256,6 +256,90 @@ def test_annualised_stamp_duty_matches_a_hand_worked_swap(tmp_path):
     assert result.closed_form_gap < 0.01
 
 
+# The same homes, with a rates bill in Northern Ireland and no council tax or
+# companies there. Its home has no supplied land value, so land is the engine's
+# share for Northern Ireland, 0.44 of £400,000.
+RATES = 1_228.1875
+RATEPAYERS = BUYERS.assign(domestic_rates=[0.0] * 7 + [RATES])
+RATEPAYERS.loc[7, [
+    "council_tax", "corporate_wealth", "main_residence_land_value",
+    "main_residence_land_value_supplied",
+]] = [0.0, 0.0, 0.0, False]
+LAND = np.array([300_000] * 6 + [107_187.5, 176_000])
+
+
+def test_replacing_domestic_rates_matches_a_hand_worked_swap(tmp_path):
+    result = swap_buyers(
+        tmp_path / "rates.h5", RATEPAYERS, northern_ireland="replace_domestic_rates"
+    )
+    np.testing.assert_allclose(result.arrays["land_value"], LAND)
+    np.testing.assert_allclose(result.arrays["domestic_rates"], [0] * 7 + [RATES])
+    np.testing.assert_allclose(result.arrays["council_tax"], [1_500] * 7 + [0])
+    # Stamp duty applies in Northern Ireland: 0.5 x (0.25 x £5,000 + 0.75 x £10,000).
+    np.testing.assert_allclose(
+        result.arrays["sdlt_annualised"],
+        [1_093.75, SECOND_HOME, 10_000, 5_000, 0, 0, LEASE, 4_375],
+    )
+    # £10,500 of council tax, £32,018.75 of stamp duty and £1,228.19 of domestic
+    # rates, on £2,083,187.50 of land.
+    assert result.swap.rate == pytest.approx(0.021)
+    np.testing.assert_allclose(
+        change_in(result),
+        [-3_706.25, 6_700, 5_200, 200, -4_800, -4_800, -700.9375, 1_907.1875], atol=0.01,
+    )
+    assert abs(result.arrays["weight"] @ change_in(result)) < 1e-6 * result.swap.revenue_replaced
+    assert result.closed_form_gap < 0.01
+
+
+@pytest.mark.parametrize("scenario, method", [("A", "annualised"), ("B", "drawn")])
+def test_the_other_swaps_balance_over_the_uk_with_domestic_rates(tmp_path, scenario, method):
+    result = swap_buyers(
+        tmp_path / "rates.h5", RATEPAYERS, scenario, sdlt_method=method,
+        northern_ireland="replace_domestic_rates",
+    )
+    # In full for this year's drawn buyers, one of them in Northern Ireland.
+    duty = [0, 10_000 + SECOND_HOME, 10_000, 5_000, 0, 0, LEASE, 10_000]
+    replaced = np.array([1_500] * 7 + [RATES]) + (np.array(duty) if scenario == "B" else 0)
+    rate = replaced.sum() / LAND.sum()
+    assert result.swap.rate == pytest.approx(rate)
+    np.testing.assert_allclose(change_in(result), replaced - rate * LAND, atol=0.01)
+    assert abs(result.arrays["weight"] @ change_in(result)) < 1e-6 * result.swap.revenue_replaced
+
+
+def test_leaving_northern_ireland_out_ignores_its_domestic_rates(tmp_path):
+    results = [
+        swap_buyers(tmp_path / f"{number}.h5", buyers)
+        for number, buyers in enumerate((RATEPAYERS, RATEPAYERS.drop(columns="domestic_rates")))
+    ]
+    assert results[0].swap.rate == results[1].swap.rate
+    # Tenths rank the whole UK, and Northern Ireland's income is after its rates.
+    for name in results[0].arrays.keys() - {"income_tenth"}:
+        np.testing.assert_array_equal(
+            results[0].arrays[name], results[1].arrays[name], err_msg=name
+        )
+
+
+def test_domestic_rates_in_great_britain_stop_the_run(tmp_path):
+    with pytest.raises(ValueError, match="1 households outside Northern Ireland"):
+        swap_buyers(
+            tmp_path / "rates.h5", RATEPAYERS.assign(domestic_rates=[10.0] + [0.0] * 6 + [RATES]),
+            northern_ireland="replace_domestic_rates",
+        )
+
+
+def test_zeroing_domestic_rates_keeps_the_home_land_factor(tmp_path):
+    path = write(tmp_path / "rates.h5", RATEPAYERS, people=BUYER_PEOPLE, year=2026)
+    options = {"year": 2026, "home_land_factor": 0.5}
+    before, after = (
+        run(path, zero_domestic_rates=zero, **options) for zero in (False, True)
+    )
+    assert before.calculate("domestic_rates")[7] == pytest.approx(RATES)
+    assert not after.calculate("domestic_rates").any()
+    np.testing.assert_allclose(
+        after.calculate("household_land_value")[[0, 7]], [150_000, 88_000]
+    )
+
+
 def test_the_two_methods_differ_only_by_the_main_home_charge(tmp_path):
     annualised = swap_buyers(tmp_path / "buyers.h5")
     drawn = swap_buyers(tmp_path / "buyers.h5", sdlt_method="drawn")

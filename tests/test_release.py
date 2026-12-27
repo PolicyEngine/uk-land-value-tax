@@ -55,6 +55,27 @@ def test_sha256_of_matches_hashlib(tmp_path):
     assert sha256_of(path) == hashlib.sha256(body).hexdigest()
 
 
+def test_real_results_with_domestic_rates_need_both_checks(tmp_path):
+    raw = {**write_synthetic_release(tmp_path)[2], "illustrative": False}
+    checks = {"gross_or_net": "made-up finding", "total": "made-up finding"}
+    for recorded in ({}, {"total": "made-up finding"}, {"gross_or_net": "made-up finding"}):
+        manifest = parse_manifest({**raw, "domestic_rates_checks": recorded})
+        with pytest.raises(ValueError, match="domestic_rates_checks") as error:
+            manifest.require_domestic_rates_checks()
+        assert {name for name in checks if f"'{name}'" in str(error.value)} == (
+            checks.keys() - recorded.keys()
+        )
+    parse_manifest({**raw, "domestic_rates_checks": checks}).require_domestic_rates_checks()
+    parse_manifest({**raw, "illustrative": True}).require_domestic_rates_checks()
+
+
+@pytest.mark.parametrize("checks", ["done", {"total": ""}, {"total": True}, {"totals": "done"}])
+def test_malformed_domestic_rates_checks_are_refused(tmp_path, checks):
+    raw = write_synthetic_release(tmp_path)[2]
+    with pytest.raises(ManifestError, match="domestic_rates_checks"):
+        parse_manifest({**raw, "domestic_rates_checks": checks})
+
+
 def test_verify_accepts_matching_files_and_versions(tmp_path):
     manifest_path, data_dir, _ = write_synthetic_release(tmp_path)
     manifest = load_manifest(manifest_path)

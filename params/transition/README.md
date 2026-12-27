@@ -12,7 +12,7 @@ result = run_from_file(households, "params/transition/deferral.json")
 
 A call to `run_from_file` uses `council_tax_swap` unless the file names another `scenario`. The loader rejects unknown keys.
 
-Both swaps use `land_value`, which includes land held directly and the household's share of company land. The simulate step excludes Northern Ireland. It supplies `sdlt_annualised` for households' own residential stamp duty land tax and `residential_corporate_sdlt` for their share of the residential tax paid by companies in the second swap. Both swaps leave non-residential stamp duty land tax and the Scottish and Welsh transaction taxes in place.
+Both swaps use `land_value`, which includes land held directly and the household's share of company land. By default the simulate step excludes Northern Ireland. If it replaces domestic rates there instead, it supplies them as `domestic_rates`, and every design counts them with council tax. It supplies `sdlt_annualised` for households' own residential stamp duty land tax and `residential_corporate_sdlt` for their share of the residential tax paid by companies in the second swap. Both swaps leave non-residential stamp duty land tax and the Scottish and Welsh transaction taxes in place.
 
 To publish deferral, pass this folder to `publish --transition-params`. The folder must hold exactly one deferral file, and it must be the tax share test under `council_tax_swap` at the revenue-neutral rate. The command refuses any other design. The other files in the folder are checked but not published.
 
