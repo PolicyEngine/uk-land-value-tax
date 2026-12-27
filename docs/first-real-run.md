@@ -101,7 +101,7 @@ Each run prints many `UserWarning` lines and no progress. On 25,000 made-up hous
 - `supplied_home_land_share` is the share of the land that comes from the dataset's own home values. If it is near zero, stop.
 - Compare the tax rates. Route (b) has less land, so its rates must be higher.
 - The third run's rates must equal route (a)'s, apart from rounding. Its private file has `land_over_limit_share`. The larger that is, the further the run is from MHCLG's pattern. Expect about 0.04, from Microcosm's public table of homes.
-- `regions_not_covered`, under `transitions`, should list Scotland only (`S92000003`). The report says that Scottish homes can't defer.
+- `regions_not_covered`, under `transitions`, should list Scotland only (`S92000003`). The report says that Scottish homes can't defer, and step 6 stops if any other region is listed.
 - Great Britain's average change should be withheld. It is zero by design.
 - See how many constituencies are withheld in `results.csv`. If most are, the table isn't ready to use.
 - With annualised stamp duty, compare the two totals under `main_home_sdlt_totals_gbp` in the private file. The run stops if one is more than twice the other. A smaller gap still moves the second swap's rate. Don't use `--allow-sdlt-gap` to get past this without asking why.
