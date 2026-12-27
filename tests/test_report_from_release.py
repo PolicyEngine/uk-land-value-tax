@@ -374,6 +374,38 @@ def test_mhclgs_pattern_is_compared_over_seats_published_in_both_runs(tmp_path):
     assert fr.mm.build_macros(data, b"{}", "test")
 
 
+WALES, LONDON, NORTH_EAST = "W92000004", "E12000007", "E12000001"
+
+
+@pytest.mark.parametrize(("main_hides", "mhclg_hides", "left_out"), [
+    ((), (), set()),
+    # Each run hides its own English regions. The table leaves out both.
+    ((LONDON,), (NORTH_EAST,), {LONDON, NORTH_EAST}),
+    ((WALES, LONDON), (WALES,), {WALES, LONDON}),
+    # Wales is the same in both runs, so showing it in one would give the figure it protects in the other.
+    ((WALES, LONDON), (), set(fr.REGIONS) - {fr.NI}),
+    ((), (WALES, LONDON), set(fr.REGIONS) - {fr.NI}),
+])
+def test_the_two_region_tables_cannot_undo_withholding(tmp_path, main_hides, mhclg_hides, left_out):
+    runs = []
+    for name, hides, meta in (("a", main_hides, {}), ("b", mhclg_hides, MHCLG)):
+        rows = invented_rows()
+        for each in rows:
+            if (each["level"], each["reform"], each["outcome"]) == ("region", fr.COUNCIL_TAX, "average_change"):
+                if each["area_code"] in hides:
+                    withhold(each)
+        runs.append(fr.Release(write(tmp_path / name, rows, **meta)))
+    data, _ = fr.fill(STUB, runs[0], mhclg=runs[1])
+    table = data["values"]["resTabRegionMhclg"]
+    column = [each["id"] for each in table["columns"]].index("average_change")
+    assert {row["area_code"] for row in table["rows"] if row["values"][column]["tier"] == "withheld"} == left_out
+    # The other columns stay.
+    assert all(
+        cell["tier"] != "withheld" for row in table["rows"] for n, cell in enumerate(row["values"]) if n != column
+    )
+    assert fr.mm.build_macros(data, b"{}", "test")
+
+
 @pytest.mark.parametrize("count, filled", [(9, False), (10, True)])
 def test_a_comparison_of_few_seats_is_left_empty(count, filled):
     means = {f"E14{n:06d}": float(n) if n < count else None for n in range(20)}
@@ -394,7 +426,8 @@ def test_equal_means_have_no_rank_correlation():
 @pytest.mark.parametrize(("meta", "message"), [
     ({"land_pattern": None}, "needs --land-pattern mhclg"),
     ({"home_land_factor": 0.933}, "a home land factor of 1"),
-    ({"rates": (0.0052, 0.0062)}, "needs the main run's tax rate"),
+    ({"rates": (0.0052, 0.0062)}, "needs the main run's tax rates"),
+    ({"rates": (0.0051, 0.0063)}, "needs the main run's tax rates"),
     ({"microcosm_release": "invented-2"}, "MHCLG run differs in microcosm_release"),
     ({"land_dataset_commit": "1" * 40, "land_variable": "other"}, "differs in land_dataset_commit, land_variable"),
     ({"disclosure": {}}, "differs in disclosure"),
@@ -431,3 +464,5 @@ def test_the_mhclg_run_and_the_report_use_one_land_file(tmp_path, capsys):
         folder = write(tmp_path / name, land_pattern="mhclg", land_file_sha256=each)
         assert fr.main([main_run, str(output), "--mhclg", str(folder), "--land", str(land)]) == code
     assert "used another land file" in capsys.readouterr().err
+    with pytest.raises(SystemExit):
+        fr.main([main_run, str(output), "--mhclg", str(tmp_path / "same")])

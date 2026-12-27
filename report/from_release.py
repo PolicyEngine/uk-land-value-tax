@@ -165,6 +165,31 @@ def _row(cells: dict, reform: str, level: str, code: str, label: str, columns) -
     return {"label": label, "area_code": code, "values": [_cell(cells[key]) for key in keys]}
 
 
+def _pattern_regions(mhclg: Release, release: Release, name: str, old: dict) -> dict:
+    """The region table on MHCLG's pattern, without what would undo the main run's withholding.
+
+    Wales and Scotland are the same in both runs. If one run withholds either to
+    protect another region and the other shows it, the hidden figure can be found
+    from the Great Britain total. Leave the column out then. Otherwise leave out
+    each figure that the main run withholds.
+    """
+    ids = mm.TABLES[name][1]
+    rows, main_rows = (
+        [_row(run.cells, COUNCIL_TAX, "region", code, label, ids) for code, label in REGIONS.items()]
+        for run in (mhclg, release)
+    )
+    hidden, main_hidden = (
+        [[cell["tier"] == "withheld" for cell in row["values"]] for row in each] for each in (rows, main_rows)
+    )
+    unmoved = [n for n, code in enumerate(REGIONS) if code[0] in "WS"]
+    for column in range(len(ids)):
+        whole = any(hidden[n][column] != main_hidden[n][column] for n in unmoved)
+        for row, main_row in zip(rows, main_hidden, strict=True):
+            if row["area_code"] != NI and (whole or main_row[column]):
+                row["values"][column] = {"tier": "withheld"}
+    return _table(name, rows, old)
+
+
 def _table(name: str, rows: list[dict], old: dict) -> dict:
     columns = [{"id": key, "unit": mm.COLUMNS[key][0]} for key in mm.TABLES[name][1]]
     return {"kind": "table", "description": old["description"], "columns": columns, "rows": rows}
@@ -386,8 +411,8 @@ def fill(
         _check_same_run(mhclg, release, "MHCLG")
         if mhclg.meta.get("land_pattern") != "mhclg" or mhclg.meta["home_land_factor"] != 1:
             raise mm.ResultsError("the MHCLG run needs --land-pattern mhclg and a home land factor of 1")
-        if not math.isclose(mhclg.rates[COUNCIL_TAX], release.rates[COUNCIL_TAX], rel_tol=1e-5):
-            raise mm.ResultsError("the MHCLG run needs the main run's tax rate, because it keeps the total land")
+        if not all(math.isclose(mhclg.rates[swap], release.rates[swap], rel_tol=1e-5) for swap in SWAPS):
+            raise mm.ResultsError("the MHCLG run needs the main run's tax rates, because it keeps the total land")
         data["description"] += f" MHCLG's land pattern: results.csv sha256: {mhclg.meta['results_sha256']}."
         most, half, withheld = _most_gain(mhclg, COUNCIL_TAX)
         compared, not_compared, correlation, shift = compare_seats(_seat_means(release), _seat_means(mhclg))
@@ -402,10 +427,8 @@ def fill(
             "resMhclgSeatShift": shift,
         }.items():
             number(name, value)
-        name, ids = "resTabRegionMhclg", mm.TABLES["resTabRegionMhclg"][1]
-        put(name, _table(name, [
-            _row(mhclg.cells, COUNCIL_TAX, "region", code, label, ids) for code, label in REGIONS.items()
-        ], values[name]))
+        name = "resTabRegionMhclg"
+        put(name, _pattern_regions(mhclg, release, name, values[name]))
 
     if land:
         for name, value in land_figures(land, route_b.meta["home_land_factor"] if route_b else None).items():
@@ -433,6 +456,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.land_provenance and not args.land:
         parser.error("--land-provenance needs --land")
+    if args.mhclg and not args.land:
+        parser.error("--mhclg needs --land, to check that the run used that file")
     try:
         base = json.loads(args.base.read_text())
         route_b = Release(args.route_b) if args.route_b else None
@@ -440,7 +465,7 @@ def main(argv: list[str] | None = None) -> int:
         read = {name: path.read_bytes() for name, path in sources.items() if path}
         land, provenance = (json.loads(read[name]) if name in read else None for name in sources)
         mhclg = Release(args.mhclg) if args.mhclg else None
-        if mhclg and land and mhclg.meta.get("land_file_sha256") != hashlib.sha256(read["Land file"]).hexdigest():
+        if mhclg and mhclg.meta.get("land_file_sha256") != hashlib.sha256(read["Land file"]).hexdigest():
             raise mm.ResultsError("the MHCLG run used another land file than --land")
         data, missing = fill(base, Release(args.release), route_b, land, provenance, mhclg)
         for name, each in read.items():
