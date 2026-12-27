@@ -442,7 +442,9 @@ def test_the_pinned_public_totals():
 
 
 LAND_HASH = "a" * 64
-MHCLG = {"land_pattern": "mhclg", "land_file_sha256": LAND_HASH}
+MHCLG = {
+    "land_pattern": "mhclg", "land_pattern_ratio": "per_private_home", "land_file_sha256": LAND_HASH,
+}
 
 
 def mhclg_rows(means, withheld=()):
@@ -541,6 +543,8 @@ def test_equal_means_have_no_rank_correlation():
 
 @pytest.mark.parametrize(("meta", "message"), [
     ({"land_pattern": None}, "needs --land-pattern mhclg"),
+    # A run from before the ratio left social homes out has no such key.
+    ({"land_pattern_ratio": None}, "needs the ratio per private home"),
     ({"home_land_factor": 0.933}, "a home land factor of 1"),
     ({"rates": (0.0052, 0.0062)}, "needs the main run's tax rates"),
     ({"rates": (0.0051, 0.0063)}, "needs the main run's tax rates"),
@@ -577,7 +581,7 @@ def test_the_mhclg_run_and_the_report_use_one_land_file(tmp_path, capsys):
     digest = hashlib.sha256(land.read_bytes()).hexdigest()
     main_run = str(write(tmp_path / "a"))
     for name, each, code in (("same", digest, 0), ("other", LAND_HASH, 2)):
-        folder = write(tmp_path / name, land_pattern="mhclg", land_file_sha256=each)
+        folder = write(tmp_path / name, **{**MHCLG, "land_file_sha256": each})
         assert fr.main([main_run, str(output), "--mhclg", str(folder), "--land", str(land)]) == code
     assert "used another land file" in capsys.readouterr().err
     with pytest.raises(SystemExit):

@@ -495,6 +495,8 @@ def fill(
         _check_same_run(mhclg, release, "MHCLG")
         if mhclg.meta.get("land_pattern") != "mhclg" or mhclg.meta["home_land_factor"] != 1:
             raise mm.ResultsError("the MHCLG run needs --land-pattern mhclg and a home land factor of 1")
+        if mhclg.meta.get("land_pattern_ratio") != "per_private_home":
+            raise mm.ResultsError("the MHCLG run needs the ratio per private home, which the report describes")
         if not all(math.isclose(mhclg.rates[swap], release.rates[swap], rel_tol=1e-5) for swap in SWAPS):
             raise mm.ResultsError("the MHCLG run needs the main run's tax rates, because it keeps the total land")
         data["description"] += f" MHCLG's land pattern: results.csv sha256: {mhclg.meta['results_sha256']}."

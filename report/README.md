@@ -138,7 +138,7 @@ coverage, land measure, disclosure settings or stamp duty method.
 
 `--mhclg out-mhclg/` adds the figures on MHCLG's land pattern. That folder is the
 same run with `--land-pattern mhclg`. The script refuses it if anything else
-differs, if its tax rates aren't the main run's (the pattern keeps the total value
+differs, if its land ratio isn't per private home (`land_pattern_ratio`), if its tax rates aren't the main run's (the pattern keeps the total value
 of land, so they must be), or if it used another land file than `--land`, which it
 needs. The region table leaves out each figure that the main run withholds. If one
 run withholds Wales or Scotland and the other doesn't, the table leaves out that
