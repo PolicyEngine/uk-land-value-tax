@@ -60,7 +60,8 @@ BIBLIOGRAPHIC = re.compile(
     r"|\d+\(\d+\)[,:] \d+[–-]\d+)\b", re.I
 )
 # Matched in any case, because a map can print its own marker in capitals.
-FINAL_MARKERS = ("TBD", "TODO:", "OPEN:", "Illustrative", "Synthetic", "Figure pending")
+FINAL_MARKERS = ("TBD", "TODO:", "OPEN:", "Illustrative", "Synthetic", "Figure pending",
+                 "Not approved for release")
 
 # The release record pins the approved results and figures. No record exists
 # until there is a release, so --final fails without one.
@@ -164,7 +165,7 @@ def amount_problems(text: str, allowed: dict) -> list[str]:
 
 def source_problems(report: Path, final: bool) -> list[str]:
     problems = []
-    for path in [report / "main.tex", *(report / "sections").rglob("*")]:
+    for path in [report / "main.tex", report / "bibliography.tex", *(report / "sections").rglob("*")]:
         if not path.is_file():
             continue
         for i, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
@@ -178,7 +179,7 @@ def source_problems(report: Path, final: bool) -> list[str]:
 def figure_paths(report: Path) -> set[str]:
     """The figure files the report's source includes, ignoring comments."""
     paths = set()
-    for path in [report / "main.tex", *(report / "sections").rglob("*")]:
+    for path in [report / "main.tex", report / "bibliography.tex", *(report / "sections").rglob("*")]:
         if path.is_file():
             source = re.sub(r"(?<!\\)%.*", "", path.read_text(encoding="utf-8"))
             paths.update(name.strip() for name in FIGURE.findall(source))
