@@ -218,7 +218,7 @@ class Engine(Protocol):
 
 
 def dataset_file_problems(
-    path: Path, household_columns, file_year: int, dataset_year: int | None
+    path: Path, household_columns, file_year: int, dataset_year: int | None, year: int
 ) -> list[str]:
     """What the file must say about itself, because policyengine-uk would only guess."""
     problems = []
@@ -226,6 +226,9 @@ def dataset_file_problems(
         problems.append(
             f"the manifest's dataset_year is {dataset_year}, but the file holds {file_year}"
         )
+    if year < file_year:
+        # policyengine-uk would use a default for every household, without a warning.
+        problems.append(f"the results are for {year}, before the file's year, {file_year}")
     # policyengine-uk fills either gap without a warning: it assumes savings
     # interest includes ISA interest, and ignores the supplied land.
     isa_income = import_module("policyengine_uk.data.isa_income")
@@ -304,7 +307,9 @@ class PolicyEngineUKEngine:
         dataset = UKSingleYearDataset(file_path=str(dataset_path))
         file_year = int(str(dataset.time_period)[:4])
         household = dataset.household.copy()
-        if problems := dataset_file_problems(dataset_path, household, file_year, dataset_year):
+        if problems := dataset_file_problems(
+            dataset_path, household, file_year, dataset_year, year
+        ):
             raise ValueError("; ".join(problems))
         parameters = dict(reform or {})
         if home_land_factor != 1:

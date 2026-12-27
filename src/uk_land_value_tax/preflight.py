@@ -159,7 +159,7 @@ def preflight(
     )
     if sdlt_method == "drawn":
         report.warnings.append(
-            "The final report refuses the drawn stamp duty method. Use this run as a rehearsal."
+            "The final report refuses second-swap shares from the drawn stamp duty method. Use this run as a rehearsal."
         )
     if home_land_factor not in REPORT_HOME_LAND_FACTORS:
         report.warnings.append(
@@ -211,13 +211,14 @@ def preflight(
     check(
         "Fix this first, then run preflight again. More checks may follow.",
         _check_dataset, report, release.dataset_path, manifest, names, deferral, sdlt_method,
+        year,
     )
     return report
 
 
 def _check_dataset(
     report: Report, path: Path, manifest: ReleaseManifest, names: dict | None,
-    deferral: DeferralFile | None, sdlt_method: str,
+    deferral: DeferralFile | None, sdlt_method: str, year: int,
 ) -> None:
     import_module("policyengine_uk.data").UKSingleYearDataset.validate_file_path(str(path))
     with pd.HDFStore(path, mode="r") as store:
@@ -225,9 +226,9 @@ def _check_dataset(
         columns = {table: list(store.select(table, stop=0)) for table in IDENTIFIERS}
         file_year = int(str(store["time_period"].iloc[0])[:4])
         for problem in dataset_file_problems(
-            path, columns["household"], file_year, manifest.dataset_year
+            path, columns["household"], file_year, manifest.dataset_year, year
         ):
-            report.problems.append(f"{problem}. Correct the manifest's year or use another build.")
+            report.problems.append(f"{problem}. Correct the year or use another build.")
         missing = [
             f"{table}.{name}" for table, needed in IDENTIFIERS.items()
             for name in needed if name not in columns[table]
@@ -272,6 +273,10 @@ def _check_values(
         )
     # The engine sorts households by id and stores each id in 32 bits.
     ids = household["household_id"].to_numpy()
+    if not np.issubdtype(ids.dtype, np.integer):
+        # Converting them would fail with a message that shows an id.
+        report.problems.append(f"household_id isn't a whole number. {another_build}")
+        return
     if not np.array_equal(ids, np.sort(ids).astype(np.int32)):
         report.problems.append(
             "households aren't in order of household_id, or an id doesn't fit in 32 bits, so "

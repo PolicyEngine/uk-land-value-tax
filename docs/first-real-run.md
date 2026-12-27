@@ -119,7 +119,7 @@ bash scripts/check_report.sh --pdf report/build/main.pdf
 ## 7. What stops a public release
 
 - The dataset needs a new full build with microcosm#2225, and the runs must be done again on it.
-- The final check refuses `drawn` stamp duty.
+- The final check refuses second-swap shares from `drawn` stamp duty.
 - Every figure in the table below must be filled.
 - The report quotes some figures from one Microcosm build. A new build means reading them again.
 - Someone must approve the exact files in `report/release.json`. No such file exists, so the final check (`check_report.sh --final`) always fails today.

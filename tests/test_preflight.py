@@ -4,6 +4,7 @@ Skipped unless the ``simulation`` extra is installed.
 """
 
 import json
+import re
 from pathlib import Path
 
 import numpy as np
@@ -199,6 +200,24 @@ def test_each_dataset_fault_is_the_only_problem(command, capsys, fault):
     assert "Problems (1):" in problems, problems
 
 
+def test_a_year_before_the_data_stops_both_commands(command, capsys):
+    arguments = command("preflight", "--year", "2025")
+    code, problems, _ = printed(capsys, arguments)
+    assert code == 2 and "before the file's year, 2026" in problems
+    assert cli.main(["publish", *arguments[1:]]) == 2
+    assert "before the file's year, 2026" in capsys.readouterr().err
+
+
+def test_ids_that_are_not_numbers_are_not_printed(command, capsys):
+    household = BUYERS.assign(household_id="H" + BUYERS["household_id"].astype(str))
+    people = BUYER_PEOPLE.assign(
+        person_household_id="H" + BUYER_PEOPLE["person_household_id"].astype(str)
+    )
+    code, problems, _ = printed(capsys, command(household=household, people=people))
+    assert code == 2 and "household_id isn't a whole number" in problems
+    assert not re.search(r"\bH\d", problems)
+
+
 def test_deferral_needs_land_under_main_homes(command, capsys):
     build = {"household": BUYERS.drop(columns=NO_LAND)}
     code, problems, warnings = printed(
@@ -218,7 +237,7 @@ def test_the_drawn_method_needs_no_purchase_inputs_but_warns(command, capsys):
     build = {"household": BUYERS.drop(columns=PURCHASE_INPUTS)}
     code, _, warnings = printed(capsys, command("preflight", "--sdlt-method", "drawn", **build))
     assert code == 0
-    assert "final report refuses the drawn" in warnings
+    assert "from the drawn stamp duty method" in warnings
 
 
 def test_every_problem_is_listed_at_once(command, tmp_path, capsys, monkeypatch):
