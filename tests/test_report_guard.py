@@ -46,12 +46,21 @@ def test_allowance_is_exact_used_once_and_explained():
     assert "unused" in guard.amount_problems("No threshold", allowed)[0]
 
 
+@pytest.mark.parametrize("header", ["", "   Illustrative data\n", " Not approved for release\n"])
+def test_allowance_can_cross_a_page_break(header):
+    allowed = {"it removed 3.4 per cent of the land": "design value"}
+    text = "it removed 3.4 per\n\n      xiv\n\f" + header + "\ncent of the land"
+    assert guard.amount_problems(text, allowed) == []
+    assert guard.amount_problems("Average gain\n\n   7\n\f", {})
+
+
 @pytest.mark.parametrize("text", [
     "31 March 2026, 2024–25, 2026-12-16 and 2026/27.",
     "Smith (1998), Li (2025a,b) and Jones (2026).",
     "Section 2.3, Table 11, Figure 1, Equation (5), page 19.",
     "Version 2.7.3rc1 and v3.1.0.",
     "The proposal in D13 in issue 20.",
+    "Licensed under the Open Government Licence v3.0. Source: ONS.",
     "The lower group covers tenths 1 to 3, the middle group covers 4 to 7 "
     "and the upper group covers 8 to 10.",
     "References\nSmith (2025). Vol. 9, issue 4, pp. 32–50. Report No. 700.",
@@ -68,6 +77,7 @@ def test_explained_numbers(text):
     "12 households", "0.783", "10 to 1", "18 seats",
     "£2025", "2026 bps", "2026p", "2026 pp", "in pounds: 7315", "GBP: 7314",
     "Table 1: Change\nNorth  1  5  10", "Report 900", "References\nMicrocosm draft 2115.", "References\nSmith (2024). Gain 7314.",
+    "Open Government Licence v3.05", "Government gain 3.0",
     "D13 gains in issue 21", "D7 in issue 200", "13 in issue 20",
     "The figure 0.78", "Figure 47.6", "A table 0.37", "Section 0.56",
 ])
