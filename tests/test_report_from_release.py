@@ -221,6 +221,17 @@ def test_a_release_without_the_totals_leaves_them_empty(tmp_path):
         fr.mm.build_macros(data, b"{}", "test")
 
 
+def test_totals_come_only_from_this_release_for_great_britain(tmp_path):
+    totals = national_totals(45e9, 5.6e12, 8e9, 3e9)
+    rates = {"rates": (0.008, 0.01)}
+    base, _ = fr.fill(STUB, fr.Release(write(tmp_path / "a", national_totals=totals, **rates)))
+    # The same release without them, as when publish refuses them.
+    assert set(fr.TOTALS) <= set(fr.fill(base, fr.Release(write(tmp_path / "b", **rates)))[1])
+    for name, change in (("uk", {"area_code": "K02000001"}), ("old", {"year": 1999})):
+        with pytest.raises(fr.mm.ResultsError, match="must be Great Britain's"):
+            fr.fill(STUB, fr.Release(write(tmp_path / name, national_totals={**totals, **change}, **rates)))
+
+
 def test_rounded_totals_always_pass_the_consistency_checks():
     """The rates come in full, so only the totals' rounding can put them apart."""
     rng = random.Random(1)
@@ -241,13 +252,13 @@ def test_rounded_totals_always_pass_the_consistency_checks():
 def test_other_figures_are_kept_only_for_the_same_release(tmp_path):
     first = fr.Release(write(tmp_path / "a"))
     base, _ = fr.fill(STUB, first)
-    base["values"]["resLandBase"]["value"] = 7.0
+    base["values"]["resSensCapRate"]["value"] = 7.0
     base["values"]["resDeferralCount"] = {"format": "count", "tier": "withheld"}
     again, missing = fr.fill(base, first)
-    assert again["values"]["resLandBase"]["value"] == 7.0 and "resLandBase" not in missing
+    assert again["values"]["resSensCapRate"]["value"] == 7.0 and "resSensCapRate" not in missing
     assert "resDeferralCount" not in missing
     other = fr.Release(write(tmp_path / "b", microcosm_release="invented-2"))
-    with pytest.raises(fr.mm.ResultsError, match="different release: resDeferralCount, resLandBase"):
+    with pytest.raises(fr.mm.ResultsError, match="different release: resDeferralCount, resSensCapRate"):
         fr.fill(base, other)
 
 

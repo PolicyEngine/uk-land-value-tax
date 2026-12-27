@@ -84,7 +84,7 @@ SWAPS = {COUNCIL_TAX: "Council tax", WITH_SDLT: "Council tax and residential SDL
 # Every figure this script can fill. None may come from the base file: a count
 # from an earlier run would otherwise stand where this run withholds it.
 OWNED = {
-    *TABLES, *DEFERRAL_TABLES, "resTabSeatsGain", "resTabSeatsLoss", "resSeatsPublished", "resSeatsWithheld",
+    *TABLES, *DEFERRAL_TABLES, *TOTALS, "resTabSeatsGain", "resTabSeatsLoss", "resSeatsPublished", "resSeatsWithheld",
     "resSeatMeanChangeLow", "resSeatMeanChangeHigh",
     *(
         f"{name}{suffix}" for suffix in ("", "RouteB") for name in (
@@ -254,9 +254,8 @@ def fill(
     """The results file, and the names of the figures the release can't give."""
     meta = release.meta
     stamp = {key: meta[key] for key in ("microcosm_release", "engine", "land_dataset_commit", "built_at")}
-    owned = OWNED | (TOTALS.keys() if "national_totals" in meta else set())
     blank = json.loads(mm.DEFAULT_INPUT.read_text())["values"]
-    base = {**base, "values": {**base["values"], **{name: blank[name] for name in owned}}}
+    base = {**base, "values": {**base["values"], **{name: blank[name] for name in OWNED}}}
     kept = {name for name, spec in base["values"].items() if spec.get("value") is not None or "tier" in spec or any(
         value is not None for row in spec.get("rows", []) for value in row["values"]
     )}
@@ -274,7 +273,7 @@ def fill(
     )
 
     def put(name: str, spec: dict) -> None:
-        assert name in owned, name
+        assert name in OWNED, name
         values[name] = spec
         given.add(name)
 
@@ -322,6 +321,8 @@ def fill(
             ], values[name]))
 
     totals = meta.get("national_totals", {})
+    if totals and (totals["area_code"], totals["year"]) != (GB, data["year"]):
+        raise mm.ResultsError("the national totals must be Great Britain's, for the run's year")
     for name, (key, unit) in TOTALS.items():
         if key in totals:
             number(name, totals[key] / unit)
