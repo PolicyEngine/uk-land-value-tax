@@ -376,17 +376,19 @@ def test_mhclgs_pattern_is_compared_over_seats_published_in_both_runs(tmp_path):
 
 @pytest.mark.parametrize("count, filled", [(9, False), (10, True)])
 def test_a_comparison_of_few_seats_is_left_empty(count, filled):
-    means = {str(n): float(n) if n < count else None for n in range(20)}
+    means = {f"E14{n:06d}": float(n) if n < count else None for n in range(20)}
+    # Seats outside England don't count.
+    means |= {"W07000001": 5.0, "S14000001": None}
     compared, other, correlation, shift = fr.compare_seats(means, means)
     assert (compared, other) == (count, 20 - count)
     assert (correlation, shift) == ((pytest.approx(1), 0) if filled else (None, None))
 
 
 def test_equal_means_have_no_rank_correlation():
-    first, second = {str(n): 0.0 for n in range(10)}, {str(n): float(n) for n in range(10)}
+    first, second = ({f"E14{n:06d}": each * n for n in range(10)} for each in (0.0, 1.0))
     assert fr.compare_seats(first, second) == (10, 0, None, 4.5)
     with pytest.raises(fr.mm.ResultsError, match="different constituencies"):
-        fr.compare_seats(first, {"0": 0.0})
+        fr.compare_seats(first, {"E14000000": 0.0})
 
 
 @pytest.mark.parametrize(("meta", "message"), [

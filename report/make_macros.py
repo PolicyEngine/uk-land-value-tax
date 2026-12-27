@@ -512,9 +512,14 @@ def _check_ranges(values: dict, exclude_ni: bool) -> None:
         names = [f"resSeats{kind}{suffix}" for kind in ("MostBetter", "HalfBetter", "ShareWithheld")]
         if set(names) <= numbers.keys() and (counted := sum(numbers[name] for name in names)) > seats:
             problems.append(f"{', '.join(names)} add up to {counted}, more than the {seats} modelled")
-    for names in (("resSeatsPublished", "resSeatsWithheld"), ("resSeatsComparedMhclg", "resSeatsNotComparedMhclg")):
-        if set(names) <= numbers.keys() and (counted := sum(numbers[name] for name in names)) != seats:
-            problems.append(f"{' and '.join(names)} add up to {counted}, not the {seats} modelled")
+    if {"resSeatsPublished", "resSeatsWithheld"} <= numbers.keys():
+        counted = numbers["resSeatsPublished"] + numbers["resSeatsWithheld"]
+        if counted != seats:
+            problems.append(f"resSeatsPublished and resSeatsWithheld add up to {counted}, not the {seats} modelled")
+    # These two cover England only.
+    names = ("resSeatsComparedMhclg", "resSeatsNotComparedMhclg")
+    if set(names) <= numbers.keys() and (counted := sum(numbers[name] for name in names)) > seats:
+        problems.append(f"{' and '.join(names)} add up to {counted}, more than the {seats} modelled")
     problems += _disagreements(values, numbers)
     if problems:
         raise ResultsError("; ".join(problems))

@@ -139,8 +139,8 @@ coverage, land measure, disclosure settings or stamp duty method.
 same run with `--land-pattern mhclg`. The script refuses it if anything else
 differs, if its tax rate isn't the main run's (the pattern keeps the total value
 of land, so it must be), or if it used another land file than `--land`. The rank
-correlation and the mean absolute difference use only seats with a published mean
-in both runs, and the number of seats with and without one is given beside them.
+correlation and the mean absolute difference use only seats in England with a
+published mean in both runs, because nothing moves in Wales and Scotland, and the number of seats with and without one is given beside them.
 With fewer than ten such seats both are left empty. Only these figures and the
 region table go in the report. Never release that run's `results.csv`:
 subtracting it from the main run's gives figures that no disclosure check has

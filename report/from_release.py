@@ -200,10 +200,14 @@ def _seat_means(release: Release) -> dict[str, float | None]:
 
 
 def compare_seats(main: dict, other: dict) -> tuple[int, int, float | None, float | None]:
-    """Seats with a mean in both runs, the rest, their rank correlation and the mean absolute difference."""
+    """English seats with a mean in both runs, the rest, their rank correlation and the mean absolute difference.
+
+    No land moves in Wales or Scotland and the tax rate is the same, so their seats would only add zeros.
+    """
     if main.keys() != other.keys():
         raise mm.ResultsError("the MHCLG run covers different constituencies")
-    pairs = [(main[code], other[code]) for code in main if None not in (main[code], other[code])]
+    england = [code for code in main if code.startswith("E14")]
+    pairs = [(main[code], other[code]) for code in england if None not in (main[code], other[code])]
     correlation = shift = None
     if len(pairs) >= MIN_SEATS_COMPARED:
         shift = statistics.fmean(abs(new - old) for old, new in pairs)
@@ -211,7 +215,7 @@ def compare_seats(main: dict, other: dict) -> tuple[int, int, float | None, floa
             correlation = statistics.correlation(*zip(*pairs), method="ranked")
         except statistics.StatisticsError:  # Every mean is the same in one run.
             pass
-    return len(pairs), len(main) - len(pairs), correlation, shift
+    return len(pairs), len(england) - len(pairs), correlation, shift
 
 
 def _check_same_run(other: Release, release: Release, name: str) -> None:

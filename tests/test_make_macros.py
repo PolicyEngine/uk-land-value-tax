@@ -637,7 +637,6 @@ INVENTED = {
     "resValueHomesEW": 4, "resLandHomesEW": 2, "resLandValueRatio": 0.5, "resLandHomesEWRouteB": 1,
     "resLandHouseholdPctSector": 120, "resLandHouseholdPctSectorRouteB": 110,
     "resSeatsPublished": 1, "resSeatsWithheld": 631, "resSeatMeanChangeHigh": 2, "resCtRateMhclg": 2,
-    "resSeatsNotComparedMhclg": 631,
 }
 
 
@@ -667,7 +666,7 @@ def test_figures_that_agree_pass_and_every_check_is_exercised():
     ({"resSeatsWithheld": 630}, "add up to 631, not the 632 modelled"),
     ({"resSeatsMostBetter": 600, "resSeatsHalfBetter": 3, "resSeatsShareWithheld": 30}, "add up to 633, more than"),
     ({"resSeatsMostBetterMhclg": 600, "resSeatsHalfBetterMhclg": 3, "resSeatsShareWithheldMhclg": 30}, "add up to 633, more than"),
-    ({"resSeatsComparedMhclg": 600, "resSeatsNotComparedMhclg": 33}, "add up to 633, not the 632 modelled"),
+    ({"resSeatsComparedMhclg": 600, "resSeatsNotComparedMhclg": 33}, "add up to 633, more than"),
     ({"resCtRateMhclg": 2.1}, "resCtRateMhclg does not equal resCtRate"),
     *(({low: INVENTED.get(high, 1)} if isinstance(low, str) else {high: low},
        f"{low} is not below {high}, but the text says") for low, high, _ in mm.ORDER),
@@ -876,7 +875,6 @@ def test_main_refuses_a_final_file_missing_a_macro_the_report_uses(tmp_path):
     complete = synthetic_final_results(**values)
     complete["northern_ireland"] = "replace_domestic_rates"
     complete["values"]["resSeatsWithheld"]["value"] = 649
-    complete["values"]["resSeatsNotComparedMhclg"]["value"] = 649
     good = tmp_path / "synthetic_final.json"
     good.write_text(json.dumps(complete), encoding="utf-8")
     assert mm.main([str(good), "--output", str(tmp_path / "ok.tex")]) == 0

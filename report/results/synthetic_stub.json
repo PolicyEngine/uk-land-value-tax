@@ -1582,23 +1582,23 @@
     },
     "resSeatsComparedMhclg": {
       "format": "count",
-      "description": "Constituencies whose mean change is published in both the main results and the run on MHCLG's land pattern",
+      "description": "Constituencies in England whose mean change is published in both the main results and the run on MHCLG's land pattern",
       "value": null
     },
     "resSeatsNotComparedMhclg": {
       "format": "count",
-      "description": "Constituencies whose mean change is withheld in the main results, the run on MHCLG's land pattern or both",
+      "description": "Constituencies in England whose mean change is withheld in the main results, the run on MHCLG's land pattern or both",
       "value": null
     },
     "resMhclgSeatRankCorr": {
       "format": "number",
-      "description": "Rank correlation of constituency mean changes, MHCLG's land pattern against the main results",
+      "description": "Rank correlation of constituency mean changes in England, MHCLG's land pattern against the main results",
       "value": null,
       "decimals": 3
     },
     "resMhclgSeatShift": {
       "format": "gbp",
-      "description": "Mean absolute difference in constituency mean change, MHCLG's land pattern against the main results",
+      "description": "Mean absolute difference in constituency mean change in England, MHCLG's land pattern against the main results",
       "value": null
     },
     "resTabRegionSdlt": {
