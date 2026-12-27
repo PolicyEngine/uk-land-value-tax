@@ -108,7 +108,7 @@ Each run prints many `UserWarning` lines and no progress. On 25,000 made-up hous
 
 ## 6. Fill the report
 
-The filler isn't on this branch. It comes from [#46](https://github.com/PolicyEngine/uk-land-value-tax/pull/46), MHCLG's land pattern needs the branch `lvt/report-mhclg-pattern` on top of it, and [#48](https://github.com/PolicyEngine/uk-land-value-tax/pull/48) adds the comparisons with public totals. #48 has both. Check it out in a second folder, because that branch doesn't have this page, and run the commands below there with the same environment active:
+The filler isn't on this branch. It comes from [#46](https://github.com/PolicyEngine/uk-land-value-tax/pull/46), and [#48](https://github.com/PolicyEngine/uk-land-value-tax/pull/48) adds the comparisons with public totals. #48 has both. The branch `lvt/report-mhclg-pattern`, also on top of #46, adds `--mhclg`, and #48 doesn't have it yet. Merge it into your copy of #48, or leave `--mhclg` out below. Check #48 out in a second folder, because that branch doesn't have this page, and run the commands below there with the same environment active:
 
 ```sh
 git fetch origin lvt/report-public-comparisons
@@ -125,7 +125,7 @@ python report/from_release.py "$RUN/route-a" .internal/report-results.json \
   --comparisons report/comparison_sources.json
 ```
 
-It writes one private file, `.internal/report-results.json`, and lists the figures still missing. It stops if the runs don't match. Leave out `--mhclg` until the branch you checked out has it.
+It writes one private file, `.internal/report-results.json`, and lists the figures still missing. It stops if the runs don't match.
 
 Then check the report:
 
