@@ -41,6 +41,7 @@ The comparison figures in this repo should come from two sources only: upstream 
 │   ├── constituency.py # Internal constituency, region and national checks
 │   ├── publish.py     # Public table, through policyengine's disclosure layer
 │   ├── transition.py   # Deferral, phase-in and alternative rates
+│   ├── preflight.py    # What would stop publish, before its long run
 │   ├── constituency_pipeline.py  # verify -> simulate -> tables -> .internal/
 │   └── cli.py          # CLI entrypoint
 ├── tests/
@@ -164,7 +165,7 @@ Publish one `sdlt_method` per dataset, and never both. The checks see one releas
 
 Under annualised stamp duty, each swap's change is measured from its own income before the reform. Both relative changes still divide by the same income: policyengine-uk's own, with stamp duty charged in full to this year's drawn buyers. If each used its own income, a reader could work out every area's average income on both, and so the gap between drawn and annualised stamp duty, which points at the drawn buyers. `results.meta.json` records this as `relative_change_income`, and each scenario's `sdlt_method` (null for the council tax swap). `publish` takes `--sdlt-method` too.
 
-Real data needs `--confirm-public`.
+Real data needs `--confirm-public`. For a first run on real households, follow [docs/first-real-run.md](docs/first-real-run.md). It starts with `preflight`, which takes the same options as `publish` and lists everything it can find that would stop it.
 
 #### Deferral
 

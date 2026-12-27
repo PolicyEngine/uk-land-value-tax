@@ -1034,6 +1034,15 @@ def regions_not_covered(households: Mapping[str, Any]) -> list[str]:
     return sorted(set(regions[held]) - set(regions[covered]))
 
 
+def check_home_land(households: Mapping[str, Any]) -> list[str]:
+    """``regions_not_covered``, which can't be every region."""
+    not_covered = regions_not_covered(households)
+    regions = np.asarray(households["region"]).astype(str)
+    if set(not_covered) == set(regions[np.asarray(households["weight"]) > 0]):
+        raise ValueError("no main home has a land value, so nobody can defer")
+    return not_covered
+
+
 def deferral_support(households: Mapping[str, Any], params: DeferralParams) -> list[dict]:
     """How many households each test covers and how much they defer, by region.
 

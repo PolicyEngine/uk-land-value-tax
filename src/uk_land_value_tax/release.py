@@ -238,6 +238,20 @@ def installed_version(distribution: str) -> str | None:
         return None
 
 
+def file_problem(data_file: DataFile, data_dir: Path) -> str | None:
+    """What is wrong with one pinned file, or None if it matches."""
+    path = Path(data_dir) / data_file.name
+    if not path.is_file():
+        return f"missing file: {data_file.name} (looked in {data_dir})"
+    actual = sha256_of(path)
+    if actual != data_file.sha256:
+        return (
+            f"hash mismatch: {data_file.name} has sha256 {actual}, "
+            f"the manifest pins {data_file.sha256}"
+        )
+    return None
+
+
 def verify(
     manifest: ReleaseManifest,
     data_dir: Path,
@@ -251,21 +265,20 @@ def verify(
     and an engine that is absent or installed at a different version.
     """
     data_dir = Path(data_dir)
-    problems: list[str] = []
-    paths: dict[str, Path] = {}
-    for data_file in manifest.files:
-        path = data_dir / data_file.name
-        paths[data_file.name] = path
-        if not path.is_file():
-            problems.append(f"missing file: {data_file.name} (looked in {data_dir})")
-            continue
-        actual = sha256_of(path)
-        if actual != data_file.sha256:
-            problems.append(
-                f"hash mismatch: {data_file.name} has sha256 {actual}, "
-                f"the manifest pins {data_file.sha256}"
-            )
+    paths = {data_file.name: data_dir / data_file.name for data_file in manifest.files}
+    found = [file_problem(data_file, data_dir) for data_file in manifest.files]
+    problems = [problem for problem in found if problem]
+    problems += engine_problems(manifest, version_lookup)
+    if problems:
+        raise ReleaseVerificationError(problems)
+    return VerifiedRelease(manifest=manifest, data_dir=data_dir, paths=paths)
 
+
+def engine_problems(
+    manifest: ReleaseManifest, version_lookup: Callable[[str], str | None] = installed_version
+) -> list[str]:
+    """How the pinned engine versions and the installed ones fall short."""
+    problems: list[str] = []
     try:
         uk_version = Version(manifest.policyengine_uk_version)
     except InvalidVersion:
@@ -294,7 +307,4 @@ def verify(
                 f"engine version mismatch: {distribution} {found} is installed, "
                 f"the manifest pins {pins[key]}"
             )
-
-    if problems:
-        raise ReleaseVerificationError(problems)
-    return VerifiedRelease(manifest=manifest, data_dir=data_dir, paths=paths)
+    return problems

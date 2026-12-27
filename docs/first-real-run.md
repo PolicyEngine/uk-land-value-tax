@@ -1,0 +1,146 @@
+# The first run on real households
+
+Follow this page from top to bottom. You need access to the private Hugging Face repository `policyengine/populace-uk-private`. Nothing here sends results anywhere.
+
+**This run is a rehearsal.** The build below draws home buyers at random, so tenants can be buyers. [microcosm#2225](https://github.com/PolicyEngine/microcosm/pull/2225) fixes that, and the published results need a full build made after it. The build below has the two buying columns only as defaults, so expect to need `--sdlt-method drawn`.
+
+## 1. Install
+
+Use Python 3.13, `policyengine` 6.28.11 and `policyengine-uk` 3.12.3. From the root of this repository:
+
+```sh
+uv venv --python 3.13 && source .venv/bin/activate
+uv pip install -e '.[simulation]' 'policyengine==6.28.11' 'policyengine-uk==3.12.3'
+```
+
+## 2. Get the files
+
+Use Microcosm's **dense** build. The national build has no land values for main homes.
+
+```sh
+RELEASE=uk-local-candidate-f100-s42-20261219T095552Z-512d2059
+hf download policyengine/populace-uk-private --repo-type dataset \
+  --revision 9b36d85687d9f2bedb9070e2daaa97c62be32b64 --local-dir .internal/download \
+  releases/microcosm-uk-2024-25-dense/$RELEASE/microcosm_uk_2024_25_dense.h5
+mkdir -p .internal/data
+mv .internal/download/releases/microcosm-uk-2024-25-dense/$RELEASE/*.h5 .internal/data/
+cp "$(python -c 'import policyengine; print(policyengine.__path__[0])')/data/uk_geography/constituencies_2024.csv" .internal/data/
+```
+
+Save this as `.internal/manifest.json`. It is this project's own format. Microcosm's `release_manifest.json` is a different file and won't work.
+
+```json
+{
+  "release": "uk-local-candidate-f100-s42-20261219T095552Z-512d2059",
+  "land_dataset_commit": "8960c8fbc9b166802f6f47665873ef91ff60a2b3",
+  "engine": {"policyengine": "6.28.11", "policyengine_uk": "3.12.3"},
+  "dataset_year": 2024,
+  "files": [
+    {
+      "name": "microcosm_uk_2024_25_dense.h5",
+      "role": "dataset",
+      "sha256": "35f66f6057099e15933141e237e23445df6562282c28a25ca8e9da3ef4e170f1"
+    },
+    {
+      "name": "constituencies_2024.csv",
+      "role": "constituency_names",
+      "sha256": "fbef1cee57e01747eac3ea3df4d01563d3b3911055f17ab0f20bf5dfcbd069ab"
+    }
+  ]
+}
+```
+
+For another build, change `release` to its build id, `land_dataset_commit` to the Microcosm commit it was built from, and the file's name, hash and year.
+
+## 3. Check first
+
+```sh
+OPTIONS=(--manifest .internal/manifest.json --data-dir .internal/data
+  --transition-params params/transition --confirm-public)
+uk-land-value-tax-build preflight "${OPTIONS[@]}" --output-dir ../lvt-run/route-a
+```
+
+Preflight writes nothing. It lists every problem it finds, with what to do. Fix them and run it again until it says it found nothing that would stop `publish`.
+
+If it says the buying columns are missing or that too few owners have a chance of buying, add `--sdlt-method drawn` to `OPTIONS`. Use the same method in both runs below. Never publish both methods for one dataset.
+
+`--confirm-public` is needed even for a rehearsal. It doesn't make the results fit to publish.
+
+## 4. Run both routes
+
+Route (a) uses the dataset's land values. Route (b) is the lower national level of land. Give each its own folder, outside this repository so nobody commits it by mistake.
+
+```sh
+uk-land-value-tax-build publish "${OPTIONS[@]}" --output-dir ../lvt-run/route-a
+uk-land-value-tax-build publish "${OPTIONS[@]}" --output-dir ../lvt-run/route-b --home-land-factor 0.933
+```
+
+| File | What it is | Who may see it |
+|---|---|---|
+| `results.csv` | Both swaps, after the disclosure checks | The team only, until a release is approved |
+| `results.meta.json` | Tax rates, versions, build id and hashes | The same |
+| `transitions.csv` | The first year of deferral | The same |
+| `.internal/constituency/*.support.json` | Stamp duty totals and household counts, with no disclosure checks | **Private. Never share or publish it.** |
+
+Everything else in `.internal/` is private too, above all the dataset. Git ignores that folder.
+
+## 5. Look before you believe
+
+- In both `results.meta.json` files, check the build id, versions and land commit. `illustrative` must be false, and only `home_land_factor` should differ in the settings.
+- `supplied_home_land_share` is the share of the land that comes from the dataset's own home values. If it is near zero, stop.
+- Compare the tax rates. Route (b) has less land, so its rates must be higher.
+- Great Britain's average change should be withheld. It is zero by design.
+- See how many constituencies are withheld in `results.csv`. If most are, the table isn't ready to use.
+- With annualised stamp duty, compare the two totals under `main_home_sdlt_totals_gbp` in the private file. The run stops if one is more than twice the other. A smaller gap still moves the second swap's rate. Don't use `--allow-sdlt-gap` to get past this without asking why.
+
+## 6. Fill the report
+
+The filler isn't on this branch. It comes from [#46](https://github.com/PolicyEngine/uk-land-value-tax/pull/46), and [#48](https://github.com/PolicyEngine/uk-land-value-tax/pull/48) adds the comparisons with public totals. Use a checkout of #48, which has both. Set `RUN` to the full path of `lvt-run`, and `LAND` to the folder `packages/microcosm-build/src/microcosm/build/uk` of a Microcosm checkout at the manifest's `land_dataset_commit`.
+
+```sh
+python report/from_release.py "$RUN/route-a" .internal/report-results.json \
+  --route-b "$RUN/route-b" --land "$LAND/la_land_shares.json" \
+  --land-provenance "$LAND/stock_cells.provenance.json" \
+  --comparisons report/comparison_sources.json
+```
+
+It writes one private file, `.internal/report-results.json`, and lists the figures still missing. It stops if the two runs don't match.
+
+Then check the report:
+
+```sh
+python report/make_macros.py .internal/report-results.json
+bash report/compile.sh
+bash scripts/check_report.sh --pdf report/build/main.pdf
+```
+
+**The first command will refuse the file for now**, because some figures come from other work. That is expected. Stop there, and don't mark the file as illustrative to get past it. The other two commands are for when every figure is in.
+
+## 7. What stops a public release
+
+- The dataset needs a new full build with microcosm#2225, and the runs must be done again on it.
+- The final check refuses `drawn` stamp duty.
+- Every figure in the table below must be filled.
+- The report quotes some figures from one Microcosm build. A new build means reading them again.
+- Someone must approve the exact files in `report/release.json`. No such file exists, so the final check (`check_report.sh --final`) always fails today.
+
+## What this run fills
+
+| Part of the report | Filled? | From |
+|---|---|---|
+| Tax rates and household tables, route (a) | Yes | `route-a` |
+| Seats: most households gaining, largest changes, published and withheld | Yes, unless withheld | `route-a` |
+| First year of deferral, tables | Yes | `route-a`, `transitions.csv` |
+| Rates, national table and seat counts, route (b) | Yes, unless withheld | `route-b` |
+| Land under homes and number of homes | Yes | Microcosm's public land files |
+| Land compared with public UK totals | Yes, with #48 | `comparison_sources.json` |
+| Revenue replaced and the land base in pounds | No | #50 and #52 can add them, once Max agrees to release them |
+| Households deferring, and tax paid and deferred in total | No | Need disclosure checks first |
+| Land held by households as a share of the sector's total | No | Other work |
+| Results on MHCLG's land pattern | No | A separate run |
+| The alternative tax rate | No | A separate run |
+| Rental value, rebuilding cost and capitalisation sensitivities | No | Separate runs |
+
+## What preflight can't see
+
+It doesn't run the model. `publish` can still stop if a household's change doesn't add up, if annualised and drawn stamp duty are too far apart, or if a table fails the disclosure checks. Preflight also can't tell whether the computer has enough memory.

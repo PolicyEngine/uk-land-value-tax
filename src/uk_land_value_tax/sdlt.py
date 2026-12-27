@@ -108,6 +108,20 @@ def drawn_residential_sdlt(run: EngineRun) -> np.ndarray:
     return residential
 
 
+def check_drawn_buyers(price, value, bought, owners, included) -> None:
+    """A main home ``bought`` this year must be bought at its value, by an owner."""
+    if (price != value)[bought].any():
+        raise ValueError(
+            "the price of a main home bought this year must be its value, or its stamp "
+            "duty can't be told apart from a second home's"
+        )
+    if (bought & included & ~owners).any():
+        raise ValueError(
+            "a household drawn as a buyer of its main home isn't an owner, so it "
+            "would lose the drawn charge without an annualised one"
+        )
+
+
 def _drawn_main_home_sdlt(run: EngineRun, owners, included) -> np.ndarray:
     """The main-home part of the engine's residential purchase charge.
 
@@ -119,16 +133,7 @@ def _drawn_main_home_sdlt(run: EngineRun, owners, included) -> np.ndarray:
     price = household_values(run, "main_residential_property_purchased")
     liable = household_values(run, "sdlt_liable") != 0
     bought = liable & (price > 0)
-    if (price != household_values(run, "main_residence_value"))[bought].any():
-        raise ValueError(
-            "the price of a main home bought this year must be its value, or its stamp "
-            "duty can't be told apart from a second home's"
-        )
-    if (bought & included & ~owners).any():
-        raise ValueError(
-            "a household drawn as a buyer of its main home isn't an owner, so it "
-            "would lose the drawn charge without an annualised one"
-        )
+    check_drawn_buyers(price, household_values(run, "main_residence_value"), bought, owners, included)
     first = household_values(run, "main_residential_property_purchased_is_first_home") != 0
     main = bought * np.where(
         first,
@@ -140,6 +145,31 @@ def _drawn_main_home_sdlt(run: EngineRun, owners, included) -> np.ndarray:
     if (additional < 0).any() or additional[~bought_another].any():
         raise ValueError("residential purchase SDLT doesn't split into main and additional homes")
     return main
+
+
+def share_with_chance(run: EngineRun, covered: np.ndarray) -> float:
+    """Share of owners with a chance of buying their home, once the inputs look usable.
+
+    ``covered`` is the weight of each owner in the swap where stamp duty applies,
+    and zero for everyone else.
+    """
+    names = (_CHANCE, _FIRST_SHARE)
+    # The engine reads a column the dataset lacks as zero.
+    if missing := [name for name in names if run.household_column(name) is None]:
+        raise ValueError(
+            f"annualised stamp duty needs {' and '.join(map(repr, missing))}, "
+            f"which the dataset lacks; {_USE_DRAWN}"
+        )
+    for name in names:
+        values = household_values(run, name, covered.shape)
+        if ((values < 0) | (values > 1)).any():
+            raise ValueError(f"'{name}' must be between 0 and 1")
+    if not covered.any():
+        raise ValueError(
+            f"no owner in the swap lives where stamp duty applies, so there is no "
+            f"main-home charge to annualise; {_USE_DRAWN}"
+        )
+    return covered[household_values(run, _CHANCE) > 0].sum() / covered.sum()
 
 
 @dataclass(frozen=True)
@@ -164,23 +194,9 @@ def main_home_sdlt(
     Only owners are charged. ``allow_gap`` accepts totals further apart than
     ``ANNUALISED_TO_DRAWN_RANGE``.
     """
-    for name in (_CHANCE, _FIRST_SHARE):
-        # The engine reads a column the dataset lacks as zero.
-        if run.household_column(name) is None:
-            raise ValueError(
-                f"annualised stamp duty needs '{name}', which the dataset lacks; {_USE_DRAWN}"
-            )
-        values = household_values(run, name, owners.shape)
-        if ((values < 0) | (values > 1)).any():
-            raise ValueError(f"'{name}' must be between 0 and 1")
     liable = household_values(run, "sdlt_liable", owners.shape) != 0
     covered = weights * (owners & included & liable)
-    if not covered.any():
-        raise ValueError(
-            f"no owner in the swap lives where stamp duty applies, so there is no "
-            f"main-home charge to annualise; {_USE_DRAWN}"
-        )
-    with_chance = covered[household_values(run, _CHANCE) > 0].sum() / covered.sum()
+    with_chance = share_with_chance(run, covered)
     if with_chance < MIN_OWNERS_WITH_CHANCE:
         raise ValueError(
             f"'{_CHANCE}' is above zero for only {with_chance:.1%} of owners where stamp "

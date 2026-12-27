@@ -101,6 +101,18 @@ def region_of_constituency_code(code: str) -> str | None:
     nation = nation_of(code)
     return None if nation == NATION_CODES["E"] else nation
 
+
+def check_constituency_names(names: Mapping[str, str], constituency, weight) -> dict[str, str]:
+    """The named constituencies outside Northern Ireland, which must be the ones with weight."""
+    names = {code: name for code, name in names.items() if nation_of(code) != NATION_CODES["N"]}
+    present = set(constituency[weight > 0])
+    if missing := len(set(names) - present):
+        raise ValueError(f"{missing} named constituencies have no households")
+    if unknown := len(present - set(names)):
+        raise ValueError(f"{unknown} constituencies missing from the names lookup")
+    return names
+
+
 # A household counts as better or worse off when its net income changes by
 # more than £1 a year.
 CHANGE_THRESHOLD_GBP = 1.0

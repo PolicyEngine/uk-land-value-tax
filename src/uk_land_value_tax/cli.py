@@ -92,10 +92,21 @@ def build_parser() -> argparse.ArgumentParser:
         help="Write the internal table inside .internal/.",
     )
 
-    publish = subparsers.add_parser(
+    _add_publish_options(subparsers.add_parser(
         "publish",
         help="Run both swaps and write the public table through policyengine's disclosure checks.",
-    )
+    ))
+    _add_publish_options(subparsers.add_parser(
+        "preflight",
+        help="List everything that would stop publish, without running the model.",
+        description=(
+            "Takes publish's options. Writes nothing, and exits with 2 if it finds a problem."
+        ),
+    ))
+    return parser
+
+
+def _add_publish_options(publish: argparse.ArgumentParser) -> None:
     publish.add_argument("--manifest", type=Path, required=True)
     publish.add_argument("--data-dir", type=Path, required=True)
     publish.add_argument("--year", type=int, default=argparse.SUPPRESS)
@@ -123,7 +134,33 @@ def build_parser() -> argparse.ArgumentParser:
         "--confirm-public", action="store_true",
         help="Required for real data: confirms the table may be published.",
     )
-    return parser
+
+
+def _publish_arguments(args: argparse.Namespace) -> dict:
+    return {
+        "year": args.year,
+        "public_dir": args.output_dir,
+        "internal_dir": args.internal_dir,
+        "home_land_factor": args.home_land_factor,
+        "sdlt_method": args.sdlt_method,
+        "allow_sdlt_gap": args.allow_sdlt_gap,
+        "confirm_public": args.confirm_public,
+        "transition_params": args.transition_params,
+    }
+
+
+def run_preflight(args: argparse.Namespace) -> int:
+    from .preflight import preflight
+
+    report = preflight(args.manifest, args.data_dir, **_publish_arguments(args))
+    for title, lines in (("Problems", report.problems), ("Warnings", report.warnings)):
+        if lines:
+            print(f"{title} ({len(lines)}):")
+            print("\n".join(f"  - {line}" for line in lines))
+    if report.problems:
+        return 2
+    print("Nothing found that would stop publish. Only a run can check the model's results.")
+    return 0
 
 
 def run_publish(args: argparse.Namespace) -> int:
@@ -131,18 +168,7 @@ def run_publish(args: argparse.Namespace) -> int:
     from .release import ReleaseVerificationError
 
     try:
-        paths = publish(
-            args.manifest,
-            args.data_dir,
-            year=args.year,
-            public_dir=args.output_dir,
-            internal_dir=args.internal_dir,
-            home_land_factor=args.home_land_factor,
-            sdlt_method=args.sdlt_method,
-            allow_sdlt_gap=args.allow_sdlt_gap,
-            confirm_public=args.confirm_public,
-            transition_params=args.transition_params,
-        )
+        paths = publish(args.manifest, args.data_dir, **_publish_arguments(args))
     except (ValueError, RuntimeError, ReleaseVerificationError, NotImplementedError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
@@ -182,6 +208,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.command == "constituencies":
         return run_constituencies(args)
+    if args.command == "preflight":
+        return run_preflight(args)
     if args.command == "publish":
         return run_publish(args)
     results = generate_results_file(
