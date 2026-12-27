@@ -187,7 +187,14 @@ def run_publish(args: argparse.Namespace) -> int:
     except (ValueError, RuntimeError, ReleaseVerificationError, NotImplementedError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
-    print(f"Public table written to {paths['results']}")
+    if args.land_pattern == DEFAULT_LAND_PATTERN:
+        print(f"Public table written to {paths['results']}")
+    else:
+        print(f"Comparison table written to {paths['results']}")
+        print(
+            "Don't release this table. Subtracting it from the main run's gives the average land "
+            "under main homes in an area, which no check has seen. Use it only to fill the report."
+        )
     if "transitions" in paths:
         print(f"Deferral table written to {paths['transitions']}")
     print(f"Private support counts written to {paths['support']}")

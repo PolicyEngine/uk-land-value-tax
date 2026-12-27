@@ -108,6 +108,7 @@ def test_a_missing_column_is_named(pattern, column):
     ({"schema_version": 2}, "isn't Microcosm's"),
     ({"mhclg_pattern": {}}, "isn't Microcosm's"),
     ({"rows": LAND_FILE["rows"][:2]}, "isn't Microcosm's"),
+    ({"mhclg_pattern": {"central": {"land": ["150", "50", None]}}}, "isn't Microcosm's"),
     ({"rows": [["E1", "A"], ["E1", "B"], ["W1", "C"]]}, "one row for each"),
     ({"mhclg_pattern": {"central": {"land": [150.0, None, None]}}}, "for 1 authorities"),
     ({"variants": {"central": {"land": [0.0, 100.0, 50.0]}}}, "for 1 authorities"),

@@ -1085,6 +1085,7 @@ def write_table(
         **({
             "land_pattern": first.land_pattern.name,
             "land_file_sha256": first.land_pattern.file_sha256,
+            "for_report_comparison_only": True,
         } if first.land_pattern else {}),
         "company_land_share": first.company_land_share,
         "supplied_home_land_share": first.supplied_home_land_share,

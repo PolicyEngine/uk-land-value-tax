@@ -88,6 +88,8 @@ def load_land_pattern(path: Path) -> LandPattern:
         mhclg = source["mhclg_pattern"]["central"]["land"]
         pairs = list(zip(codes, central, mhclg, strict=True))
         english = {code: (ours, theirs) for code, ours, theirs in pairs if code.startswith("E")}
+        if any(isinstance(each, (str, bool, list, dict)) for pair in english.values() for each in pair):
+            raise TypeError("land that isn't a number")
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         raise ValueError(
             f"{path} isn't Microcosm's {LAND_FILE_KIND} file, version 1 ({type(error).__name__})"

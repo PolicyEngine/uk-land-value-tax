@@ -297,7 +297,7 @@ def test_a_certain_purchase_gives_the_drawn_charge(tmp_path):
     assert not added[drawn.arrays["sdlt_annualised"] == 0].any()
 
 
-def test_mhclgs_pattern_moves_only_english_main_home_land_and_keeps_the_rate(tmp_path):
+def test_mhclgs_pattern_moves_only_english_main_home_land_and_keeps_the_rates(tmp_path):
     # Four English owners have £300,000 each. London's can hold £360,000, so the
     # North West's keep £240,000 each, and not the £150,000 of the first scaling.
     authorities = ["E1", "E2", "E2", "E1", "S1", "W1", "E1", "N1"]
@@ -318,6 +318,14 @@ def test_mhclgs_pattern_moves_only_english_main_home_land_and_keeps_the_rate(tmp
         for options in ({}, {"land_pattern": pattern})
     )
     assert result.swap.rate == pytest.approx(main[0].swap.rate)
+    both_rates = [
+        simulate_scenarios(
+            release_of(path), (SCENARIOS["B"],), year=2026, sdlt_method="drawn",
+            land_variable="household_land_value", **options,
+        )[0].swap.rate
+        for options in ({}, {"land_pattern": pattern})
+    ]
+    assert both_rates[1] == pytest.approx(both_rates[0])
     assert result.land_pattern_effect == pytest.approx({"land_over_limit_share": 0.15, "scale": 1.6})
     np.testing.assert_allclose(
         change_in(result) - change_in(main[0]), -result.swap.rate * (moved - central)[:7], atol=0.01

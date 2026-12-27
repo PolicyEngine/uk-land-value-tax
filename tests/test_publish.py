@@ -1393,8 +1393,10 @@ def test_the_command_runs_mhclgs_land_pattern_beside_the_main_run(tmp_path, monk
     metas = {}
     for out, extra in (("main", []), ("mhclg", pattern)):
         assert cli.main(command(out, *extra)) == 0
+        assert ("Don't release this table" in capsys.readouterr().out) == (out == "mhclg")
         metas[out] = json.loads((tmp_path / out / "results.meta.json").read_text())
-    assert not {"land_pattern", "land_file_sha256"} & set(metas["main"])
+    assert not {"land_pattern", "land_file_sha256", "for_report_comparison_only"} & set(metas["main"])
+    assert metas["mhclg"]["for_report_comparison_only"] is True
     assert metas["mhclg"]["land_pattern"] == "mhclg"
     assert metas["mhclg"]["land_file_sha256"] == sha256_of(land_file)
     # The land base keeps its total, so the rates don't change.
