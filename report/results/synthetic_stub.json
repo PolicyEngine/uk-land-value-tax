@@ -1570,6 +1570,26 @@
       "description": "Constituencies where more than half of households are better off, council tax replaced, MHCLG's land pattern in England",
       "value": null
     },
+    "resSeatsHalfBetterMhclg": {
+      "format": "count",
+      "description": "Constituencies where the share of households better off rounds to exactly half, council tax replaced, MHCLG's land pattern in England",
+      "value": null
+    },
+    "resSeatsShareWithheldMhclg": {
+      "format": "count",
+      "description": "Constituencies where the share of households better off is withheld, council tax replaced, MHCLG's land pattern in England",
+      "value": null
+    },
+    "resSeatsComparedMhclg": {
+      "format": "count",
+      "description": "Constituencies whose mean change is published in both the main results and the run on MHCLG's land pattern",
+      "value": null
+    },
+    "resSeatsNotComparedMhclg": {
+      "format": "count",
+      "description": "Constituencies whose mean change is withheld in the main results, the run on MHCLG's land pattern or both",
+      "value": null
+    },
     "resMhclgSeatRankCorr": {
       "format": "number",
       "description": "Rank correlation of constituency mean changes, MHCLG's land pattern against the main results",

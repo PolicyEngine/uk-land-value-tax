@@ -133,7 +133,18 @@ folder is the same run with `--home-land-factor 0.933`, and any other factor is
 refused. So is a deferral rule other than the one the text describes. The script copies
 published figures only, so a withheld figure stays withheld. It stops if a file
 doesn't match its hash, or if the two runs differ in release, versions, year,
-coverage, land measure or stamp duty method.
+coverage, land measure, disclosure settings or stamp duty method.
+
+`--mhclg out-mhclg/` adds the figures on MHCLG's land pattern. That folder is the
+same run with `--land-pattern mhclg`. The script refuses it if anything else
+differs, if its tax rate isn't the main run's (the pattern keeps the total value
+of land, so it must be), or if it used another land file than `--land`. The rank
+correlation and the mean absolute difference use only seats with a published mean
+in both runs, and the number of seats with and without one is given beside them.
+With fewer than ten such seats both are left empty. Only these figures and the
+region table go in the report. Never release that run's `results.csv`:
+subtracting it from the main run's gives figures that no disclosure check has
+seen.
 
 It fills the household tables, the tax rates and the seat counts. Add `--land`
 with Microcosm's `la_land_shares.json` for nine figures on land under homes, and
@@ -152,7 +163,7 @@ Git ignores `.internal/`, so keep the file there until its release is approved.
 
 The range of constituency means and the two tables of five cover only the
 seats with a published mean, so a larger change could be among those withheld.
-The count of seats where most households gain covers only seats whose share is
+Each count of seats where most households gain covers only seats whose share is
 published. The number whose share is withheld is given beside it.
 
 ## Update the results

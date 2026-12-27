@@ -291,7 +291,8 @@ SEAT_COUNTS = {
     "resSeatsMostBetterRouteB", "resSeatsMostBetterSdltRouteB", "resSeatsMostBetterMhclg",
     "resSeatsHalfBetter", "resSeatsHalfBetterSdlt", "resSeatsHalfBetterRouteB", "resSeatsHalfBetterSdltRouteB",
     "resSeatsShareWithheld", "resSeatsShareWithheldSdlt", "resSeatsShareWithheldRouteB",
-    "resSeatsShareWithheldSdltRouteB",
+    "resSeatsShareWithheldSdltRouteB", "resSeatsHalfBetterMhclg", "resSeatsShareWithheldMhclg",
+    "resSeatsComparedMhclg", "resSeatsNotComparedMhclg",
 }
 # Separate groups of households, whose shares cannot pass 100 per cent together.
 PARTS = (("resSensRentalGainToLoss", "resSensRentalLossToGain"),)
@@ -303,6 +304,8 @@ TOTALS = (
     (("resCtRevenue", "resSdltRevenue"), ("resCtSdltRate", "resLandBase"), 10),
     (("resSdltHouseholdRevenue", "resSdltCompanyRevenue"), ("resSdltRevenue",), 1),
     (("resLandHomesEW",), ("resLandValueRatio", "resValueHomesEW"), 1),
+    # MHCLG's pattern keeps the total value of land, so it needs the same rate.
+    (("resCtRateMhclg",), ("resCtRate",), 1),
 )
 # Comparisons the text makes in words: the first figure must be below the second.
 ORDER = (
@@ -505,14 +508,13 @@ def _check_ranges(values: dict, exclude_ni: bool) -> None:
     for names in PARTS:
         if sum(numbers.get(name, 0) for name in names) > 100:
             problems.append(f"{' and '.join(names)} add up to more than 100")
-    for suffix in ("", "Sdlt", "RouteB", "SdltRouteB"):
+    for suffix in ("", "Sdlt", "RouteB", "SdltRouteB", "Mhclg"):
         names = [f"resSeats{kind}{suffix}" for kind in ("MostBetter", "HalfBetter", "ShareWithheld")]
         if set(names) <= numbers.keys() and (counted := sum(numbers[name] for name in names)) > seats:
             problems.append(f"{', '.join(names)} add up to {counted}, more than the {seats} modelled")
-    if {"resSeatsPublished", "resSeatsWithheld"} <= numbers.keys():
-        counted = numbers["resSeatsPublished"] + numbers["resSeatsWithheld"]
-        if counted != seats:
-            problems.append(f"resSeatsPublished and resSeatsWithheld add up to {counted}, not the {seats} modelled")
+    for names in (("resSeatsPublished", "resSeatsWithheld"), ("resSeatsComparedMhclg", "resSeatsNotComparedMhclg")):
+        if set(names) <= numbers.keys() and (counted := sum(numbers[name] for name in names)) != seats:
+            problems.append(f"{' and '.join(names)} add up to {counted}, not the {seats} modelled")
     problems += _disagreements(values, numbers)
     if problems:
         raise ResultsError("; ".join(problems))
