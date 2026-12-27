@@ -152,8 +152,8 @@ Git ignores `.internal/`, so keep the file there until its release is approved.
 
 The range of constituency means and the two tables of five cover only the
 seats with a published mean, so a larger change could be among those withheld.
-The count of seats where most households gain is left empty if any seat's share
-gaining is withheld, because that seat might be one of them.
+The count of seats where most households gain covers only seats whose share is
+published. The number whose share is withheld is given beside it.
 
 ## Update the results
 

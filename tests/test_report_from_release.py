@@ -136,9 +136,9 @@ def test_withheld_figures_stay_withheld(tmp_path):
     assert values["resSeatsPublished"]["value"] == 631 and values["resSeatsWithheld"]["value"] == 1
     assert values["resSeatMeanChangeHigh"]["value"] == 250
     assert "Invented E14000007" not in json.dumps(data)
-    # A withheld seat might be one where most gain, so there is no exact count.
-    assert "resSeatsMostBetter" in missing and "resSeatsMostBetterSdlt" not in missing
-    assert "resSeatsHalfBetter" in missing and "resSeatsHalfBetterSdlt" not in missing
+    # A withheld seat might be one where most gain, so it is counted apart.
+    assert [values[f"resSeats{kind}"]["value"] for kind in ("MostBetter", "HalfBetter", "ShareWithheld")] == [631, 0, 1]
+    assert values["resSeatsShareWithheldSdlt"]["value"] == 0
     assert "resTabDeferralIncome" in missing
 
 
@@ -186,18 +186,18 @@ def test_other_figures_are_kept_only_for_the_same_release(tmp_path):
         fr.fill(base, other)
 
 
-def test_a_count_from_an_earlier_run_never_stands_where_this_one_withholds_it(tmp_path):
+def test_a_figure_from_an_earlier_run_never_stands_where_this_one_withholds_it(tmp_path):
     base, _ = fr.fill(STUB, fr.Release(write(tmp_path / "a")))
-    assert base["values"]["resSeatsMostBetter"]["value"] is not None
+    assert base["values"]["resSeatMeanChangeHigh"]["value"] is not None
     rows = invented_rows()
-    hidden = next(
-        each for each in rows if each["level"] == "constituency"
-        and (each["reform"], each["outcome"]) == (fr.COUNCIL_TAX, "share_gaining")
-    )
-    hidden.update(value="", lo="", hi="", tier="withheld")
+    for each in rows:
+        if (each["level"], each["reform"]) == ("constituency", fr.COUNCIL_TAX):
+            withhold(each)
     again, missing = fr.fill(base, fr.Release(write(tmp_path / "b", rows)))
-    assert again["values"]["resSeatsMostBetter"].get("value") is None
-    assert {"resSeatsMostBetter", "resSeatsHalfBetter"} <= set(missing)
+    assert again["values"]["resSeatMeanChangeHigh"].get("value") is None
+    assert {"resSeatMeanChangeLow", "resSeatMeanChangeHigh"} <= set(missing)
+    assert again["values"]["resSeatsMostBetter"]["value"] == 0
+    assert again["values"]["resSeatsShareWithheld"]["value"] == 632
 
 
 def test_a_real_run_is_not_printed_until_it_is_complete(tmp_path):
