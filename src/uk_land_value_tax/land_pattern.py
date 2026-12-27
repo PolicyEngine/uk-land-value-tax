@@ -3,9 +3,13 @@
 Microcosm's ``la_land_shares.json`` has the land under homes in each local
 authority twice: its own estimate (``variants.central``), which the dataset's
 main-home land comes from, and the same English total divided in proportion to
-MHCLG's appraisal values (``mhclg_pattern.central``). Each English main home's
-land is multiplied by its authority's second figure over its first, and then
-scaled so England's weighted total stays the same.
+MHCLG's appraisal values (``mhclg_pattern.central``). MHCLG's pattern gives every
+home in an authority the same land. Microcosm's estimate usually gives social
+homes less than private ones, and the main homes moved here are owners'. So each
+English main home's land is multiplied by the pattern's land per home over
+Microcosm's land per private home, and then scaled so England's weighted total
+stays the same. The land under social homes comes from
+``stock_cells_structure.json``, in the same folder.
 
 Microcosm limits a home's land to 0.9 of the home's value. Where it divides
 England's land among authorities, it holds any authority above its limit there
@@ -29,6 +33,8 @@ from .constituency import MODEL_REGION_CODES, normalise_ids
 LAND_PATTERNS = ("central", "mhclg")
 DEFAULT_LAND_PATTERN = "central"
 LAND_FILE_KIND = "uk_la_land_shares"
+STRUCTURE_FILE = "stock_cells_structure.json"
+STRUCTURE_FILE_KIND = "uk_stock_cells_structure"
 
 HOME_LAND = "main_residence_land_value"
 HOME_LAND_SUPPLIED = "main_residence_land_value_supplied"
@@ -41,7 +47,7 @@ ENGLISH_REGIONS = [name for name, code in MODEL_REGION_CODES.items() if code.sta
 
 @dataclass(frozen=True)
 class LandPattern:
-    """MHCLG's land over Microcosm's own, for each English authority."""
+    """MHCLG's land per home over Microcosm's per private home, by English authority."""
 
     name: str
     file_sha256: str
@@ -75,37 +81,73 @@ def check_pattern_options(
         raise ValueError("; ".join(problems))
 
 
+def _read(path: Path, kind: str) -> tuple[bytes, dict]:
+    raw = path.read_bytes()
+    source = json.loads(raw)
+    if (source["kind"], source["schema_version"]) != (kind, 1):
+        raise ValueError("another kind of file")
+    return raw, source
+
+
+def _by_authority(table: Mapping, column: str) -> dict[str, object]:
+    code, wanted = table["columns"].index("local_authority"), table["columns"].index(column)
+    found = {row[code]: row[wanted] for row in table["rows"]}
+    if len(found) != len(table["rows"]):
+        raise ValueError("an authority has more than one row")
+    return found
+
+
+def _content_sha256(source: Mapping) -> str:
+    """Microcosm's ``resource_digest``: a file's content without its build date."""
+    content = {key: value for key, value in source.items() if key != "built_on"}
+    return hashlib.sha256(
+        json.dumps(content, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+
+
 def load_land_pattern(path: Path) -> LandPattern:
-    """MHCLG's pattern from Microcosm's la_land_shares.json."""
+    """MHCLG's pattern from Microcosm's la_land_shares.json and the file beside it."""
+    path = Path(path)
+    beside = path.with_name(STRUCTURE_FILE)
+    reading, kind = path, LAND_FILE_KIND
     try:
-        raw = Path(path).read_bytes()
-        source = json.loads(raw)
-        if (source["kind"], source["schema_version"]) != (LAND_FILE_KIND, 1):
-            raise ValueError("another kind of file")
-        code = source["columns"].index("local_authority")
-        codes = [row[code] for row in source["rows"]]
-        central = source["variants"]["central"]["land"]
-        mhclg = source["mhclg_pattern"]["central"]["land"]
-        pairs = list(zip(codes, central, mhclg, strict=True))
-        english = {code: (ours, theirs) for code, ours, theirs in pairs if code.startswith("E")}
-        if any(isinstance(each, (str, bool, list, dict)) for pair in english.values() for each in pair):
-            raise TypeError("land that isn't a number")
-    except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+        raw, source = _read(path, kind)
+        homes, social = (_by_authority(source, name) for name in ("dwellings", "social_homes"))
+        lands = (source["variants"]["central"]["land"], source["mhclg_pattern"]["central"]["land"])
+        central, mhclg = (dict(zip(homes, land, strict=True)) for land in lands)
+        expected = source["digests"]["structure_block_sha256"]
+        reading, kind = beside, STRUCTURE_FILE_KIND
+        _, structure = _read(beside, kind)
+        social_land = _by_authority(structure["social"], "land_per_home_central")
+        english = {
+            code: [each.get(code) for each in (homes, social, central, mhclg, social_land)]
+            for code in homes if code.startswith("E")
+        }
+        if any(isinstance(each, (str, bool, list, dict)) for row in english.values() for each in row):
+            raise TypeError("a figure that isn't a number")
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError) as error:
         raise ValueError(
-            f"{path} isn't Microcosm's {LAND_FILE_KIND} file, version 1 ({type(error).__name__})"
+            f"{reading} isn't Microcosm's {kind} file, version 1 ({type(error).__name__})"
         ) from None
-    if not english or len(set(codes)) != len(codes):
-        raise ValueError(f"{path} needs one row for each English authority")
-    unusable = [
-        code for code, (ours, theirs) in english.items()
-        if ours is None or theirs is None or not (ours > 0 and 0 <= theirs < np.inf)
-    ]
-    if unusable:
-        raise ValueError(f"{path} lacks land on both patterns for {len(unusable)} authorities")
-    return LandPattern(
-        "mhclg", hashlib.sha256(raw).hexdigest(),
-        {code: theirs / ours for code, (ours, theirs) in english.items()},
-    )
+    if _content_sha256(structure) != expected:
+        raise ValueError(f"{beside} isn't the file that {path.name} was made with")
+    if not english:
+        raise ValueError(f"{path} has no English authority")
+    ratios = {code: _ratio(*row) for code, row in english.items()}
+    if unusable := sum(ratio is None for ratio in ratios.values()):
+        raise ValueError(f"{path} lacks usable land on both patterns for {unusable} authorities")
+    return LandPattern("mhclg", hashlib.sha256(raw).hexdigest(), ratios)
+
+
+def _ratio(homes, social, central, mhclg, social_land_per_home) -> float | None:
+    """The pattern's land per home over Microcosm's per private home, or None."""
+    figures = (homes, social, central, mhclg, social_land_per_home)
+    if any(each is None or not 0 <= each < np.inf for each in figures):
+        return None
+    private_homes, private_land = homes - social, central - social * social_land_per_home
+    if not (private_homes > 0 and private_land > 0):
+        return None
+    return (mhclg / homes) / (private_land / private_homes)
 
 
 def mhclg_home_land(

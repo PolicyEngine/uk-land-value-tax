@@ -13,14 +13,16 @@ from uk_land_value_tax.land_pattern import (
     mhclg_home_land,
 )
 
-# MHCLG's pattern has half as much land again in A as Microcosm does, and half as much in B.
+# In A, 4 social homes have 2.5 of land each, so 6 private ones share 90, or 15 each.
+# MHCLG's pattern gives all 10 homes 22.5 each. In B it gives 8, against 16.
+SOCIAL_LAND = [["E1", 60.0, 2.5], ["E2", 60.0, 4.0], ["W1", 60.0, 1.0]]
 LAND_FILE = {
     "kind": "uk_la_land_shares",
     "schema_version": 1,
-    "columns": ["local_authority", "name"],
-    "rows": [["E1", "Made up A"], ["E2", "Made up B"], ["W1", "Made up C"]],
+    "columns": ["local_authority", "name", "dwellings", "social_homes"],
+    "rows": [["E1", "Made up A", 10.0, 4.0], ["E2", "Made up B", 10.0, 5.0], ["W1", "Made up C", 10.0, 5.0]],
     "variants": {"central": {"land": [100.0, 100.0, 50.0]}},
-    "mhclg_pattern": {"central": {"land": [150.0, 50.0, None]}},
+    "mhclg_pattern": {"central": {"land": [225.0, 80.0, None]}},
 }
 HOUSEHOLDS = pd.DataFrame(
     [
@@ -40,8 +42,22 @@ HOUSEHOLDS = pd.DataFrame(
 )
 
 
-def write_land_file(path, **changes):
-    path.write_text(json.dumps({**LAND_FILE, **changes}))
+def structure_file(social_land=SOCIAL_LAND, **changes):
+    columns = ["local_authority", "floor_area_mean", "land_per_home_central"]
+    return {
+        "kind": "uk_stock_cells_structure", "schema_version": 1, "built_on": "2026-11-13",
+        "social": {"columns": columns, "rows": social_land}, **changes,
+    }
+
+
+def write_land_file(path, *, structure=None, **changes):
+    """Both of Microcosm's files, with the second one's digest in the first."""
+    structure = structure or structure_file()
+    content = {key: value for key, value in structure.items() if key != "built_on"}
+    canonical = json.dumps(content, sort_keys=True, separators=(",", ":")).encode()
+    digests = {"structure_block_sha256": hashlib.sha256(canonical).hexdigest()}
+    path.with_name("stock_cells_structure.json").write_text(json.dumps(structure))
+    path.write_text(json.dumps({**LAND_FILE, "digests": digests, **changes}))
     return path
 
 
@@ -50,8 +66,9 @@ def pattern(tmp_path):
     return load_land_pattern(write_land_file(tmp_path / "land.json"))
 
 
-def test_the_file_gives_a_ratio_for_each_english_authority(tmp_path, pattern):
-    assert pattern.ratios == {"E1": 1.5, "E2": 0.5}
+def test_the_ratio_is_the_patterns_land_per_home_over_ours_per_private_home(tmp_path, pattern):
+    # All homes together would give 2.25 and 0.8.
+    assert pattern.ratios == pytest.approx({"E1": 1.5, "E2": 0.5})
     assert pattern.file_sha256 == hashlib.sha256((tmp_path / "land.json").read_bytes()).hexdigest()
 
 
@@ -109,9 +126,18 @@ def test_a_missing_column_is_named(pattern, column):
     ({"mhclg_pattern": {}}, "isn't Microcosm's"),
     ({"rows": LAND_FILE["rows"][:2]}, "isn't Microcosm's"),
     ({"mhclg_pattern": {"central": {"land": ["150", "50", None]}}}, "isn't Microcosm's"),
-    ({"rows": [["E1", "A"], ["E1", "B"], ["W1", "C"]]}, "one row for each"),
-    ({"mhclg_pattern": {"central": {"land": [150.0, None, None]}}}, "for 1 authorities"),
-    ({"variants": {"central": {"land": [0.0, 100.0, 50.0]}}}, "for 1 authorities"),
+    ({"rows": [LAND_FILE["rows"][0]] * 3}, "isn't Microcosm's"),
+    ({"rows": [["W1", *LAND_FILE["rows"][2][1:]]], "variants": {"central": {"land": [50.0]}},
+      "mhclg_pattern": {"central": {"land": [None]}}}, "no English authority"),
+    ({"mhclg_pattern": {"central": {"land": [225.0, None, None]}}}, "for 1 authorities"),
+    # Nothing is left for private homes: social homes have all the land, then all the homes.
+    ({"variants": {"central": {"land": [10.0, 100.0, 50.0]}}}, "for 1 authorities"),
+    ({"rows": [["E1", "A", 4.0, 4.0], *LAND_FILE["rows"][1:]]}, "for 1 authorities"),
+    ({"digests": {}}, "land.json isn't Microcosm's"),
+    ({"digests": {"structure_block_sha256": "0" * 64}}, "isn't the file that land.json was made with"),
+    ({"structure": structure_file(kind="another")}, "stock_cells_structure.json isn't Microcosm's"),
+    ({"structure": structure_file(social={})}, "stock_cells_structure.json isn't Microcosm's"),
+    ({"structure": structure_file(SOCIAL_LAND[1:])}, "for 1 authorities"),
 ])
 def test_an_unusable_land_file_is_refused(tmp_path, change, message):
     with pytest.raises(ValueError, match=message):
@@ -121,6 +147,17 @@ def test_an_unusable_land_file_is_refused(tmp_path, change, message):
 def test_a_land_file_that_cannot_be_read_is_refused(tmp_path):
     with pytest.raises(ValueError, match="FileNotFoundError"):
         load_land_pattern(tmp_path / "none.json")
+    land = write_land_file(tmp_path / "land.json")
+    land.with_name("stock_cells_structure.json").unlink()
+    with pytest.raises(ValueError, match="stock_cells_structure.json isn't .*FileNotFoundError"):
+        load_land_pattern(land)
+
+
+def test_a_new_build_date_alone_does_not_separate_the_files(tmp_path):
+    land = write_land_file(tmp_path / "land.json")
+    structure = land.with_name("stock_cells_structure.json")
+    structure.write_text(json.dumps(structure_file(built_on="2026-12-01")))
+    assert load_land_pattern(land).ratios == pytest.approx({"E1": 1.5, "E2": 0.5})
 
 
 @pytest.mark.parametrize("options, message", [

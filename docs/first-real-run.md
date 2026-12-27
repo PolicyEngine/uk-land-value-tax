@@ -66,7 +66,7 @@ uk-land-value-tax-build preflight "${OPTIONS[@]}" "${DEFERRAL[@]}" --output-dir 
 uk-land-value-tax-build preflight "${OPTIONS[@]}" "${PATTERN[@]}" --output-dir ../lvt-run/mhclg
 ```
 
-The second command also checks the land file, and that it has the local authority of every household in England.
+The second command also checks the land file against `stock_cells_structure.json` in the same folder, and that it has the local authority of every household in England.
 
 Preflight writes nothing. It lists every problem it finds, with what to do. Fix them and run it again until it says it found nothing that would stop `publish`.
 
