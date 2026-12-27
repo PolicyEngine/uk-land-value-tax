@@ -186,6 +186,8 @@ def _most_gain(release: Release, reform: str) -> tuple[int, int, int]:
     side, and so can a withheld one. The report gives all three counts together.
     """
     rows = release.seats(reform, "share_gaining")
+    if {row["area_code"] for row in rows} != {row["area_code"] for row in release.seats(reform, "average_change")}:
+        raise mm.ResultsError("the published file needs a share gaining and a mean change for the same constituencies")
     shares = [float(row["value"]) for row in rows if row["tier"] != "withheld"]
     return sum(share > 0.5 for share in shares), shares.count(0.5), len(rows) - len(shares)
 

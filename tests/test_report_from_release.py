@@ -276,6 +276,15 @@ def test_a_figure_from_an_earlier_run_never_stands_where_this_one_withholds_it(t
     assert again["values"]["resSeatsShareWithheld"]["value"] == 632
 
 
+def test_a_seat_without_a_share_stops_the_fill(tmp_path):
+    rows = invented_rows()
+    rows.remove(next(
+        each for each in rows if (each["level"], each["outcome"]) == ("constituency", "share_gaining")
+    ))
+    with pytest.raises(fr.mm.ResultsError, match="for the same constituencies"):
+        fr.fill(STUB, fr.Release(write(tmp_path / "a", rows)))
+
+
 def test_a_real_run_is_not_printed_until_it_is_complete(tmp_path):
     """The file says it isn't illustrative, and the generator then refuses gaps and another version."""
     for version, message in ((fr.mm.TEXT_POLICYENGINE_UK, "missing: "), ("9.9.9", "the text describes")):
