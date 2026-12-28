@@ -11,7 +11,7 @@ export default function Downloads({ files, illustrative }) {
       </ul>
       <p className="mt-1 text-xs leading-5">
         {illustrative ? "Both files hold invented data. " : ""}
-        The table covers both swaps, every area and every measure. It gives each estimate and its 90% interval, not the bands on this page.
+        The table covers both swaps, every area and every measure. It gives each estimate and its 90% interval, not the bands on this page. The pattern across constituencies is likely to be more reliable than any one constituency’s figure, so read each figure with its interval.
       </p>
     </section>
   );
