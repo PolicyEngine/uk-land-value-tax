@@ -816,7 +816,7 @@ def test_a_region_without_home_land_values_is_left_out(deferred, published):
         build_transitions(results, design, published[1], year=2026)
 
 
-@pytest.mark.parametrize("added_back", [False, True])
+@pytest.mark.parametrize("added_back", [0, 0.1, 1])
 def test_the_second_swap_cannot_isolate_a_buyer_where_most_defer(added_back):
     """Tax on the home is what is deferred plus a tenth of income, so it cancels."""
     count = 2_400
@@ -837,8 +837,9 @@ def test_the_second_swap_cannot_isolate_a_buyer_where_most_defer(added_back):
             **options, "sdlt_annualised": amounts,
             "main_home_sdlt_in_income": amounts * added_back,
         })
-        # Adding £40,500 back takes the one buyer above the test.
-        assert (load_deferral(PARAMS).run(results[0].arrays).amount_deferred[1:] > 0).all()
+        # Adding £40,500 back stops the one buyer from deferring. A tenth of it doesn't.
+        defers = load_deferral(PARAMS).run(results[0].arrays).amount_deferred > 0
+        assert defers[1:].all() and defers[0] == (added_back < 1 or not extra)
         static, _ = build_table(results, year=2026)
         # Suppose the static table shows everything.
         static = static.assign(tier="reported")
