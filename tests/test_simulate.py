@@ -973,6 +973,22 @@ def test_a_tenant_drawn_as_a_buyer_stops_only_the_annualised_swap(tmp_path):
         )
 
 
+@pytest.mark.parametrize("scenario", ["A", "B"])
+def test_a_charge_that_does_not_split_stops_every_run(tmp_path, monkeypatch, scenario):
+    calculate = SyntheticRun.calculate
+
+    def with_a_lower_charge(run, variable, *args, **kwargs):
+        values = calculate(run, variable, *args, **kwargs)
+        return values * 0.5 if variable == "main_residence_sdlt_if_other_purchase" else values
+
+    monkeypatch.setattr(SyntheticRun, "calculate", with_a_lower_charge)
+    with pytest.raises(ValueError, match="doesn't split"):
+        simulate(
+            synthetic_release(tmp_path), SCENARIOS[scenario], year=2026,
+            engine=SyntheticEngine(), sdlt_method="drawn",
+        )
+
+
 def test_owners_left_out_with_northern_ireland_cannot_supply_the_inputs(tmp_path):
     engine = SyntheticEngine()
     engine.households.loc[0, ["region", "constituency_code_oa"]] = [
