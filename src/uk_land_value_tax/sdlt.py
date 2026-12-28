@@ -108,7 +108,7 @@ def drawn_residential_sdlt(run: EngineRun) -> np.ndarray:
     return residential
 
 
-def _drawn_main_home_sdlt(run: EngineRun, owners, included) -> np.ndarray:
+def drawn_main_home_sdlt(run: EngineRun, owners, included) -> np.ndarray:
     """The main-home part of the engine's residential purchase charge.
 
     The engine reports main and additional homes as one amount, but it also
@@ -126,8 +126,8 @@ def _drawn_main_home_sdlt(run: EngineRun, owners, included) -> np.ndarray:
         )
     if (bought & included & ~owners).any():
         raise ValueError(
-            "a household drawn as a buyer of its main home isn't an owner, so it "
-            "would lose the drawn charge without an annualised one"
+            "a household drawn as a buyer of its main home isn't an owner, so its "
+            "tenure or its purchase must be wrong"
         )
     first = household_values(run, "main_residential_property_purchased_is_first_home") != 0
     main = bought * np.where(
@@ -186,7 +186,7 @@ def main_home_sdlt(
             f"'{_CHANCE}' is above zero for only {with_chance:.1%} of owners where stamp "
             f"duty applies, and at least {MIN_OWNERS_WITH_CHANCE:.0%} must have one; {_USE_DRAWN}"
         )
-    drawn = _drawn_main_home_sdlt(run, owners, included)
+    drawn = drawn_main_home_sdlt(run, owners, included)
     annualised = owners * household_values(run, _ANNUALISED, owners.shape)
     totals = {"annualised": fsum(covered * annualised), "drawn": fsum(covered * drawn)}
     if totals["drawn"] == 0:

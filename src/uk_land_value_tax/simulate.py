@@ -94,6 +94,7 @@ from .sdlt import (
     SDLT_TERMS,
     SDLT_UNCHANGED,
     check_sdlt_reform,
+    drawn_main_home_sdlt,
     drawn_residential_sdlt,
     household_values,
     main_home_sdlt,
@@ -679,8 +680,8 @@ def simulate_scenarios(
     annualise = sdlt_method == "annualised" and any(
         STAMP_DUTY_LAND_TAX in scenario.replaces for scenario in scenarios
     )
+    owners = np.isin(uk["tenure"], OWNER_TENURES)
     if annualise:
-        owners = np.isin(uk["tenure"], OWNER_TENURES)
         main_homes = main_home_sdlt(
             baseline, owners, included, uk["weight"], allow_gap=allow_sdlt_gap
         )
@@ -688,6 +689,10 @@ def simulate_scenarios(
         uk["equivalised_net_income"] = uk["equivalised_net_income"] + (
             main_homes.drawn / household_values(baseline, "household_equivalisation_bhc")
         )
+    # The one-off charge that baseline_net_income is after, whichever taxes are replaced.
+    uk["main_home_sdlt_in_income"] = (
+        main_homes.drawn if annualise else drawn_main_home_sdlt(baseline, owners, included)
+    )
     # Free each run, this one included, before the next one starts. The engine's
     # simulations sit in reference cycles, so dropping the name isn't enough.
     baseline = _SavedRun(baseline)
@@ -713,6 +718,7 @@ def simulate_scenarios(
                 # annualised one, in the target and in income before the reform.
                 arrays["sdlt_annualised"] = arrays["sdlt_annualised"] - drawn + annualised
                 arrays["baseline_net_income"] = arrays["baseline_net_income"] + drawn - annualised
+                arrays["main_home_sdlt_in_income"] = np.zeros_like(drawn)
         swap = revenue_neutral_swap(arrays, scenario)
         reformed = engine.run(
             release.dataset_path, **run_args,

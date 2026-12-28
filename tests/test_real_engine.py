@@ -19,7 +19,7 @@ from policyengine_uk.data.isa_income import (  # noqa: E402
 
 from uk_land_value_tax.release import DataFile, ReleaseManifest, VerifiedRelease  # noqa: E402
 from uk_land_value_tax.sdlt import _RESIDENTIAL_SCALES  # noqa: E402
-from uk_land_value_tax.simulate import PolicyEngineUKEngine, simulate  # noqa: E402
+from uk_land_value_tax.simulate import PolicyEngineUKEngine, simulate, simulate_scenarios  # noqa: E402
 from uk_land_value_tax.swap import SCENARIOS  # noqa: E402
 
 HOUSEHOLDS = pd.DataFrame(
@@ -269,6 +269,26 @@ def test_the_two_methods_differ_only_by_the_main_home_charge(tmp_path):
     )
 
 
+def test_every_run_saves_the_main_home_charge_taken_off_income(tmp_path):
+    # Not the £11,500 second home, nor the tax buyers pay in Scotland and Wales.
+    charged = [0, 10_000, 10_000, 5_000, 0, 0, 0]
+    path = tmp_path / "buyers.h5"
+    without_chances = BUYERS.drop(columns=PURCHASE_INPUTS)
+    for result in (
+        swap_buyers(path, without_chances, scenario="A"),
+        swap_buyers(path, without_chances, sdlt_method="drawn"),
+    ):
+        np.testing.assert_allclose(result.arrays["main_home_sdlt_in_income"], charged)
+    write(path, BUYERS, people=BUYER_PEOPLE, year=2026)
+    both = simulate_scenarios(
+        release_of(path), tuple(SCENARIOS.values()), year=2026,
+        land_variable="household_land_value",
+    )
+    # The annualised swap's income has the yearly charge off it instead.
+    for result, expected in zip(both, (charged, 0)):
+        np.testing.assert_allclose(result.arrays["main_home_sdlt_in_income"], expected)
+
+
 def test_a_certain_purchase_gives_the_drawn_charge(tmp_path):
     # Chances of 0 and 1 that repeat the draw must repeat its results.
     certain = BUYERS.assign(
@@ -283,7 +303,7 @@ def test_a_certain_purchase_gives_the_drawn_charge(tmp_path):
     )
     assert annualised.swap.rate == drawn.swap.rate
     # Only the annualised run ranks households on income before the drawn charge.
-    ranking = {"equivalised_net_income", "income_tenth"}
+    ranking = {"equivalised_net_income", "income_tenth", "main_home_sdlt_in_income"}
     for name in drawn.arrays.keys() - ranking:
         np.testing.assert_array_equal(annualised.arrays[name], drawn.arrays[name], err_msg=name)
     added = annualised.arrays["equivalised_net_income"] - drawn.arrays["equivalised_net_income"]
