@@ -22,6 +22,7 @@ from uk_land_value_tax.transition import (
     DeferralEligibility,
     DeferralParams,
     PhaseInParams,
+    income_before_purchase,
     load_deferral,
     pension_age_test,
     run_alternative_rates,
@@ -142,7 +143,7 @@ def test_with_only_a_main_home_deferral_matches_uncapped_payments_exactly(
     land = households["land_value"]
     at_floor = (land > floor) | np.isclose(land, floor, rtol=1e-12, atol=1e-12)
     eligible = at_floor & (tax > 1e-12)
-    kept = (amount_share or 0.0) * np.maximum(households["baseline_net_income"], 0)
+    kept = (amount_share or 0.0) * np.maximum(income_before_purchase(households), 0)
     excess = (tax > kept) & ~np.isclose(tax, kept, rtol=1e-12, atol=1e-12)
     due = np.where(eligible & excess, kept, tax)
     deferred = tax - due
@@ -305,7 +306,7 @@ def test_a_household_on_a_threshold_falls_on_the_documented_side(households, dat
     i = data.draw(st.integers(0, len(households["weight"]) - 1))
     swap = revenue_neutral_swap(households, get_scenario("council_tax_swap"))
     tax = swap.rate * households["supplied_home_land"]
-    income = households["baseline_net_income"]
+    income = income_before_purchase(households)
 
     def eligible(eligibility, arrays=households):
         return run_deferral(arrays, DeferralParams(eligibility=eligibility)).eligible
@@ -325,6 +326,7 @@ def test_a_household_on_a_threshold_falls_on_the_documented_side(households, dat
     # income of four times the tax makes a quarter of it equal the tax exactly.
     changed = dict(households)
     changed["baseline_net_income"] = income.copy()
+    changed["main_home_sdlt_in_income"] = np.zeros(len(income))
     changed["baseline_net_income"][i] = 4.0 * tax[i]
     at_share = eligible(DeferralEligibility(tax_above_share_of_income=0.25), changed)
     assert not at_share[i]
@@ -340,7 +342,7 @@ def test_the_published_design_keeps_to_the_tax_on_the_home(households, raises):
     result = run_deferral(households, params)
     deferred = result.amount_deferred
     home_tax = result.swap.rate * households["supplied_home_land"]
-    income = np.maximum(households["baseline_net_income"], 0)
+    income = np.maximum(income_before_purchase(households), 0)
     owner = np.isin(households["tenure"], ["owner_outright", "owner_mortgage"])
     expected = np.where(owner, np.maximum(home_tax - 0.1 * income, 0), 0)
     np.testing.assert_allclose(deferred, expected, rtol=1e-9, atol=1e-9)
