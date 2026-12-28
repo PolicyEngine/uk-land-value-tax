@@ -100,6 +100,7 @@ def test_validator_needs_stamp_duty_only_when_replacing_it(households, field):
         ("tenure", ["owner_outright"] * 4 + ["houseboat"], "unknown tenure"),
         ("is_pension_age", [0, 1, 2, 0, 0], "boolean"),
         ("baseline_net_income", ["a", "b", "c", "d", "e"], "numeric"),
+        ("main_home_sdlt_in_income", [-1.0, 0, 0, 0, 0], "negative"),
         ("weight", [0.0] * 5, "sum to zero"),
     ],
 )
@@ -333,6 +334,7 @@ def _synthetic_boundary_households(income, land):
         "tenure": np.array(["owner_outright"] * 4),
         "is_pension_age": np.zeros(4, dtype=bool),
         "baseline_net_income": np.array(income, dtype=float),
+        "main_home_sdlt_in_income": np.zeros(4),
         "land_value": np.array(land, dtype=float),
         "supplied_home_land": np.array(land, dtype=float),
     }
@@ -482,6 +484,34 @@ def test_the_tax_share_test_on_the_main_home(households, tax_share):
     np.testing.assert_allclose(result.tax_due_now, [1_499.9, 1_500, 2_000, 0, 1_000])
 
 
+def test_this_years_buyers_are_tested_before_their_one_off_stamp_duty(households, tax_share):
+    # At 1%, the first three homes owe 1,000, 1,500 and 3,000. Each owner has
+    # £12,000 left after stamp duty of £0, £3,000 and £10,000.
+    households["baseline_net_income"] = np.full(5, 12_000.0)
+    households["main_home_sdlt_in_income"] = np.array([0, 3_000.0, 10_000.0, 0, 0])
+    result = run_deferral(households, tax_share)
+    # Row 1 owes exactly 10% of the £15,000 it had before, and row 2 can defer
+    # what is above 10% of £22,000.
+    assert result.eligible.tolist() == [False, False, True, False, False]
+    np.testing.assert_allclose(result.amount_deferred, [0, 0, 800, 0, 0], atol=1e-9)
+    # A purchase never changes what the household defers.
+    households["baseline_net_income"] += households["main_home_sdlt_in_income"]
+    households["main_home_sdlt_in_income"] = np.zeros(5)
+    np.testing.assert_allclose(
+        run_deferral(households, tax_share).amount_deferred, result.amount_deferred
+    )
+
+
+def test_an_income_limit_also_ignores_the_one_off_stamp_duty(households):
+    households["baseline_net_income"] = np.full(5, 12_000.0)
+    households["main_home_sdlt_in_income"] = np.array([0, 3_000.0, 10_000.0, 0, 0])
+    limit = DeferralParams(eligibility=DeferralEligibility(
+        owner_occupier=True,
+        age_or_income=AgeOrIncomeTest(pension_age=False, income_below=15_000.0)
+    ))
+    assert run_deferral(households, limit).eligible.tolist() == [True, False, False, False, False]
+
+
 @pytest.mark.parametrize("income", [0.0, -0.01, -5_000.0])
 def test_without_net_income_all_the_tax_on_the_home_can_be_deferred(
     households, tax_share, income
@@ -527,6 +557,7 @@ def test_internal_support_counts_each_test_and_both(tax_share):
         "supplied_home_land": np.array([1e5, 1e5, 1e5, 1e5, 0, 1e5, 0, 1e5]),
         # Tax is 1,000. Row 2 is pension age but below the 10% share.
         "baseline_net_income": np.array([6e3, 6e3, 5e4, -10.0, 0.0, 0.0, 0.0, 0.0]),
+        "main_home_sdlt_in_income": np.zeros(8),
     }
     assert regions_not_covered(households) == ["R2"]
     great_britain, one, two = deferral_support(households, tax_share)
