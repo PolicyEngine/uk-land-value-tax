@@ -12,7 +12,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
 import pytest
-from hypothesis import given, settings
+from hypothesis import assume, given, settings
 from hypothesis import strategies as st
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -41,6 +41,8 @@ def synthetic_illustrative_results(**values) -> dict:
         "format_version": mm.FORMAT_VERSION,
         "illustrative": True,
         "northern_ireland": "exclude",
+        "year": mm.TEXT_YEAR,
+        "sdlt_method": "annualised",
         "disclosure": json.loads(STUB.read_text())["disclosure"],
         "stamp": {
             "microcosm_release": "synthetic",
@@ -62,7 +64,7 @@ def synthetic_final_results(**values) -> dict:
     data["illustrative"] = False
     data["stamp"] = {
         "microcosm_release": "microcosm-uk-2000-01-dense",
-        "engine": {"policyengine": "1.2.3", "policyengine_uk": "4.5.6"},
+        "engine": {"policyengine": "1.2.3", "policyengine_uk": mm.TEXT_POLICYENGINE_UK},
         "land_dataset_commit": "0123456789abcdef" * 2 + "01234567",
         "built_at": "2001-02-03T04:05:06Z",
     }
@@ -540,6 +542,260 @@ def test_invalid_json_is_refused(tmp_path):
         mm.load_results(bad)
 
 
+# --- Withheld figures, unknown fields and ranges ----------------------------------
+
+
+@pytest.mark.parametrize(("extra", "printed"), [
+    ({"tier": "withheld"}, r"\emph{withheld}"),
+    ({"tier": "withheld", "reason": "disclosure_control", "value": None}, r"\emph{withheld}"),
+    ({"tier": "not_modelled"}, r"\emph{not modelled}"),
+    ({"tier": "reported", "value": 1234}, r"1{,}234"),
+    ({"tier": "approximate", "value": 1234}, r"1{,}234\textsuperscript{*}"),
+])
+def test_figures_in_the_text_use_the_table_states(extra, printed):
+    text = build(synthetic_final_results(resDeferralCount={"format": "count", **extra}))
+    assert defined(text)["resDeferralCount"] == printed + r"\xspace}"
+
+
+@pytest.mark.parametrize("extra", [
+    {"tier": "withheld", "value": 4321}, {"tier": "not_modelled", "value": 4321},
+    {"tier": "withheld", "value": 0}, {"tier": "withheld", "reason": "floor"},
+    {"withheld": True, "value": 4321}, {"tier": "hidden", "value": 4321},
+    {"tier": "reported"}, {"tier": None, "value": 4321}, {"reason": "disclosure_control", "value": 4321},
+    {"lo": 1, "value": 4321},
+])
+@pytest.mark.parametrize("illustrative", [True, False])
+def test_a_withheld_figure_with_a_value_or_unknown_field_is_an_error(extra, illustrative):
+    make = synthetic_illustrative_results if illustrative else synthetic_final_results
+    with pytest.raises(mm.ResultsError, match="resDeferralCount") as excinfo:
+        build(make(resDeferralCount={"format": "count", **extra}))
+    assert "4321" not in str(excinfo.value)
+
+
+def test_unknown_fields_are_refused_at_every_level():
+    def add(path):
+        data = synthetic_final_results(resTabIncomeDecile=synthetic_table())
+        item = data
+        for key in path:
+            item = item[key]
+        item["withheld"] = True
+        return data
+
+    table = ["values", "resTabIncomeDecile"]
+    for path in ([], table, [*table, "rows", 0], [*table, "rows", 0, "values", 0]):
+        with pytest.raises(mm.ResultsError, match="unknown field withheld"):
+            build(add(path))
+
+
+def test_every_percentage_in_the_text_has_limits():
+    values = json.loads(STUB.read_text(encoding="utf-8"))["values"]
+    percentages = {name for name, spec in values.items() if spec.get("format") == "percent"}
+    assert percentages <= mm.LIMITS.keys() <= values.keys()
+    assert mm.SEAT_COUNTS == {name for name in values if name.startswith("resSeats")}
+
+
+@pytest.mark.parametrize(("name", "fmt", "good", "bad"), [
+    # 0.0045 would print as 0.00 per cent, and 0.0072 as 0.01.
+    ("resCtRate", "percent", [0.45, 0.72], [0.0045, 0.0072, 0, -1, 72]),
+    ("resCtSdltRateRouteB", "percent", [0.45], [0.0045]),
+    ("resSensRentalRate", "percent", [15], [0.15]),
+    ("resSensCapShareGainingMore", "percent", [55, 100], [0.55, 101]),
+    ("resLandHouseholdPctSector", "percent", [95, 130], [0.95, 1300]),
+    ("resSensRentalGainToLoss", "percent", [0, 0.3], [0.004, -1, 101]),
+    ("resLandValueRatio", "number", [0.5], [50, -0.1]),
+    ("resSensRentalRankCorr", "number", [-1, 0.9], [1.1]),
+    ("resSeatsMostBetter", "count", [0, 632], [633, -1, 0.6]),
+])
+def test_figures_outside_their_range_are_refused(name, fmt, good, bad):
+    for value in good:
+        assert build(synthetic_final_results(**{name: {"format": fmt, "decimals": 2, "value": value}}))
+    for value in bad:
+        with pytest.raises(mm.ResultsError, match=name):
+            build(synthetic_final_results(**{name: {"format": fmt, "decimals": 2, "value": value}}))
+
+
+def test_seat_counts_follow_coverage_and_add_up():
+    def seats(published, withheld, ni="exclude"):
+        data = synthetic_final_results(
+            resSeatsPublished={"format": "count", "value": published},
+            resSeatsWithheld={"format": "count", "value": withheld},
+        )
+        data["northern_ireland"] = ni
+        return build(data)
+
+    assert seats(600, 32) and seats(600, 50, "replace_domestic_rates")
+    for args in ((600, 33), (600, 31), (600, 51, "replace_domestic_rates")):
+        with pytest.raises(mm.ResultsError, match="not the 6[35][20] modelled"):
+            seats(*args)
+
+
+# Invented figures that agree with each other and with the comparisons in the text.
+INVENTED = {
+    "resCtRate": 2, "resLandBase": 3, "resCtRevenue": 60, "resCtSdltRate": 3, "resSdltRevenue": 30,
+    "resSdltHouseholdRevenue": 20, "resSdltCompanyRevenue": 10,
+    "resCtRateRouteB": 4, "resCtSdltRateRouteB": 5, "resSensCostHighRate": 2,
+    "resValueHomesEW": 4, "resLandHomesEW": 2, "resLandValueRatio": 0.5, "resLandHomesEWRouteB": 1,
+    "resLandHouseholdPctSector": 120, "resLandHouseholdPctSectorRouteB": 110,
+    "resSeatsPublished": 1, "resSeatsWithheld": 631, "resSeatMeanChangeHigh": 2,
+}
+
+
+def invented(**changes):
+    """The invented figures alone, in the stub's formats."""
+    specs = json.loads(STUB.read_text(encoding="utf-8"))["values"]
+    return synthetic_final_results(**{
+        name: {**specs[name], "value": changes.get(name, INVENTED.get(name, 1))}
+        for name in {**INVENTED, "resSensCostLowRate": 1, "resLandHomesEngland": 1, "resSeatMeanChangeLow": 1}
+    })
+
+
+def test_figures_that_agree_pass_and_every_check_is_exercised():
+    assert build(invented())
+    names = {n for parts, factors, _ in mm.TOTALS for n in (*parts, *factors)}
+    names |= {side for low, high, _ in mm.ORDER for side in (low, high) if isinstance(side, str)}
+    assert names <= invented()["values"].keys()
+    # Printed rounding is allowed: 2.004 per cent of 2.996 trillion prints as 2.00, 3.00 and 60.0.
+    assert build(invented(resCtRate=2.004, resLandBase=2.996, resCtRevenue=60.04))
+
+
+@pytest.mark.parametrize(("changes", "message"), [
+    ({"resCtRevenue": 61.5}, "resCtRevenue does not equal resCtRate times resLandBase"),
+    ({"resCtSdltRate": 2.9}, r"resCtRevenue plus resSdltRevenue does not equal resCtSdltRate"),
+    ({"resSdltCompanyRevenue": 11}, "resSdltCompanyRevenue does not equal resSdltRevenue"),
+    ({"resLandValueRatio": 0.6}, "resLandHomesEW does not equal resLandValueRatio"),
+    ({"resSeatsWithheld": 630}, "add up to 631, not the 632 modelled"),
+    *(({low: INVENTED.get(high, 1)} if isinstance(low, str) else {high: low},
+       f"{low} is not below {high}, but the text says") for low, high, _ in mm.ORDER),
+])
+def test_figures_that_disagree_are_refused_in_drafts_and_final_files(changes, message):
+    data = invented(**changes)
+    for illustrative in (False, True):
+        data["illustrative"] = illustrative
+        with pytest.raises(mm.ResultsError, match=re.escape(message)):
+            build(data)
+
+
+@pytest.mark.parametrize(("field", "bad"), [
+    ("year", 2025), ("year", "2026"), ("year", None), ("sdlt_method", None), ("sdlt_method", "drawn_buyers"), ("sdlt_method", []),
+])
+def test_the_year_and_the_stamp_duty_method_are_checked(field, bad):
+    data = synthetic_illustrative_results(resA={"format": "count", "value": 1})
+    data[field] = bad
+    with pytest.raises(mm.ResultsError, match=field):
+        build(data)
+
+
+def test_the_model_version_must_be_the_one_the_text_describes():
+    data = synthetic_final_results(resA={"format": "count", "value": 1})
+    assert build(data)
+    data["stamp"]["engine"]["policyengine_uk"] = "9.8.7"
+    with pytest.raises(mm.ResultsError, match="the text describes policyengine-uk"):
+        build(data)
+
+
+def test_the_text_states_the_stamp_duty_method():
+    data = synthetic_illustrative_results(resA={"format": "count", "value": 1})
+    for method, words in (("annualised", "use the annualised"), ("drawn", "drawn for one year")):
+        data["sdlt_method"] = method
+        assert words in re.search(r"\\newcommand\{\\sdltShareNote\}\{(.*)\}", build(data))[1]
+
+
+def test_second_swap_shares_need_the_annualised_method():
+    def cells(*values):
+        return [value and {"tier": "reported", "value": value, "lo": 0, "hi": 1} for value in values]
+
+    columns = [{"id": key, "unit": "fraction"} for key in mm.SHARES]
+    values = {
+        "resSeatsMostBetter": {"format": "count", "value": 1},
+        "resSeatsMostBetterSdltRouteB": {"format": "count", "value": 1},
+        "resTabUK": {"kind": "table", "columns": columns, "rows": [
+            {"label": "Council tax", "values": cells(0.3, 0.3, 0.4)}, {"label": "Both", "values": cells(0.3, 0.3, 0.4)}]},
+        "resTabUKRouteB": {"kind": "table", "columns": columns, "rows": [
+            {"label": "Council tax", "values": cells(0.3, 0.3, 0.4)},
+            {"label": "Both", "values": [{"tier": "not_modelled"}] * 3}]},
+        "resTabRegion": {"kind": "table", "columns": columns[:1], "rows": [{"label": "A", "values": cells(0.3)}]},
+        "resTabRegionSdlt": {"kind": "table", "columns": columns[:1], "rows": [{"label": "A", "values": cells(0.3)}]},
+        "resTabAgeSdlt": {"kind": "table", "columns": [{"id": "average_change", "unit": "gbp_per_year"}],
+                          "rows": [{"label": "A", "values": cells(3)}]},
+    }
+    data = synthetic_final_results(**values)
+    assert mm.drawn_buyer_shares(data) == []
+    data["sdlt_method"] = "drawn"
+    assert mm.drawn_buyer_shares(data) == ["resSeatsMostBetterSdltRouteB", "resTabUK", "resTabRegionSdlt"]
+
+
+def test_switching_households_cannot_pass_the_total():
+    with pytest.raises(mm.ResultsError, match="add up to more than 100"):
+        build(synthetic_final_results(
+            resSensRentalGainToLoss={"format": "percent", "value": 60},
+            resSensRentalLossToGain={"format": "percent", "value": 41},
+        ))
+
+
+@pytest.mark.parametrize(("gaining", "losing", "allowed"), [
+    (0.6, 0.4, True), (0.55, 0.46, True), (0.6, 0.5, False),
+    (0.55, 0.47, False), (0.6, 0.6, False), (1, 0.2, False), (0.623, 0.379, False),
+])
+def test_table_shares_cannot_pass_the_total_beyond_rounding(gaining, losing, allowed):
+    table = synthetic_table()
+    for cell, value in ((1, gaining), (2, losing)):
+        table["rows"][0]["values"][cell] = {"tier": "reported", "value": value, "lo": value, "hi": value}
+    data = synthetic_final_results(resTabIncomeDecile=table)
+    if allowed:
+        assert build(data)
+    else:
+        with pytest.raises(mm.ResultsError, match="more than one"):
+            build(data)
+
+
+@pytest.mark.parametrize(("lo", "hi", "allowed"), [(-50, -30, True), (-40, -40, True), (-39, -30, False), (-50, -41, False)])
+def test_an_estimate_lies_within_its_interval(lo, hi, allowed):
+    table = synthetic_table()
+    table["rows"][0]["values"][0] = {"tier": "reported", "value": -40, "lo": lo, "hi": hi}
+    data = synthetic_final_results(resTabIncomeDecile=table)
+    if allowed:
+        assert build(data)
+    else:
+        with pytest.raises(mm.ResultsError, match="invalid interval"):
+            build(data)
+
+
+def test_deferral_tables_keep_the_common_signs_and_say_what_they_count():
+    pays_less = {"tier": "reported", "value": 40, "lo": 30, "hi": 50}
+    share = {"tier": "reported", "value": 0.2, "lo": 0.1, "hi": 0.3}
+    table = {
+        "kind": "table",
+        "columns": [{"id": key, "unit": mm.COLUMNS[key][0]} for key in ("average_change", "share_losing")],
+        "rows": [{"label": "1", "values": [pays_less, share]}],
+    }
+    text = build(synthetic_final_results(resTabDeferralIncome=table))
+    assert "Cash saving in year one" in text and "above zero = pays less" in text and r"Paying more cash (\%)" in text
+    assert r"\shortstack[r]{40\\" in text
+    assert "Losing" not in text
+    # The largest losses use the same two columns, but count annual changes in net income.
+    losses = build(synthetic_final_results(resTabSeatsLoss=table))
+    assert "Cash saving" not in losses and r"Mean change (\pounds/year)" in losses and r"Losing (\%)" in losses
+
+
+def test_national_shares_include_households_seeing_no_change():
+    cell = {"tier": "reported", "value": 0.4, "lo": 0.4, "hi": 0.4}
+    table = {
+        "kind": "table", "columns": [{"id": key, "unit": "fraction"} for key in mm.SHARES],
+        "rows": [{"label": "Council tax", "values": [cell, cell, {**cell, "value": 0.2, "lo": 0.2}]}],
+    }
+    assert r"No change (\%)" in build(synthetic_final_results(resTabUK=table))
+    table["rows"][0]["values"][2] = cell
+    with pytest.raises(mm.ResultsError, match="more than one"):
+        build(synthetic_final_results(resTabUK=table))
+    for share, refused in ((0.333, False), (0.3, True)):
+        table["rows"][0]["values"] = [{**cell, "value": share, "lo": 0}] * 3
+        if refused:
+            with pytest.raises(mm.ResultsError, match="less than one"):
+                build(synthetic_final_results(resTabUK=table))
+        else:
+            assert build(synthetic_final_results(resTabUK=table))
+
+
 names = st.from_regex(r"res[A-Z][A-Za-z]{0,12}", fullmatch=True)
 scalar_values = st.one_of(
     st.none(),
@@ -551,6 +807,8 @@ scalar_values = st.one_of(
 @settings(max_examples=200, deadline=None)
 @given(values=st.dictionaries(names, scalar_values, min_size=1, max_size=20), fmt=st.sampled_from(sorted(mm.FORMATS)))
 def test_every_value_becomes_exactly_one_macro(values, fmt):
+    # A percentage that prints as zero is refused; see the range checks below.
+    assume(fmt != "percent" or all(not value or abs(value) >= 0.1 for value in values.values()))
     data = synthetic_illustrative_results(**{n: {"format": fmt, "value": v} for n, v in values.items()})
     bodies = defined(build(data))
     assert set(bodies) == set(values)
@@ -598,12 +856,15 @@ def test_main_refuses_a_final_file_missing_a_macro_the_report_uses(tmp_path):
         if spec.get("kind") == "table":
             for row in spec["rows"]:
                 row["label"] = row["label"] or "row"
-                row["values"] = [{"tier": "reported", "value": 1, "lo": 0, "hi": 1}] * len(row["values"])
+                row["values"] = [{"tier": "reported", "value": 0.3, "lo": 0, "hi": 1}] * len(row["values"])
+                if len(row["values"]) == 3:
+                    row["values"][2] = {"tier": "reported", "value": 0.4, "lo": 0, "hi": 1}
         else:
-            spec["value"] = 1
+            spec["value"] = INVENTED.get(name, 1)
         values[name] = spec
     complete = synthetic_final_results(**values)
     complete["northern_ireland"] = "replace_domestic_rates"
+    complete["values"]["resSeatsWithheld"]["value"] = 649
     good = tmp_path / "synthetic_final.json"
     good.write_text(json.dumps(complete), encoding="utf-8")
     assert mm.main([str(good), "--output", str(tmp_path / "ok.tex")]) == 0

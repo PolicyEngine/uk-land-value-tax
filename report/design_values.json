@@ -1,3 +1,18 @@
 {
-  "more than £1 a year": "The survey change threshold separates gains and losses from no change."
+  "more than £1 a year": "Design setting: CHANGE_THRESHOLD_GBP in src/uk_land_value_tax/constituency.py (PolicyEngine/uk-land-value-tax#29).",
+  "caps this at 90 per cent of": "Design setting: Microcosm's land_cap_share (PolicyEngine/microcosm#2115).",
+  "it removed 3.4 per cent of the land, and over half of the land removed was in London": {
+    "reason": "Sourced: the shares of owners' land the cap removed, and of that land in London, in dense build 2, reading 3 (PolicyEngine/microcosm#2123, comment 7916979674).",
+    "microcosm_release": "uk-local-candidate-f100-s42-20261219T095552Z-512d2059"
+  },
+  "came to 61 per cent of the published total": {
+    "reason": "Sourced: Scotland's modelled reduction over the published one in dense build 2, reading 5 (PolicyEngine/microcosm#2123, comment 7916979674).",
+    "microcosm_release": "uk-local-candidate-f100-s42-20261219T095552Z-512d2059"
+  },
+  "above 10 per cent of household net income": {
+    "reason": "Proposed design setting: the deferral threshold (PolicyEngine/uk-land-value-tax#20, D13). Not agreed.",
+    "parameter": "params/transition/deferral.json",
+    "key": "eligibility.tax_above_share_of_income"
+  },
+  "contains £4.43 trillion of land": "Sourced: Tax Policy Associates' model total for England, £4.433 trillion in its article of 12 July 2026 (neidle2026)."
 }
