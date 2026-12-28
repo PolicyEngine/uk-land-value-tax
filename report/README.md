@@ -121,6 +121,41 @@ record shows that someone approved these exact files. It does not check the
 analysis behind them. Nor does any check see a result written in words, such as
 "two thirds of seats gain", so a reviewer must look for those.
 
+## Fill the results from a published run
+
+```sh
+python report/from_release.py out/ .internal/report-results.json --route-b out-route-b/
+```
+
+`out/` holds what `uk-land-value-tax-build publish` wrote: `results.csv`,
+`results.meta.json` and, with a deferral design, `transitions.csv`. The second
+folder is the same run with `--home-land-factor 0.933`, and any other factor is
+refused. So is a deferral rule other than the one the text describes, or a run
+that leaves homes outside Scotland out of deferral. The script copies
+published figures only, so a withheld figure stays withheld. It stops if a file
+doesn't match its hash, or if the two runs differ in release, versions, year,
+coverage, land measure or stamp duty method.
+
+It fills the household tables, the tax rates and the seat counts. Add `--land`
+with Microcosm's `la_land_shares.json` for nine figures on land under homes, and
+`--land-provenance` with the `stock_cells.provenance.json` beside it for the
+number of private homes. Take both from the release's `land_dataset_commit`,
+because the script can't check which commit they came from. The rest, such as
+the revenue totals and the sensitivities, comes from other work. The script
+lists what is still empty. `--base` takes a results file that already has those
+figures, and refuses one made for a different release. It never takes from that
+file a figure the script itself can fill, so give every input in one command.
+
+A run on real households gives a file marked as not illustrative.
+`make_macros.py` refuses it until every figure is there and the text describes
+its policyengine-uk version. Don't mark it as illustrative to get round this.
+Git ignores `.internal/`, so keep the file there until its release is approved.
+
+The range of constituency means and the two tables of five cover only the
+seats with a published mean, so a larger change could be among those withheld.
+The count of seats where most households gain covers only seats whose share is
+published. The number whose share is withheld is given beside it.
+
 ## Update the results
 
 [results/synthetic_stub.json](results/synthetic_stub.json) supplies the

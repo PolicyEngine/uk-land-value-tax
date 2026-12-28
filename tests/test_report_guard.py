@@ -46,6 +46,14 @@ def test_allowance_is_exact_used_once_and_explained():
     assert "unused" in guard.amount_problems("No threshold", allowed)[0]
 
 
+@pytest.mark.parametrize("header", ["", "   Illustrative data\n", " Not approved for release\n"])
+def test_allowance_can_cross_a_page_break(header):
+    allowed = {"it removed 3.4 per cent of the land": "design value"}
+    text = "it removed 3.4 per\n\n      xiv\n\f" + header + "\ncent of the land"
+    assert guard.amount_problems(text, allowed) == []
+    assert guard.amount_problems("Average gain\n\n   7\n\f", {})
+
+
 @pytest.mark.parametrize("text", [
     "31 March 2026, 2024–25, 2026-12-16 and 2026/27.",
     "Smith (1998), Li (2025a,b) and Jones (2026).",

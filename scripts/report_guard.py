@@ -78,6 +78,12 @@ PLACEHOLDER_WORD = re.compile(
 )
 
 
+# Pages are numbered in roman here, so an arabic number before a break is still checked.
+PAGE_BREAK = re.compile(
+    r"\n\s*[ivxlc]+\s*\f(?:\s*(?:Illustrative data|Not approved for release)[ \t]*\n)?"
+)
+
+
 def normalise(text: str) -> str:
     # Poppler can emit ligatures, superscript digits and hyphenated line endings.
     text = unicodedata.normalize("NFKC", text).replace("\u00ad", "")
@@ -133,7 +139,8 @@ def load_allowed(report: Path) -> dict:
 
 
 def amount_problems(text: str, allowed: dict) -> list[str]:
-    text = normalise(text)
+    # A page break can fall inside an allowed phrase.
+    text = normalise(PAGE_BREAK.sub("\n", text))
     problems = []
     if not isinstance(allowed, dict):
         return ["design values must map phrases to reasons"]

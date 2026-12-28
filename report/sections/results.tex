@@ -6,11 +6,11 @@ We count a gain or loss when net income rises or falls by more than \pounds{}1 a
 
 The results in this section use route (a) for the national level of land, our central level for now. Section~\ref{sec:level} gives the headline results for route (b) beside them.
 
-The annual rates that replace the same revenue are \resCtRate for council tax alone and \resCtSdltRate with residential SDLT. Most households gain in \resSeatsMostBetter constituencies under the first swap and \resSeatsMostBetterSdlt under the second.
+The annual rates that replace the same revenue are \resCtRate for council tax alone and \resCtSdltRate with residential SDLT. Most households gain in \resSeatsMostBetter constituencies under the first swap and \resSeatsMostBetterSdlt under the second. These counts cover only the constituencies whose share we can publish. Disclosure checks withhold the share in \resSeatsShareWithheld constituencies under the first swap and \resSeatsShareWithheldSdlt under the second. We round each share before we count, so the counts also leave out constituencies where it rounds to exactly half: \resSeatsHalfBetter under the first swap and \resSeatsHalfBetterSdlt under the second. The true numbers may be higher. Adding all the constituencies left out gives the most they could be, and a share is most likely to be withheld where few households gain or few lose. The shares come from a small sample in each constituency, so these counts are approximate.
 
 \todo{Compare the council tax rate with the one in the July 2026 paper, and explain the difference in land base, data and model version.}
 
-Across \nationalArea{} the mean change in net income is zero under both swaps, because each raises the same revenue as the taxes it replaces. Table~\ref{tab:uk} therefore gives the shares of households gaining, losing and seeing no change.
+Across \nationalArea{} the mean change in net income is zero under both swaps, because each raises the same revenue as the taxes it replaces. Table~\ref{tab:uk} therefore gives the shares of households gaining, losing and seeing no change, where disclosure checks allow.
 
 Results for Scotland are provisional while its homes use a placeholder land share (Section~\ref{sec:scotland}). Its homes are also part of the tax base, so a new estimate would change the rate and results elsewhere.
 
@@ -23,7 +23,7 @@ Tenants save their council tax and we hold rents fixed, so they gain unless the 
 \subsection{By constituency}
 \label{sec:geography}
 
-The map shows the mean annual change in household net income. We can report this for \resSeatsPublished constituencies. The range runs from \resSeatMeanChangeLow to \resSeatMeanChangeHigh. We mark \resSeatsWithheld constituencies as \emph{withheld} because of disclosure checks. We mark constituencies outside the analysis as \emph{not modelled}.
+The map shows the mean annual change in household net income. We can report this for \resSeatsPublished constituencies. Among them, the range runs from \resSeatMeanChangeLow to \resSeatMeanChangeHigh. We mark \resSeatsWithheld constituencies as \emph{withheld} because of disclosure checks. We mark constituencies outside the analysis as \emph{not modelled}.
 
 \begin{figure}[htbp]
 \centering
@@ -38,8 +38,8 @@ For each swap, the downloadable tables will give the mean and relative changes a
 \begingroup
 \footnotesize
 \renewcommand{\arraystretch}{1.08}
-\resTabSeatsGain{Constituencies with the largest mean gains, among those with a published figure. Scotland is provisional}
-\resTabSeatsLoss{Constituencies with the largest mean losses, among those with a published figure. Scotland is provisional}
+\resTabSeatsGain{The five constituencies with the largest mean gains among those with a published figure, and any level with the fifth after rounding. Scotland is provisional}
+\resTabSeatsLoss{The five constituencies with the largest mean losses among those with a published figure, and any level with the fifth after rounding. Scotland is provisional}
 
 \subsection{By region}
 \resTabRegion{Change in household net income by region. Scotland is provisional}
@@ -50,7 +50,7 @@ For each swap, the downloadable tables will give the mean and relative changes a
 \setlength{\LTpre}{3pt}
 \setlength{\LTpost}{3pt}
 \subsection{By income and wealth}
-We use UK-wide tenths for both rankings. Before either reform we rank households across the UK, including Northern Ireland, first by equivalised net income and then by household wealth. The tables show results for \nationalArea{} within each tenth, starting with the lowest income or wealth.
+We use UK-wide tenths for both rankings. Before either reform we rank households across the UK, including Northern Ireland, first by equivalised net income and then by household wealth. When SDLT is annualised, we rank that year's home buyers on income before the SDLT on their main home, because it is a one-off charge. The tables show results for \nationalArea{} within each tenth, starting with the lowest income or wealth.
 \resTabIncomeDecile{Households by equivalised net income}
 \resTabWealthDecile{Households by wealth}
 
