@@ -108,13 +108,14 @@ def drawn_residential_sdlt(run: EngineRun) -> np.ndarray:
     return residential
 
 
-def drawn_main_home_sdlt(run: EngineRun, owners, included) -> np.ndarray:
+def drawn_main_home_sdlt(run: EngineRun, not_owners: np.ndarray | None = None) -> np.ndarray:
     """The main-home part of the engine's residential purchase charge.
 
     The engine reports main and additional homes as one amount, but it also
     reports what each home would be charged if bought at its value. That is the
     drawn charge where the household paid that price. What is left must belong
-    to an additional home.
+    to an additional home. It stops if one of ``not_owners`` was drawn as a
+    buyer, which only the annualised method needs.
     """
     price = household_values(run, "main_residential_property_purchased")
     liable = household_values(run, "sdlt_liable") != 0
@@ -124,10 +125,10 @@ def drawn_main_home_sdlt(run: EngineRun, owners, included) -> np.ndarray:
             "the price of a main home bought this year must be its value, or its stamp "
             "duty can't be told apart from a second home's"
         )
-    if (bought & included & ~owners).any():
+    if not_owners is not None and (bought & not_owners).any():
         raise ValueError(
-            "a household drawn as a buyer of its main home isn't an owner, so its "
-            "tenure or its purchase must be wrong"
+            "a household drawn as a buyer of its main home isn't an owner, so it "
+            "would lose the drawn charge without an annualised one"
         )
     first = household_values(run, "main_residential_property_purchased_is_first_home") != 0
     main = bought * np.where(
@@ -186,7 +187,7 @@ def main_home_sdlt(
             f"'{_CHANCE}' is above zero for only {with_chance:.1%} of owners where stamp "
             f"duty applies, and at least {MIN_OWNERS_WITH_CHANCE:.0%} must have one; {_USE_DRAWN}"
         )
-    drawn = drawn_main_home_sdlt(run, owners, included)
+    drawn = drawn_main_home_sdlt(run, included & ~owners)
     annualised = owners * household_values(run, _ANNUALISED, owners.shape)
     totals = {"annualised": fsum(covered * annualised), "drawn": fsum(covered * drawn)}
     if totals["drawn"] == 0:
