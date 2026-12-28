@@ -680,8 +680,8 @@ def simulate_scenarios(
     annualise = sdlt_method == "annualised" and any(
         STAMP_DUTY_LAND_TAX in scenario.replaces for scenario in scenarios
     )
-    owners = np.isin(uk["tenure"], OWNER_TENURES)
     if annualise:
+        owners = np.isin(uk["tenure"], OWNER_TENURES)
         main_homes = main_home_sdlt(
             baseline, owners, included, uk["weight"], allow_gap=allow_sdlt_gap
         )
@@ -691,7 +691,7 @@ def simulate_scenarios(
         )
     # The one-off charge that baseline_net_income is after, whichever taxes are replaced.
     uk["main_home_sdlt_in_income"] = (
-        main_homes.drawn if annualise else drawn_main_home_sdlt(baseline, owners, included)
+        main_homes.drawn if annualise else drawn_main_home_sdlt(baseline)
     )
     # Free each run, this one included, before the next one starts. The engine's
     # simulations sit in reference cycles, so dropping the name isn't enough.
