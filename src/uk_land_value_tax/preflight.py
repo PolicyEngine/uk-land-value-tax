@@ -83,6 +83,9 @@ SILENT_DEFAULTS = (
     "owned_land", "corporate_wealth", "property_purchased",
 )
 PRICE = "main_residential_property_purchased"
+ANOTHER_METHOD = (
+    "Use a build with yearly chances of buying, or rehearse with --sdlt-method drawn."
+)
 
 
 @dataclass
@@ -314,8 +317,22 @@ def _check_values(
                 "don't matter.",
                 check_constituency_names, names, checked["constituency"], checked["weight"],
             )
+    owners = np.isin(tenure, OWNER_TENURES)
+    # Stamp duty land tax covers England and Northern Ireland.
+    liable = ~np.isin(region, [MODEL_REGION_CODES[each] for each in ("WALES", "SCOTLAND")])
     if sdlt_method == "annualised":
-        _check_annualised(report, run, weight, region, tenure, included)
+        _check_chances(report, run, weight * (owners & included & liable))
+    value = run.calculate("main_residence_value")
+    price = run.household_column(PRICE)
+    if price is None:
+        price = value * run.calculate("property_purchased")
+    bought = liable & (price > 0)
+    # The drawn method needs the right price too, but lets a tenant be a buyer.
+    tenants_stop = sdlt_method == "annualised" and not (price != value)[bought].any()
+    check(
+        ANOTHER_METHOD if tenants_stop else another_build,
+        check_drawn_buyers, price, value, bought, included & ~owners if tenants_stop else None,
+    )
     if deferral:
         not_covered = check(
             "Leave out --transition-params, or use a build with land under main homes.",
@@ -347,21 +364,10 @@ def _check_ids(household, person, benunit_id) -> bool:
     return True
 
 
-def _check_annualised(report, run, weight, region, tenure, included) -> None:
-    another = "Use a build with yearly chances of buying, or rehearse with --sdlt-method drawn."
-    owners = np.isin(tenure, OWNER_TENURES)
-    # Stamp duty land tax covers England and Northern Ireland.
-    liable = ~np.isin(region, [MODEL_REGION_CODES[each] for each in ("WALES", "SCOTLAND")])
-    share = report.attempt(another, share_with_chance, run, weight * (owners & included & liable))
+def _check_chances(report, run, covered) -> None:
+    share = report.attempt(ANOTHER_METHOD, share_with_chance, run, covered)
     if share is not None and share < MIN_OWNERS_WITH_CHANCE:
         report.problems.append(
             "too few owners have a chance of buying above zero where stamp duty applies: at "
-            f"least {MIN_OWNERS_WITH_CHANCE:.0%} must. {another}"
+            f"least {MIN_OWNERS_WITH_CHANCE:.0%} must. {ANOTHER_METHOD}"
         )
-    value = run.calculate("main_residence_value")
-    price = run.household_column(PRICE)
-    if price is None:
-        price = value * run.calculate("property_purchased")
-    report.attempt(
-        another, check_drawn_buyers, price, value, liable & (price > 0), owners, included
-    )

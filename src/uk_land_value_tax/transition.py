@@ -29,6 +29,10 @@ Ireland before solving the swap. ``publish.py`` publishes deferral only.
   has the land value tax taken off, so testing the tax against it would count
   the tax twice. Baseline net income is after council tax, which the swap
   abolishes, so a few more households pass than if it were added back.
+* The engine takes the whole stamp duty on a main home bought this year off
+  net income. It is a one-off cost, so the income rules add it back
+  (``main_home_sdlt_in_income``). It covers England and Northern Ireland. The
+  taxes Wales and Scotland charge buyers, and those on second homes, stay off.
 * Net income below zero counts as zero in the share-of-income test and in the
   deferred amount. All the tax on the main home is then above the share.
 * The land under a main home is ``supplied_home_land``, the value the dataset
@@ -97,6 +101,7 @@ _NON_NEGATIVE_FIELDS = (
     "sdlt_annualised",
     "residential_corporate_sdlt",
     "land_value",
+    "main_home_sdlt_in_income",
 )
 _FLOAT_FIELDS = (
     *_NON_NEGATIVE_FIELDS, "council_tax", "direct_land_value", "supplied_home_land",
@@ -120,6 +125,7 @@ def required_fields(scenario: str = DEFAULT_SCENARIO) -> tuple[str, ...]:
         "direct_land_value",
         "supplied_home_land",
         "baseline_net_income",
+        "main_home_sdlt_in_income",
         "tenure",
         "is_pension_age",
     ]
@@ -575,6 +581,17 @@ def _threshold_difference(
     return np.where(tied, 0.0, values - threshold)
 
 
+def income_before_purchase(households: Mapping[str, Any]) -> np.ndarray:
+    """The income that deferral's rules use.
+
+    Net income before the swap, and before the one-off stamp duty on a main
+    home bought this year. It can be below zero.
+    """
+    return np.asarray(households["baseline_net_income"], dtype=float) + np.asarray(
+        households["main_home_sdlt_in_income"], dtype=float
+    )
+
+
 def deferral_eligibility(
     households: Mapping[str, Any],
     eligibility: DeferralEligibility,
@@ -604,7 +621,7 @@ def deferral_eligibility(
         if test.pension_age:
             parts.append(np.asarray(households["is_pension_age"], dtype=bool))
         if test.income_below is not None:
-            income = np.asarray(households["baseline_net_income"], dtype=float)
+            income = income_before_purchase(households)
             parts.append(_threshold_difference(income, test.income_below) < 0)
         combine = np.logical_or if test.join == "or" else np.logical_and
         passed = parts[0]
@@ -613,9 +630,7 @@ def deferral_eligibility(
         eligible &= passed
 
     if eligibility.tax_above_share_of_income is not None:
-        income = np.maximum(
-            np.asarray(households["baseline_net_income"], dtype=float), 0.0
-        )
+        income = np.maximum(income_before_purchase(households), 0.0)
         threshold = eligibility.tax_above_share_of_income * income
         eligible &= _threshold_difference(home_tax, threshold) > 0
 
@@ -638,7 +653,7 @@ def run_deferral(
     if params.deferred_amount_mode == "all":
         home_tax_now = np.where(eligible, 0.0, home_tax)
     else:
-        kept = params.amount_share_of_income * np.maximum(arrays["baseline_net_income"], 0.0)
+        kept = params.amount_share_of_income * np.maximum(income_before_purchase(arrays), 0.0)
         above_share = _threshold_difference(home_tax, kept) > 0
         home_tax_now = np.where(eligible & above_share, kept, home_tax)
     deferred = home_tax - home_tax_now
@@ -1063,7 +1078,7 @@ def deferral_support(households: Mapping[str, Any], params: DeferralParams) -> l
     weight = np.asarray(households["weight"], dtype=float)
     sources = np.asarray(households["source_household_id"]).astype(str)
     regions = np.asarray(households["region"]).astype(str)
-    zero_income = np.asarray(households["baseline_net_income"], dtype=float) <= 0
+    zero_income = income_before_purchase(households) <= 0
     owners, covered = _covered_owners(households)
 
     def count(chosen):

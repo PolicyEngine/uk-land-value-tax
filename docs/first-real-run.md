@@ -88,6 +88,8 @@ Everything else in `.internal/` is private too, above all the dataset. Git ignor
 
 Each run prints many `UserWarning` lines and no progress. On 25,000 made-up households a run took about 10 minutes on a busy computer. The real file is larger, so allow much longer.
 
+**Memory.** `publish` runs every household at once. In an early test, about a fifth of the real file went past 10 GB, so the whole file may need more than 50 GB. That is an estimate: nobody has run the whole file at once. An internal run got around this by splitting the file into 15 parts, which took nearly seven hours for one route. `publish` can't split the file itself. If you write a split version, join the parts before anything that needs every household: the tax rate, the income and wealth tenths, and the disclosure checks.
+
 ## 5. Look before you believe
 
 - In both `results.meta.json` files, check the build id, versions and land commit. `illustrative` must be false, and `home_land_factor` should be the only setting that you changed. The rates, hashes and land shares also differ.
@@ -160,4 +162,4 @@ bash scripts/check_report.sh --pdf report/build/main.pdf
 
 ## What preflight can't see
 
-It doesn't run the model. `publish` can still stop if a household's change doesn't add up, if annualised and drawn stamp duty are too far apart, or if a table fails the disclosure checks. Preflight also can't tell whether the computer has enough memory.
+It doesn't run the model. `publish` can still stop if a household's change doesn't add up, if annualised and drawn stamp duty are too far apart, or if a table fails the disclosure checks. Preflight also can't tell whether the computer has enough memory (see step 4).
