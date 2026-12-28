@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { first } from "./fixtures/illustrativeResults";
+import { classOf } from "../src/lib/constituency/colorScale.js";
 import { getMeasure } from "../src/lib/constituency/measures.js";
+import { first } from "./fixtures/illustrativeResults";
 import { normaliseName, searchConstituencies } from "../src/lib/constituency/search.js";
 import { nextSortState, sortRows } from "../src/lib/constituency/sortRows.js";
 
@@ -68,11 +69,11 @@ describe("search by constituency name", () => {
 });
 
 describe("sortable table", () => {
-  test("rows that show the same figure sort by name, whatever the file's figures", () => {
-    const seats = [["Bravo", 331], ["Alpha", 334], ["Delta", -300], ["Charlie", 326]]
+  test("sorting by band doesn't reveal the order within a band", () => {
+    const seats = [["Bravo", 180], ["Alpha", 60], ["Delta", -300], ["Charlie", 120]]
       .map(([name, value]) => ({ code: name, name, average_change: { tier: "reported", value } }));
-    const { round } = getMeasure("average_change");
-    const names = (direction) => sortRows(seats, "average_change", direction, round).map(({ name }) => name);
+    const bandOf = (value) => classOf(value, getMeasure("average_change"));
+    const names = (direction) => sortRows(seats, "average_change", direction, bandOf).map(({ name }) => name);
     expect(names("asc")).toEqual(["Delta", "Alpha", "Bravo", "Charlie"]);
     expect(names("desc")).toEqual(["Alpha", "Bravo", "Charlie", "Delta"]);
   });

@@ -6,9 +6,9 @@ import ConstituencyView from "../src/components/constituency/ConstituencyView";
 import { describeRow } from "../src/components/constituency/ConstituencyMap";
 import SelectedDetails, { AboutData } from "../src/components/constituency/SelectedDetails";
 import { BOUNDARY_ATTRIBUTION } from "../src/lib/constituency/attribution";
-import { NOT_MODELLED_FILL, WITHHELD_FILL } from "../src/lib/constituency/colorScale";
+import { bandFor, NOT_MODELLED_FILL, WITHHELD_FILL } from "../src/lib/constituency/colorScale";
 import { prepareMapFeatures } from "../src/lib/constituency/geometry";
-import { getMeasure, MAP_MEASURES, WITHHELD_MESSAGE, ZERO_CHANGE_MESSAGE } from "../src/lib/constituency/measures";
+import { ESTIMATES_NOTE, figureParts, getMeasure, MAP_MEASURES, WITHHELD_MESSAGE, ZERO_CHANGE_MESSAGE } from "../src/lib/constituency/measures";
 import { first, geojson, losingOnly, meta, results } from "./fixtures/illustrativeResults";
 import households from "./fixtures/synthetic_constituency_households.json";
 import landTotals from "./fixtures/synthetic_constituency_land_totals.json";
@@ -73,7 +73,7 @@ describe("published map and table", () => {
   test("draws one labelled path per constituency and one tab stop", () => {
     expect(count(mapHtml, 'class="constituency-path" role="button" aria-label=')).toBe(650);
     expect(count(mapHtml, 'tabindex="0"')).toBe(1);
-    expect(mapHtml).toContain("Aldershot. Average change (£ a year). −£330. 90% interval from −£360 to −£310");
+    expect(mapHtml).toContain('Aldershot. Average change (£ a year). Lose £200 to £500. This estimate is uncertain"');
   });
 
   test("the 18 Northern Ireland seats have their own fill, legend, labels and table text", () => {
@@ -153,9 +153,21 @@ describe("published map and table", () => {
       expect(html).not.toMatch(/Average change|Share gaining|Share with no change|share of income|No data/);
     }
     const html = details({ data: losingOnly, measure: getMeasure("share_losing") });
-    expect(count(html.split("Income groups")[0], "90% interval")).toBe(6);
+    expect(count(html.split("Income groups")[0], "<dd>")).toBe(6);
     expect(html).toContain(">Share losing</h4>");
     expect(html).not.toMatch(/No data|Average change/);
+  });
+
+  test("says estimates are uncertain and shows no exact figure or interval", () => {
+    for (const html of [mapHtml, tableHtml, details()]) {
+      // Every amount on the page is one of the cut-offs, or the £1 that counts as a change.
+      const amounts = new Set([...html.matchAll(/£(\d+(?:,\d{3})*)/g)].map((match) => match[1]));
+      expect([...amounts].filter((amount) => !["1", "50", "200", "500", "1,000"].includes(amount))).toEqual([]);
+    }
+    for (const html of [mapHtml, tableHtml]) {
+      expect(html).toContain(ESTIMATES_NOTE);
+      expect(html.split("Download")[0].split("About this data")[0]).not.toContain("90% interval");
+    }
   });
 
   test("keeps attribution and the disclosure explanations visible without relying on colour", () => {
@@ -167,7 +179,6 @@ describe("published map and table", () => {
     for (const html of [mapHtml, tableHtml]) {
       expect(html).toContain(WITHHELD_MESSAGE);
       expect(html).toContain("few households in the survey");
-      expect(html).toContain("The interval includes zero");
       expect(html).toContain("whether households gain or lose on average");
       expect(html).not.toMatch(/disclosure_control|thin_support|30\+|10–29|direct|10 to 29 survey households/);
     }
@@ -176,36 +187,46 @@ describe("published map and table", () => {
     expect(count(mapHtml, `${WITHHELD_MESSAGE}"`)).toBe(withheld.length);
   });
 
-  test("the table sorts by name or any outcome and shows intervals and caveats per cell", () => {
+  test("the table sorts by name or any outcome and shows bands and caveats per cell", () => {
     expect(count(tableHtml, "<tr data-code=")).toBe(650);
     expect(tableHtml).toContain('aria-sort="ascending"');
     expect(count(tableHtml, 'aria-sort="none"')).toBe(5);
-    expect(tableHtml).toContain("90% interval from −3.6% to −3.1%");
     const mixed = tableHtml.split('data-code="E14001068"')[1].split("</tr>")[0];
-    expect(mixed).toContain("90% interval");
+    expect(mixed).toMatch(/Gain £|Lose £|Change of less than £/);
     expect(count(mixed, WITHHELD_MESSAGE)).toBe(2);
   });
 
-  test("stacked rows start with the seat and selected figure, then a separate small interval", () => {
+  test("stacked rows start with the seat and selected figure, then no exact figure", () => {
     expect(tableHtml).toContain(`--measure-count:${MAP_MEASURES.length}`);
     const firstCell = tableHtml.split('data-code="E14001063"')[1].split("</td>")[0];
     expect(firstCell).toContain('role="rowheader"');
     expect(firstCell).toContain("Aldershot</button></th><td");
-    expect(firstCell).toMatch(/>−£330<span class="figure-interval [^"]*block text-xs[^"]*">90% interval from −£360 to −£310/);
+    expect(firstCell).toMatch(/>Lose £200 to £500<\/span>$/);
     const suppressed = tableHtml.split('data-code="E14001070"')[1].split("</td>")[0];
     expect(suppressed).toContain(WITHHELD_MESSAGE);
-    expect(suppressed).not.toContain("figure-interval");
+    expect(suppressed).not.toMatch(/Gain|Lose|Change of/);
   });
 
-  test("the tooltip and accessible path label share interval and marker wording", () => {
+  test("the tooltip and accessible path label share band and marker wording", () => {
     const approximate = first.constituency.get("E14001065");
     const text = describeRow(approximate, average);
-    expect(text).toContain("−£110. 90% interval from −£130 to −£90");
-    expect(text).toContain("Approximate — few households in the survey");
+    expect(text).toContain("Lose £50 to £200. This estimate is uncertain. Approximate — few households in the survey");
     expect(mapHtml).toContain(text);
     expect(describeRow(withheld[0], average)).toBe(WITHHELD_MESSAGE);
-    expect(describeRow(first.constituency.get("E14001066"), average)).toContain("No change");
-    expect(describeRow(first.constituency.get("E14001073"), average)).toContain("interval includes zero");
+    expect(describeRow(first.constituency.get("E14001066"), average)).toMatch(/No change$/);
+    expect(describeRow(first.constituency.get("E14001073"), average)).toContain("The survey can’t tell");
+  });
+
+  test("a figure whose interval includes zero never contradicts its band", () => {
+    const parts = (value) => figureParts({ tier: "reported", value, direction: "too_close_to_call" }, average);
+    expect(parts(-120)).toEqual(["Lose £50 to £200",
+      "This is the best estimate, but the survey can’t rule out no change or an average gain."]);
+    expect(parts(120)[1]).toContain("or an average loss.");
+    expect(parts(20)).toEqual(["Change of less than £50",
+      "The survey can’t tell whether households gain or lose on average."]);
+    // The band comes from the file's figure, not a rounded one.
+    expect(parts(49.9)[0]).toBe("Change of less than £50");
+    expect(parts(-50)[0]).toBe("Lose £50 to £200");
   });
 });
 
@@ -219,7 +240,7 @@ describe("selected constituency", () => {
 
   test("compares both scenarios beside the region and Great Britain, without the parts of each change", () => {
     const html = details();
-    for (const text of [scenario.label, second.label, "Aldershot", "South East", ">Great Britain<", "−£330"]) {
+    for (const text of [scenario.label, second.label, "Aldershot", "South East", ">Great Britain<", "Lose £200 to £500"]) {
       expect(html).toContain(text);
     }
     expect(html).not.toMatch(/Council tax removed|Other changes|parts/);
@@ -239,7 +260,7 @@ describe("selected constituency", () => {
     expect(count(overall({ measure: getMeasure("relative_change") }), ZERO_CHANGE_MESSAGE)).toBe(3);
     const shares = overall({ measure: getMeasure("share_losing") }).split("Share losing")[1];
     expect(shares).not.toContain(ZERO_CHANGE_MESSAGE);
-    expect(count(shares, "90% interval")).toBe(3);
+    expect(shares.match(/% to |% or more|Under \d/g)).toHaveLength(3);
   });
 
   test("keeps the usual message for a region's withheld groups, a withheld seat and a published national figure", () => {
@@ -274,11 +295,11 @@ describe("selected constituency", () => {
     const levels = results.byReform.get(selected.reform);
     const [, ...sections] = details({ measure, scenario: selected }).split(/(?:Income|Wealth) groups in the region: South East/);
     for (const [i, kind] of ["income", "wealth"].entries()) {
-      const shown = [...sections[i].matchAll(/tabular-nums[^>]*>([^<]+)</g)].map((match) => match[1]);
+      const shown = [...sections[i].matchAll(/block text-sm text-slate-800[^>]*>([^<]+)</g)].map((match) => match[1]);
       expect(shown).toEqual(["lower", "middle", "upper"].flatMap((group) => [
         levels[`region_by_${kind}`].get(`E12000008|${group}`),
         levels[`national_by_${kind}_group`].get(`K03000001|${group}`),
-      ]).map((figures) => measure.format(figures.share_gaining.value)));
+      ]).map((figures) => bandFor(figures.share_gaining.value, measure)));
     }
   });
 
@@ -292,6 +313,6 @@ describe("selected constituency", () => {
     const noisy = { ...meta, disclosure: { ...meta.disclosure, noise: true } };
     const hidden = renderToStaticMarkup(<AboutData meta={noisy} scenario={scenario} figure={{ tier: "withheld" }} />);
     expect(hidden).toContain("Small random adjustments");
-    expect(hidden).not.toContain("selected figure is based on");
+    expect(hidden).not.toContain("selected band is based on");
   });
 });

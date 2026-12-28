@@ -140,14 +140,14 @@ export function AboutData({ meta, scenario, preview, figure }) {
       {meta ? (
         <div className="mt-2 space-y-1">
           <p>
-            Each estimate uses the survey households assigned to that area. The 90% interval shows sampling uncertainty.
+            Each estimate uses the survey households assigned to that area. The page shows the band it falls in. The download has the estimate and its 90% interval, which shows sampling uncertainty.
             A gain or loss means a change in net income of more than {thresholdLabel(meta)} a year.
           </p>
           <p>{meta.disclosure.noise
             ? "Small random adjustments were added to protect survey respondents."
             : "No random adjustments were added to the figures."}</p>
           {figure?.support_band ? (
-            <p>The selected figure is based on {BANDS[figure.support_band]} survey households.</p>
+            <p>The selected band is based on {BANDS[figure.support_band]} survey households.</p>
           ) : null}
         </div>
       ) : null}
