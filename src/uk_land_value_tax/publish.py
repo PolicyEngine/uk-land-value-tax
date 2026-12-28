@@ -132,8 +132,8 @@ DEFERRAL_NOTES = [
     "Deferral assumes that the whole swap happens at once. If the tax were phased in, less of it "
     "would be due in year one and fewer households would pass the test.",
     "Deferral tests the tax on the home against net income before the swap. The stamp duty that "
-    "this year's drawn buyers paid on main homes in England is added back first, because it is a "
-    "one-off cost. The relative change divides by net income after it.",
+    "this year's drawn buyers paid on main homes in England and Northern Ireland is added back "
+    "first, because it is a one-off cost. The relative change divides by net income after it.",
     "A home without a supplied land value can't defer. Regions where no owner-occupier has one "
     "are left out, but Great Britain's figures count their households as deferring nothing, "
     "which understates deferral.",
