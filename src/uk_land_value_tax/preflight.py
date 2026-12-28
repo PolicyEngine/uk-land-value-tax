@@ -258,11 +258,11 @@ def _check_dataset(
             report.warnings.append("The dataset's values weren't checked, because of the above.")
             return
         tables = {table: store[table] for table in IDENTIFIERS}
-    _check_values(report, *tables.values(), manifest, names, deferral, sdlt_method)
+    _check_values(report, *tables.values(), manifest, names, deferral, sdlt_method, year)
 
 
 def _check_values(
-    report, person, benunit, household, manifest, names, deferral, sdlt_method
+    report, person, benunit, household, manifest, names, deferral, sdlt_method, year
 ) -> None:
     check = report.attempt
     another_build = "Use another build, or ask Microcosm's maintainers."
@@ -324,9 +324,16 @@ def _check_values(
         _check_chances(report, run, weight * (owners & included & liable))
     value = run.calculate("main_residence_value")
     price = run.household_column(PRICE)
-    if price is None:
+    stored = price is not None
+    if not stored:
         price = value * run.calculate("property_purchased")
     bought = liable & (price > 0)
+    if stored and year > manifest.dataset_year and bought.any():
+        report.problems.append(
+            f"the dataset stores what this year's buyers paid in {manifest.dataset_year}, and "
+            f"policyengine-uk brings only the homes' values up to {year}, so a price wouldn't "
+            f"be its home's value. Use a build without {PRICE}."
+        )
     # The drawn method needs the right price too, but lets a tenant be a buyer.
     tenants_stop = sdlt_method == "annualised" and not (price != value)[bought].any()
     check(

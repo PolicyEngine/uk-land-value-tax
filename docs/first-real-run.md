@@ -162,4 +162,4 @@ bash scripts/check_report.sh --pdf report/build/main.pdf
 
 ## What preflight can't see
 
-It doesn't run the model. `publish` can still stop if a household's change doesn't add up, if annualised and drawn stamp duty are too far apart, or if a table fails the disclosure checks. Preflight also can't tell whether the computer has enough memory (see step 4).
+It doesn't run the model. `publish` can still stop if a household's change doesn't add up, if annualised and drawn stamp duty are too far apart, if a buyer's stamp duty doesn't split into main and second homes, or if a table fails the disclosure checks. Preflight also can't tell whether the computer has enough memory (see step 4).
