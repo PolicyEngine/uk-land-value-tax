@@ -10,7 +10,7 @@ What it does:
 1. Read the baseline household arrays of the shared contract (``weight``,
    ``constituency``, ``region``, ``source_household_id``,
    ``baseline_net_income``, ``council_tax``, ``sdlt_annualised``,
-   ``land_value``, ``direct_land_value``, ``equivalised_net_income``,
+   ``main_home_sdlt_in_income``, ``land_value``, ``direct_land_value``, ``equivalised_net_income``,
    ``household_wealth``, ``household_income``, ``head_age``, ``tenure``,
    ``is_pension_age``).
 2. Solve the revenue-neutral rate on those arrays (``swap``).
@@ -42,6 +42,9 @@ Definitions of the fields that need one:
   carry the whole tax, so the name fits only the default. Additional homes and
   leases are always the year's own. Scenario B also replaces the residential
   part of corporate SDLT.
+* ``main_home_sdlt_in_income`` is the stamp duty on a main home bought this
+  year that ``baseline_net_income`` is after. It is zero under scenario B's
+  ``annualised`` method, whose income has the yearly charge off it instead.
 * ``baseline_net_income`` is the engine's. Under the ``annualised`` method,
   scenario B takes the drawn main-home charge out of it and the annualised one
   off instead, so incomes before and after are on one basis.
