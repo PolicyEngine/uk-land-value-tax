@@ -83,6 +83,7 @@ def made_up_results(sizes=(6, 84, 90, 90, 90, 40), seed=43, **overrides):
         **overrides,
     }
     common.setdefault("is_pension_age", common["head_age"] >= 66)
+    common.setdefault("main_home_sdlt_in_income", np.zeros(count))
     common["direct_land_value"] = common["land_value"]
     common.setdefault("supplied_home_land", common["land_value"])
     results = []
@@ -130,6 +131,7 @@ def with_annualised_baseline(results):
         "baseline_net_income": second.arrays["baseline_net_income"] + shift,
         "reform_net_income": second.arrays["reform_net_income"] + shift,
     }
+    first = replace(first, arrays={**first.arrays, "main_home_sdlt_in_income": drawn})
     return [first, replace(second, arrays=arrays, sdlt_method="annualised")]
 
 
@@ -828,7 +830,8 @@ def test_a_region_without_home_land_values_is_left_out(deferred, published):
         build_transitions(results, design, published[1], year=2026)
 
 
-def test_the_second_swap_cannot_isolate_a_buyer_where_most_defer():
+@pytest.mark.parametrize("added_back", [False, True])
+def test_the_second_swap_cannot_isolate_a_buyer_where_most_defer(added_back):
     """Tax on the home is what is deferred plus a tenth of income, so it cancels."""
     count = 2_400
     rng = np.random.default_rng(2)
@@ -844,8 +847,12 @@ def test_the_second_swap_cannot_isolate_a_buyer_where_most_defer():
     for name, extra in (("spread", 0.0), ("one", 40_000.0)):
         amounts = options["sdlt_annualised"].copy()
         amounts[0] += extra
-        results = made_up_results((400,) * 6, **{**options, "sdlt_annualised": amounts})
-        assert (load_deferral(PARAMS).run(results[0].arrays).amount_deferred > 0).all()
+        results = made_up_results((400,) * 6, **{
+            **options, "sdlt_annualised": amounts,
+            "main_home_sdlt_in_income": amounts * added_back,
+        })
+        # Adding £40,500 back takes the one buyer above the test.
+        assert (load_deferral(PARAMS).run(results[0].arrays).amount_deferred[1:] > 0).all()
         static, _ = build_table(results, year=2026)
         # Suppose the static table shows everything.
         static = static.assign(tier="reported")
