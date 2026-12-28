@@ -216,6 +216,19 @@ def test_each_dataset_fault_is_the_only_problem(command, capsys, fault):
     assert "Problems (1):" in problems, problems
 
 
+def test_a_stored_price_from_an_earlier_year_stops_both_commands(command, capsys):
+    paid = BUYERS["main_residence_value"] * BUYERS["property_purchased"]
+    arguments = command(
+        "preflight", "--year", "2027", "--sdlt-method", "drawn",
+        household=BUYERS.assign(main_residential_property_purchased=paid),
+    )
+    code, problems, _ = printed(capsys, arguments)
+    assert code == 2 and "a price wouldn't be its home's value" in problems
+    assert "Problems (1):" in problems
+    assert cli.main(["publish", *arguments[1:]]) == 2
+    assert "must be its value" in capsys.readouterr().err
+
+
 def test_a_year_before_the_data_stops_both_commands(command, capsys):
     arguments = command("preflight", "--year", "2025")
     code, problems, _ = printed(capsys, arguments)
