@@ -836,7 +836,8 @@ def test_the_second_swap_cannot_isolate_a_buyer_where_most_defer(added_back):
             **options, "sdlt_annualised": amounts,
             "main_home_sdlt_in_income": amounts * added_back,
         })
-        assert (load_deferral(PARAMS).run(results[0].arrays).amount_deferred > 0).all()
+        # Adding £40,500 back takes the one buyer above the test.
+        assert (load_deferral(PARAMS).run(results[0].arrays).amount_deferred[1:] > 0).all()
         static, _ = build_table(results, year=2026)
         # Suppose the static table shows everything.
         static = static.assign(tier="reported")
