@@ -132,6 +132,9 @@ DEFERRAL_NOTES = [
     "neutral.",
     "Deferral assumes that the whole swap happens at once. If the tax were phased in, less of it "
     "would be due in year one and fewer households would pass the test.",
+    "Deferral tests the tax on the home against net income before the swap. The stamp duty that "
+    "this year's drawn buyers paid on main homes in England is added back first, because it is a "
+    "one-off cost. The relative change divides by net income after it.",
     "A home without a supplied land value can't defer. Regions where no owner-occupier has one "
     "are left out, but Great Britain's figures count their households as deferring nothing, "
     "which understates deferral.",
@@ -919,7 +922,9 @@ def build_transitions(
     for other in results:
         if other.swap.rate != result.swap.rate:
             # Council tax cancels out, and so does land value tax for those who defer.
-            # Each swap's change is from its own income, so the gap is stamp duty alone.
+            # Each swap's change is from its own income, so the gap is stamp duty alone:
+            # what the second swap replaces, and a share of the buyers' charge that the
+            # deferral test adds back. A reader only has income after that charge.
             share = deferral.params.amount_share_of_income or 0
             stamp_duty[other.swap.scenario.id] = (
                 reformed[other.swap.scenario.id] - before

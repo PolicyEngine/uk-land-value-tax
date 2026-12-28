@@ -36,6 +36,7 @@ def synthetic_small_households() -> dict:
             ["synthetic-1", "synthetic-2", "synthetic-2", "synthetic-3", "synthetic-4"]
         ),
         "baseline_net_income": np.array([15000.0, 60000.0, 30000.0, 10000.0, -500.0]),
+        "main_home_sdlt_in_income": np.zeros(5),
         "council_tax": np.array([1000.0, 1500.0, 2000.0, 400.0, 1200.0]),
         "sdlt_annualised": np.array([0.0, 200.0, 0.0, 0.0, 50.0]),
         "residential_corporate_sdlt": np.array([0.0, 100.0, 0.0, 0.0, 50.0]),
@@ -70,6 +71,7 @@ def synthetic_threshold_households(weights, council_tax=1300, income=26000) -> d
         "supplied_home_land": np.full(n, 100000.0),
         "council_tax": np.full(n, council_tax, dtype=float),
         "baseline_net_income": np.full(n, income, dtype=float),
+        "main_home_sdlt_in_income": np.zeros(n),
         "sdlt_annualised": np.full(n, 100.0),
         "residential_corporate_sdlt": np.full(n, 50.0),
     }
@@ -103,6 +105,7 @@ def synthetic_households(draw, max_size: int = 25) -> dict:
     sdlt = column(_zero_or(1.0, 5000.0))
     corporate_sdlt = column(_zero_or(1.0, 5000.0))
     income = column(st.floats(-20000.0, 300000.0, **_FLOATS))
+    bought = column(_zero_or(1.0, 50000.0))
     tenure = column(st.sampled_from(TENURE_VALUES))
     pension = column(st.booleans())
     survey_ids = column(st.integers(0, max(0, n - 1)))
@@ -122,6 +125,7 @@ def synthetic_households(draw, max_size: int = 25) -> dict:
         "direct_land_value": np.array(land, dtype=float) * direct_share,
         "supplied_home_land": np.array(land, dtype=float) * direct_share * home_share,
         "baseline_net_income": np.array(income, dtype=float),
+        "main_home_sdlt_in_income": np.array(bought, dtype=float),
         "tenure": np.array(tenure),
         "is_pension_age": np.array(pension, dtype=bool),
     }

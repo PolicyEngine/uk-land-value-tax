@@ -94,9 +94,16 @@ def test_a_usable_file_passes_in_both_hdf5_layouts(command, tmp_path, capsys, ta
     assert not (tmp_path / "out").exists() and not (tmp_path / ".internal").exists()
 
 
+RENTING_BUYER = ["RENT_PRIVATELY" if i == 3 else "OWNED_OUTRIGHT" for i in range(8)]
+
+
 @pytest.mark.parametrize("household, extra", [
     (BUYERS, ()),
-    (BUYERS.drop(columns=PURCHASE_INPUTS), ("--sdlt-method", "drawn")),
+    # Without the buying chances, and with a tenant drawn as a buyer.
+    (
+        BUYERS.drop(columns=PURCHASE_INPUTS).assign(tenure_type=RENTING_BUYER),
+        ("--sdlt-method", "drawn"),
+    ),
 ])
 def test_publish_accepts_what_preflight_passes(command, tmp_path, capsys, household, extra):
     arguments = command(
@@ -113,9 +120,17 @@ def test_publish_accepts_what_preflight_passes(command, tmp_path, capsys, househ
 @pytest.mark.parametrize("fault, message", [
     ({"household": BUYERS.drop(columns=PURCHASE_INPUTS)}, "which the dataset lacks"),
     ({"household": BUYERS.iloc[::-1].reset_index(drop=True)}, "order differs|order would differ"),
+    (
+        {
+            "household": BUYERS.assign(main_residential_property_purchased=350_000.0),
+            "extra": ("--sdlt-method", "drawn"),
+        },
+        "must be its value",
+    ),
 ])
 def test_what_preflight_reports_stops_publish(command, tmp_path, capsys, fault, message):
-    arguments = command(**fault)
+    fault = dict(fault)
+    arguments = command("preflight", *fault.pop("extra", ()), **fault)
     code, problems, _ = printed(capsys, arguments)
     assert code == 2
     assert cli.main(["publish", *arguments[1:]]) == 2
@@ -138,7 +153,7 @@ DATASET_FAULTS = {
     "no chances": (changed(main_residence_purchase_probability=0.0), "too few owners"),
     "chance above one": (changed(main_residence_purchase_probability=2.0), "between 0 and 1"),
     "buyer rents": (
-        changed(tenure_type=["RENT_PRIVATELY" if i == 3 else "OWNED_OUTRIGHT" for i in range(8)]),
+        changed(tenure_type=RENTING_BUYER),
         "isn't an owner",
     ),
     "price": (changed(main_residential_property_purchased=350_000.0), "must be its value"),

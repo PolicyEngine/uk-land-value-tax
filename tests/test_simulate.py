@@ -45,6 +45,7 @@ HOUSEHOLD_ARRAY_FIELDS = {
     "baseline_net_income",
     "council_tax",
     "sdlt_annualised",
+    "main_home_sdlt_in_income",
     "land_value",
     "direct_land_value",
     "supplied_home_land",
@@ -956,11 +957,18 @@ def test_a_tenant_with_a_chance_is_not_charged(tmp_path):
     np.testing.assert_allclose(result.arrays["sdlt_annualised"], [350, 350, 0, 0, 0, 0])
 
 
-def test_a_tenant_drawn_as_a_buyer_stops_the_run(tmp_path):
+def test_a_tenant_drawn_as_a_buyer_stops_only_the_annualised_swap(tmp_path):
     engine = SyntheticEngine()
     engine.households.loc[4, "stamp_duty_land_tax"] = 100.0
+    release = synthetic_release(tmp_path)
     with pytest.raises(ValueError, match="isn't an owner"):
-        simulate(synthetic_release(tmp_path), SCENARIOS["B"], year=2026, engine=engine)
+        simulate(release, SCENARIOS["B"], year=2026, engine=engine)
+    # The dense build in use draws buyers at random, tenants included.
+    for scenario in SCENARIOS.values():
+        result = simulate(release, scenario, year=2026, engine=engine, sdlt_method="drawn")
+        np.testing.assert_allclose(
+            result.arrays["main_home_sdlt_in_income"], [500, 500, 0, 0, 100, 0]
+        )
 
 
 def test_owners_left_out_with_northern_ireland_cannot_supply_the_inputs(tmp_path):
