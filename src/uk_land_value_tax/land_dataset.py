@@ -484,8 +484,8 @@ def _attribution(pinned: bool) -> dict[str, str | None]:
         return {
             "attribution": None,
             "attribution_status": (
-                "Left out: the text is written for the pinned source file, and this "
-                "isn't it."
+                "Left out, with the licence: they are written for the pinned source "
+                "file, and this isn't it."
             ),
             "tax_policy_associates_licence": None,
         }
@@ -496,12 +496,13 @@ def _attribution(pinned: bool) -> dict[str, str | None]:
     }
 
 
-def _source_notes(source: LandSource) -> dict[str, Any]:
+def _source_notes(source: LandSource, include_comparison: bool) -> dict[str, Any]:
     """What the source's own flags and settings show, worked out from its rows."""
     common = [
         flag
         for flag in dict.fromkeys(source.flags[0])
         if all(flag in flags for flags in source.flags)
+        and (include_comparison or not _is_mhclg_flag(flag))
     ]
     same = [
         name
@@ -622,7 +623,7 @@ def _metadata(
             "building costs."
         ),
         "settings_in_alternatives": list(settings),
-        **_source_notes(source),
+        **_source_notes(source, include_comparison),
         "lower_level_setting": lower_level,
         "lower_level_factor": lower_level_factor,
         "includes_mhclg_comparison": include_comparison,
@@ -807,7 +808,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--include-comparison",
         action="store_true",
-        help=f"Add MHCLG's central pattern to the main file as {COMPARISON_COLUMN}.",
+        help=(
+            f"Add MHCLG's central pattern to the main file as {COMPARISON_COLUMN}, "
+            "and keep the source's flags about MHCLG's patterns."
+        ),
     )
     return parser
 

@@ -419,6 +419,12 @@ def test_mhclg_flags_are_only_there_with_the_comparison():
     metadata = metadata_of(source, include_comparison=True)
     assert "left out" not in metadata["columns"][ld.MAIN_FILE]["source_flags"]
 
+    for row in source["rows"]:
+        row[5] = ["a", "mhclg_capped:central"]
+    assert metadata_of(source)["flags_on_every_row"] == ["a"]
+    both = metadata_of(source, include_comparison=True)["flags_on_every_row"]
+    assert both == ["a", "mhclg_capped:central"]
+
 
 def test_licence_notice_is_the_whole_of_the_models():
     # sha256 of the model's LICENSE at fef94f9.

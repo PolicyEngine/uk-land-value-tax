@@ -225,7 +225,7 @@ The flags:
 | `mhclg_capped:NAME` | In MHCLG pattern `NAME`, land was capped at home value |
 | `mhclg_missing:NAME` | MHCLG has no value in pattern `NAME` |
 
-`scilly_imputed` and the two `mhclg_` flags appear only with `--include-comparison`. Only the `central` pattern is exported. The flags also name eight other patterns that aren't in the files. Four of those (`density_minus_25`, `density_plus_25`, `gross_net_lower`, `gross_net_upper`) are identical to `central`, because scaling to a fixed total cancels a change that is the same everywhere. They test nothing.
+`scilly_imputed` and the two `mhclg_` flags appear only with `--include-comparison`. That option exports only the `central` pattern. The flags also name eight other patterns that aren't in the files. Four of those (`density_minus_25`, `density_plus_25`, `gross_net_lower`, `gross_net_upper`) are identical to `central`, because scaling to a fixed total cancels a change that is the same everywhere. They test nothing.
 
 ## Sources, licences and attribution
 
@@ -274,15 +274,15 @@ To go in the note and on the download page. The exporter already writes it to `m
 
 ### Points for legal confirmation
 
-Max is confirming these. **Points 1 to 3, 7 and 8 are open. Points 4 to 6 are settled.** The dataset is on hold until the open ones are answered.
+Max is confirming these, and the dataset is on hold until that is done. **Points 1 to 3, 7 and 8 are open. Points 4 to 6 have a proposed answer.**
 
 1. **Address data in Price Paid Data.** HM Land Registry's page says Royal Mail and Ordnance Survey permit its use for personal or non-commercial use, and to display property price information. Other uses need Royal Mail's agreement. The build uses addresses to match sales and place them in areas, but publishes none. The address fields used for matching come from this file, not from the energy certificates. Does that use, for a dataset others may reuse commercially, fall within the terms? We found nothing that says whether publishing averages counts as using the addresses.
 2. **Address data in energy certificates.** The [certificate terms](https://get-energy-performance-data.communities.gov.uk/guidance/licensing-restrictions) allow address data only for purposes related to energy performance. UCL matched certificates to sales by address, and the build matches UCL's file to sales by address. Does UCL's matching affect the floor areas taken from its file?
-3. **UCL's licence.** The record says CC BY 4.0. UCL's own licence document, which Max read, limits the address fields to non-commercial use and puts the other fields under the Open Government Licence. Which terms govern the parts used? The build keeps using the file in the meantime.
-4. **The year in HM Land Registry's statement.** **Settled.** The text above copies both statements as printed: 2021 for Price Paid Data and 2020 for the House Price Index.
-5. **Northern Ireland postcodes.** **Settled.** ONS's lookup needs a separate licence for commercial use of these. The build uses only the rows for England and Wales, so no statement is added.
-6. **Scottish and Northern Irish counts.** **Settled.** Max found no extra terms on either table. Both publishers' copyright pages give the Open Government Licence, so they are credited under it.
-7. **The building costs and regional factors.** Tax Policy Associates' code labels them "BCIS regional location factors" and its base costs "BCIS/ABI-style", and its MIT licence covers its own code. BCIS (the Building Cost Information Service) sells its data. Where did both come from, and may we use figures based on them? The regional factors could be dropped (see [Open choices](#open-choices-proposals)). The base costs would still need an answer.
+3. **UCL's licence.** The record says CC BY 4.0. UCL's own licence document, which Max read, limits the address fields to non-commercial use and puts the other fields under the Open Government Licence. Which terms govern the parts used? The attribution text above follows the record, and may change with the answer. The build keeps using the file in the meantime.
+4. **The year in HM Land Registry's statement.** **Proposed answer:** The text above copies both statements as printed: 2021 for Price Paid Data and 2020 for the House Price Index.
+5. **Northern Ireland postcodes.** **Proposed answer:** ONS's lookup needs a separate licence for commercial use of these. The build uses only the rows for England and Wales, so no statement is added.
+6. **Scottish and Northern Irish counts.** **Proposed answer:** Max found no extra terms on either table. Both publishers' copyright pages give the Open Government Licence, so they are credited under it.
+7. **The building costs and regional factors.** Tax Policy Associates' code labels them "BCIS regional location factors" and its base costs "BCIS/ABI-style", and its MIT licence covers its own code. BCIS (the Building Cost Information Service) sells its data. Where did both come from, and may we use figures based on them? The regional factors could be dropped (see [Open choices](#open-choices-proposals)). The base costs would still need an answer. Tax Policy Associates will be asked about both.
 8. **The dataset's own licence.** This repository has no licence file, so a release would not say what users may do. The proposal is CC BY 4.0 for the data and MIT for the code, once points 1 to 3 and 7 are settled.
 
 ## Open choices: proposals
@@ -294,7 +294,7 @@ These are recommendations, not decisions.
 | Lower-level setting | **Route (b) as ruled on 21 December: central land × 0.933** (`--lower-level-factor 0.933`) | It is the project's agreed lower level, and the results pipeline uses the same factor ([PR #30](https://github.com/PolicyEngine/uk-land-value-tax/pull/30), an open draft). See below |
 | Rounding | **Land and home values to the nearest £1 million** (`--round-gbp 1000000`), shares to 3 decimals (`--round-share 3`), land per dwelling to the nearest £100 (`--round-per-dwelling-gbp 100`) | Whole pounds suggest precision the method lacks. No authority's land moves by more than 0.1%. Use all three together: `--round-gbp` alone leaves shares unrounded, and they can give back the unrounded values. Land per dwelling divides the rounded land, so it moves most where homes are fewest |
 | Comparison column | **Leave it out,** and keep the comparison in this note | MHCLG says its estimates "should not be used for purposes other than policy appraisal". [microcosm#1521](https://github.com/PolicyEngine/microcosm/issues/1521) lists the column as part of the finished dataset, so this would change that plan. `--include-comparison` still writes it for our own checks |
-| Regional cost factors | **Drop them,** if María agrees to do the same in the next full build | Their source is unclear (point 7), and they change little. Without them (`regional_flat`) the total for England and Wales is the same, 300 of the 318 authorities move by less than 5%, and the largest fall is 12%. The central setting still uses them, so dropping them needs a change to the exporter or to Microcosm's central setting |
+| Regional cost factors | **Drop them,** if María agrees to do the same in the next full build | Their source is unclear (point 7), and they change little. Without them (`regional_flat`) the total for England and Wales barely changes, 300 of the 318 authorities move by less than 5%, and the largest fall is 12%. The central setting still uses them, so dropping them needs a change to the exporter or to Microcosm's central setting |
 | Release date | **February 2027, in month 4 of issue #20's timeline, and only once four conditions are met** | The conditions: legal points 1 to 3, 7 and 8 answered; the national level confirmed, or labelled provisional in the files; the attribution text confirmed; this note approved |
 
 **Why not `target_b`?** Microcosm's names for the two are close ("target (b)" and "route (b)"), but they differ:
