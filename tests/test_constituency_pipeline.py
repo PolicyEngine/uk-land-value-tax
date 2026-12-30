@@ -15,6 +15,7 @@ from synthetic_engine import (
     SyntheticEngine,
     SyntheticRun,
     council_tax_removed,
+    with_northern_ireland,
 )
 
 from uk_land_value_tax import cli, constituency_pipeline, release
@@ -265,15 +266,30 @@ def test_cli_records_the_measured_float32_gap(
     assert table["closed_form_gap_gbp"] == pytest.approx(gap) and gap > 0
 
 
-def test_cli_refuses_to_replace_domestic_rates(
-    internal_root, mocked_engine, pinned_engine_versions, capsys
+def test_cli_replaces_domestic_rates_in_a_file_of_its_own(
+    internal_root, mocked_engine, pinned_engine_versions
 ):
+    mocked_engine.households = with_northern_ireland(mocked_engine.households)
     manifest, data = write_synthetic_release(internal_root)
     output = internal_root / ".internal"
-    extra = ("--northern-ireland", "replace_domestic_rates")
-    assert cli.main(cli_args(manifest, data, output, *extra)) == 2
-    assert "not built yet" in capsys.readouterr().err
-    assert not output.exists()
+    for extra in ((), ("--northern-ireland", "replace_domestic_rates")):
+        assert cli.main(cli_args(manifest, data, output, *extra)) == 0
+    stem = "synthetic-release-1_council_tax_swap_2026_land_value"
+    left_out, table = (
+        json.loads((output / f"{stem}{each}.table.json").read_text())
+        for each in ("", "_replace_domestic_rates")
+    )
+    assert left_out["scenario"]["replaces"] == ["council_tax"]
+    assert table["scenario"]["replaces"] == ["council_tax", "domestic_rates"]
+    assert table["northern_ireland"] == "replace_domestic_rates"
+    # Two households with a weight of 10 and a £900 bill.
+    assert table["domestic_rates_total_gbp"] == 18_000
+    assert "provisional" in table["northern_ireland_note"]
+    assert set(table) - set(left_out) == {"domestic_rates_total_gbp", "northern_ireland_note"}
+    rows = {(row["table"], row["code"]): row for row in table["rows"]}
+    assert rows["constituency", "N05000001"]["name"] == "Synthetic Across"
+    assert rows["region", "N92000002"]["distinct_survey_households"] == 1
+    assert ("national", "K02000001") in rows and ("national", "K03000001") not in rows
 
 
 def test_cli_writes_nothing_if_the_engine_ignores_the_lvt_rate(

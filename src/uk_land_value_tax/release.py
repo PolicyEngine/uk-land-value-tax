@@ -30,6 +30,10 @@ can always be traced back to exact inputs:
     dataset has no explicit ``source_household_id`` column (optional).
 ``illustrative``
     ``true`` for synthetic manifests used in tests.
+``domestic_rates_checks``
+    What was found by each check of Northern Ireland's domestic rates in this
+    release: ``gross_or_net`` and ``total`` (optional). Publishing real results
+    that replace them needs both. Record a check only once it has passed.
 
 ``verify`` refuses to proceed on a missing file, a hash mismatch or an
 installed engine version that differs from the pin. Nothing in this module
@@ -54,6 +58,10 @@ MIN_POLICYENGINE_UK_VERSION = Version("3.12.3")
 ENGINE_DISTRIBUTIONS = {
     "policyengine": "policyengine",
     "policyengine_uk": "policyengine-uk",
+}
+DOMESTIC_RATES_CHECKS = {
+    "gross_or_net": "that rate rebate and reliefs are off the bills",
+    "total": "the weighted total, after help, against Land & Property Services' domestic rates receipts",
 }
 _SHA256_PATTERN = re.compile(r"^[0-9a-f]{64}$")
 _CHUNK_BYTES = 1 << 20
@@ -91,6 +99,20 @@ class ReleaseManifest:
     dataset_year: int | None = None
     clone_id_multiplier: int | None = None
     illustrative: bool = False
+    domestic_rates_checks: Mapping[str, str] = field(default_factory=dict)
+
+    def require_domestic_rates_checks(self) -> None:
+        """Refuse real results that replace domestic rates until both checks are recorded."""
+        missing = [
+            f"'{name}' ({meaning})" for name, meaning in DOMESTIC_RATES_CHECKS.items()
+            if name not in self.domestic_rates_checks
+        ]
+        if missing and not self.illustrative:
+            raise ValueError(
+                "real results can't be published with Northern Ireland's domestic rates "
+                "replaced until the manifest's 'domestic_rates_checks' records "
+                + " and ".join(missing)
+            )
 
     def file_with_role(self, role: str) -> DataFile | None:
         matches = [data_file for data_file in self.files if data_file.role == role]
@@ -199,6 +221,15 @@ def parse_manifest(raw: Mapping) -> ReleaseManifest:
     if not isinstance(illustrative, bool):
         raise ManifestError("manifest: 'illustrative' must be true or false")
 
+    checks = raw.get("domestic_rates_checks", {})
+    if not isinstance(checks, Mapping):
+        raise ManifestError("manifest: 'domestic_rates_checks' must be an object")
+    if unknown := sorted(set(checks) - set(DOMESTIC_RATES_CHECKS)):
+        raise ManifestError(f"manifest.domestic_rates_checks: unknown checks {unknown}")
+    checks = {
+        name: _require_str(checks, name, "manifest.domestic_rates_checks") for name in checks
+    }
+
     return ReleaseManifest(
         release=release,
         files=tuple(files),
@@ -208,6 +239,7 @@ def parse_manifest(raw: Mapping) -> ReleaseManifest:
         dataset_year=dataset_year,
         clone_id_multiplier=clone_id_multiplier,
         illustrative=illustrative,
+        domestic_rates_checks=checks,
     )
 
 

@@ -36,6 +36,9 @@ Dividing each by its own would give a reader an area's average income on both,
 and so the gap between drawn and annualised stamp duty, which points at the
 drawn buyers.
 
+If the run keeps Northern Ireland and replaces its domestic rates, the UK takes
+Great Britain's place throughout, and its average is the one known to be zero.
+
 The parts of each change (council tax, stamp duty, land value tax) aren't
 published. They add up to the change, which would let readers solve for a
 withheld one.
@@ -96,11 +99,13 @@ from .constituency import (
     NATION_CODES,
     NATIONAL_NAMES,
     REGION_NAMES,
+    UK_CODE,
+    national_code,
     nation_of,
     validate_table_arrays,
 )
 from .release import ReleaseManifest, sha256_of
-from .simulate import SimulationResult
+from .simulate import NORTHERN_IRELAND_NOTE, SimulationResult
 from .transition import OWNER_OCCUPIER_TENURES, DeferralFile, regions_not_covered
 
 SCHEMA_VERSION = "3"
@@ -150,6 +155,15 @@ INCOME_TENTHS_INCOME = {
 }
 
 
+def _deferral_notes(national: str) -> list[str]:
+    if national != UK_CODE:
+        return DEFERRAL_NOTES
+    return [
+        note.replace("but Great Britain", "but the UK").replace("Great Britain", "The UK")
+        for note in DEFERRAL_NOTES
+    ]
+
+
 def income_or_wealth_groups(tenths) -> np.ndarray:
     """Tenths 1 to 3, 4 to 7 and 8 to 10."""
     return np.array(GROUPS)[np.searchsorted([3, 7], tenths)]
@@ -162,7 +176,7 @@ def table_levels(arrays: Mapping[str, np.ndarray]):
     def split(areas, groups):
         return np.array([f"{area}|{group}" for area, group in zip(areas, groups)])
 
-    national = np.full(count, GREAT_BRITAIN_CODE)
+    national = np.full(count, national_code(arrays["region"]))
     labels = {
         "constituency": arrays["constituency"],
         "region": arrays["region"],
@@ -221,7 +235,9 @@ def _checked_arrays(results: Sequence[SimulationResult]) -> dict[str, np.ndarray
     for result in results:
         if not result.swap.scenario_block(0)["revenue_neutral"]:
             raise ValueError("the published table needs revenue-neutral swaps")
-    if (common["region"] == NATION_CODES["N"]).any():
+    if first.northern_ireland != "replace_domestic_rates" and (
+        common["region"] == NATION_CODES["N"]
+    ).any():
         raise ValueError("the published table covers Great Britain, without Northern Ireland")
     return common
 
@@ -349,7 +365,10 @@ class _Checks:
     second reform's figure, and the first never changes.
     """
 
+    national = GREAT_BRITAIN_CODE
+
     def __init__(self, estimates, labels, nestings, families, settings, cuts, differences=None):
+        self.national = str(labels["national"][0])
         # Within a release, pairs with no tiling between them, such as
         # constituencies and income groups, are different cuts of one total.
         # The layer reports them without checking every partial overlap.
@@ -472,7 +491,7 @@ class _Checks:
 
     def known(self, level, code, reform, year, family) -> bool:
         """Whether a reader knows this figure."""
-        # Everyone knows Great Britain's average: it is zero.
+        # Everyone knows the national average: it is zero.
         return (level, family) == ("national", FAMILY_CHANGE) or (
             level, code, reform, year, family
         ) not in self.hidden
@@ -543,7 +562,7 @@ class _Checks:
                         blocks.append((block, True))
                     else:
                         rest |= block
-                top = parent != "national" and known("national", GREAT_BRITAIN_CODE, key)
+                top = parent != "national" and known("national", self.national, key)
                 blocks.append((rest, top))
             joined = []
             for block, usable in blocks:
@@ -580,7 +599,7 @@ class _Checks:
             tenths = self.children[f"national_by_{axis}", group_level]
 
             def group_known(group, key):
-                code = f"{GREAT_BRITAIN_CODE}|{group}"
+                code = f"{self.national}|{group}"
                 return code not in tenths or known(group_level, code, key) or (
                     bool(tenths[code])
                     and all(known(f"national_by_{axis}", tenth, key) for tenth in tenths[code])
@@ -601,7 +620,7 @@ class _Checks:
                 _ways_to_add_up(
                     cells, either, regions_known,
                     [group_known(group, key) for group in GROUPS],
-                    known("national", GREAT_BRITAIN_CODE, key),
+                    known("national", self.national, key),
                 )
                 for cells, regions_known, key in zip(withheld, free, keys)
             ]
@@ -761,7 +780,8 @@ def build_table(
     arrays = _checked_arrays(results)
     names = {
         code: name for code, name in (constituency_names or {}).items()
-        if nation_of(code) != NATION_CODES["N"]
+        if results[0].northern_ireland == "replace_domestic_rates"
+        or nation_of(code) != NATION_CODES["N"]
     }
     if names:
         present = set(arrays["constituency"][arrays["weight"] > 0])
@@ -964,7 +984,7 @@ def build_transitions(
         withheld = static.loc[(static["outcome"] == outcomes[0]) & (static["tier"] == WITHHELD)]
         unseen = {
             (row.level, row.area_code, row.reform) for row in withheld.itertuples()
-            # Everyone knows Great Britain's static average: it is zero.
+            # Everyone knows the national static average: it is zero.
             if row.level in labels and (row.level, family) != ("national", FAMILY_CHANGE)
         }
         checks.around_thin = around_thin
@@ -1077,6 +1097,9 @@ def write_table(
     """
     if not manifest.illustrative and not confirm_public:
         raise ValueError("real results need --confirm-public")
+    replaces_rates = any(each.northern_ireland == "replace_domestic_rates" for each in results)
+    if replaces_rates:
+        manifest.require_domestic_rates_checks()
     settings = DisclosureSettings()
     frame, _ = build_table(
         results, year=year, constituency_names=constituency_names, settings=settings
@@ -1121,6 +1144,8 @@ def write_table(
             )
         ],
     }
+    if replaces_rates:
+        metadata["northern_ireland_note"] = NORTHERN_IRELAND_NOTE
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=output_dir) as staging:
@@ -1137,7 +1162,7 @@ def write_table(
                 "scenario": deferral.params.scenario,
                 "year": year,
                 "measures": DEFERRAL_MEASURES,
-                "notes": DEFERRAL_NOTES,
+                "notes": _deferral_notes(national_code(first.arrays["region"])),
                 "regions_not_covered": regions_not_covered(first.arrays),
                 "params": deferral.contents,
                 "params_sha256": deferral.sha256,

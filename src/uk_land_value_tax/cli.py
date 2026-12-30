@@ -15,6 +15,16 @@ from .simulate import DEFAULT_NORTHERN_IRELAND, NORTHERN_IRELAND_OPTIONS
 from .swap import DEFAULT_LAND_VARIABLE, LVT_RATE_PARAMETERS, SCENARIOS
 
 
+def _add_northern_ireland(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--northern-ireland", choices=NORTHERN_IRELAND_OPTIONS, default=DEFAULT_NORTHERN_IRELAND,
+        help=(
+            "exclude leaves Northern Ireland out. replace_domestic_rates keeps it in and "
+            "replaces its domestic rates too, with provisional results there."
+        ),
+    )
+
+
 def _add_sdlt_method(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--sdlt-method", choices=SDLT_METHODS, default=DEFAULT_SDLT_METHOD,
@@ -67,10 +77,7 @@ def build_parser() -> argparse.ArgumentParser:
     constituencies.add_argument("--manifest", type=Path, required=True)
     constituencies.add_argument("--data-dir", type=Path, required=True)
     constituencies.add_argument("--year", type=int, default=argparse.SUPPRESS)
-    constituencies.add_argument(
-        "--northern-ireland", choices=NORTHERN_IRELAND_OPTIONS,
-        default=DEFAULT_NORTHERN_IRELAND,
-    )
+    _add_northern_ireland(constituencies)
     constituencies.add_argument(
         "--land-variable", choices=sorted(LVT_RATE_PARAMETERS),
         default=DEFAULT_LAND_VARIABLE,
@@ -103,6 +110,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--home-land-factor", type=float, default=1.0,
         help="Scale land under property. 0.933 gives route (b) of the national land level.",
     )
+    _add_northern_ireland(publish)
     _add_sdlt_method(publish)
     publish.add_argument(
         "--output-dir", type=Path, required=True,
@@ -137,13 +145,14 @@ def run_publish(args: argparse.Namespace) -> int:
             year=args.year,
             public_dir=args.output_dir,
             internal_dir=args.internal_dir,
+            northern_ireland=args.northern_ireland,
             home_land_factor=args.home_land_factor,
             sdlt_method=args.sdlt_method,
             allow_sdlt_gap=args.allow_sdlt_gap,
             confirm_public=args.confirm_public,
             transition_params=args.transition_params,
         )
-    except (ValueError, RuntimeError, ReleaseVerificationError, NotImplementedError) as error:
+    except (ValueError, RuntimeError, ReleaseVerificationError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
     print(f"Public table written to {paths['results']}")
@@ -170,7 +179,7 @@ def run_constituencies(args: argparse.Namespace) -> int:
             sdlt_method=args.sdlt_method,
             allow_sdlt_gap=args.allow_sdlt_gap,
         )
-    except (ValueError, ReleaseVerificationError, NotImplementedError) as error:
+    except (ValueError, ReleaseVerificationError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
     print(f"Internal table written to {paths['table']}")

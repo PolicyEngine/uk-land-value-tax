@@ -6,6 +6,7 @@ import json
 import re
 from collections.abc import Callable
 from datetime import UTC, datetime
+from math import fsum
 from pathlib import Path
 
 import pandas as pd
@@ -16,6 +17,7 @@ from .release import CONSTITUENCY_NAMES_ROLE, VerifiedRelease, load_manifest, ve
 from .sdlt import DEFAULT_SDLT_METHOD
 from .simulate import (
     DEFAULT_NORTHERN_IRELAND,
+    NORTHERN_IRELAND_NOTE,
     Engine,
     PolicyEngineUKEngine,
     simulate,
@@ -147,12 +149,20 @@ def run(
         header["sdlt_method"] = result.sdlt_method
     if result.main_home_sdlt_totals:
         header["main_home_sdlt_totals_gbp"] = result.main_home_sdlt_totals
+    if "domestic_rates" in result.arrays:
+        header["northern_ireland_note"] = NORTHERN_IRELAND_NOTE
+        # To compare with Land & Property Services' receipts.
+        header["domestic_rates_total_gbp"] = fsum(
+            result.arrays["weight"] * result.arrays["domestic_rates"]
+        )
     output_dir.mkdir(parents=True, exist_ok=True)
     parts = [manifest.release, swap_scenario.id, year, land_variable]
     if home_land_factor != 1:
         parts.append(f"homes-x{home_land_factor}")
     if result.sdlt_method:
         parts.append(f"sdlt-{result.sdlt_method}")
+    if northern_ireland != DEFAULT_NORTHERN_IRELAND:
+        parts.append(northern_ireland)
     stem = _stem(*parts)
     table_path = output_dir / f"{stem}.table.json"
     table_path.write_text(json.dumps({**header, "rows": rows}, indent=2) + "\n")
@@ -167,6 +177,7 @@ def publish(
     public_dir: Path,
     internal_dir: Path = DEFAULT_OUTPUT_DIR,
     land_variable: str = DEFAULT_LAND_VARIABLE,
+    northern_ireland: str = DEFAULT_NORTHERN_IRELAND,
     home_land_factor: float = 1.0,
     sdlt_method: str = DEFAULT_SDLT_METHOD,
     allow_sdlt_gap: bool = False,
@@ -195,6 +206,8 @@ def publish(
     # Refuse before the long run, not after it.
     if not manifest.illustrative and not confirm_public:
         raise ValueError("real results need --confirm-public")
+    if northern_ireland == "replace_domestic_rates":
+        manifest.require_domestic_rates_checks()
     verified = verify(
         manifest, data_dir, version_lookup=version_lookup or release_module.installed_version
     )
@@ -207,6 +220,7 @@ def publish(
         year=year,
         engine=engine or default_engine(),
         land_variable=land_variable,
+        northern_ireland=northern_ireland,
         home_land_factor=home_land_factor,
         sdlt_method=sdlt_method,
         allow_sdlt_gap=allow_sdlt_gap,
@@ -236,6 +250,9 @@ def publish(
     parts = [
         manifest.release, year, land_variable, f"homes-x{home_land_factor}", f"sdlt-{sdlt_method}"
     ]
+    if northern_ireland != DEFAULT_NORTHERN_IRELAND:
+        support["northern_ireland"] = northern_ireland
+        parts.append(northern_ireland)
     support_path = internal_dir / f"{_stem(*parts)}.support.json"
     support_path.write_text(json.dumps(support, indent=2) + "\n")
     return {**paths, "support": support_path}

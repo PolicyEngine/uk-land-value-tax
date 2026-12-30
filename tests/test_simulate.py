@@ -20,6 +20,7 @@ from synthetic_engine import (
     council_tax_removed,
     expected_rate,
     synthetic_microcosm_households,
+    with_northern_ireland,
 )
 
 from uk_land_value_tax.constituency import build_internal_table
@@ -36,6 +37,7 @@ from uk_land_value_tax.simulate import (
     weighted_tenths,
 )
 from uk_land_value_tax.swap import SCENARIOS, revenue_neutral_swap
+from uk_land_value_tax.transition import DEFAULT_PARAMS_DIR, run_from_file
 
 HOUSEHOLD_ARRAY_FIELDS = {
     "weight",
@@ -1191,10 +1193,6 @@ def test_northern_ireland_is_excluded_from_both_sides_of_the_swap(tmp_path):
     ]
     engine.households.loc[0, "corporate_sdlt"] = 500
     release = synthetic_release(tmp_path)
-    with pytest.raises(NotImplementedError, match="not built yet"):
-        simulate(release, SCENARIOS["B"], year=2026, engine=engine,
-                 northern_ireland="replace_domestic_rates")
-    assert not engine.calls
     result = simulate(release, SCENARIOS["B"], year=2026, engine=engine,
                       northern_ireland="exclude", sdlt_method="drawn")
     remaining = engine.households.iloc[1:]
@@ -1205,6 +1203,112 @@ def test_northern_ireland_is_excluded_from_both_sides_of_the_swap(tmp_path):
     # Ranked over the UK's weight of 120. Over the 110 left, 7 would be 8 and 6 be 7.
     assert list(result.arrays["income_tenth"]) == [10, 7, 7, 3, 3]
     assert list(result.arrays["wealth_tenth"]) == [10, 2, 2, 6, 6]
+
+
+def replace_rates(tmp_path, households, scenario="A", engine=SyntheticEngine, **kwargs):
+    engine = engine(households)
+    result = simulate(
+        synthetic_release(tmp_path), SCENARIOS[scenario], year=2026, engine=engine,
+        northern_ireland="replace_domestic_rates", **kwargs,
+    )
+    return result, engine
+
+
+@pytest.mark.parametrize(
+    "scenario, method", [("A", "annualised"), ("B", "annualised"), ("B", "drawn")]
+)
+def test_replacing_domestic_rates_keeps_northern_ireland_on_both_sides(
+    tmp_path, scenario, method
+):
+    households = with_northern_ireland(synthetic_microcosm_households()[0])
+    result, engine = replace_rates(tmp_path, households, scenario, sdlt_method=method)
+    arrays, weights = result.arrays, households["household_weight"].to_numpy()
+    assert list(arrays["constituency"]) == list(households["constituency_code_oa"])
+    np.testing.assert_array_equal(arrays["domestic_rates"], [900, 900, 0, 0, 0, 0])
+    # £1,200 and -£200 of council tax for the other two sources. The one owner is
+    # in Northern Ireland, so stamp duty is all from there: £500 drawn, or £350.
+    duty = {"A": 0, "B": 500 if method == "drawn" else 350}[scenario]
+    replaced = np.array([900 + duty] * 2 + [1_200] * 2 + [-200] * 2)
+    assert result.swap.revenue_replaced == pytest.approx(weights @ replaced)
+    assert result.swap.land_base == weights @ households["land_value"]
+    np.testing.assert_allclose(
+        arrays["reform_net_income"] - arrays["baseline_net_income"],
+        replaced - result.swap.rate * households["land_value"], atol=0.01,
+    )
+    assert_revenue_neutral(result)
+    [national] = [row for row in build_internal_table(arrays) if row["table"] == "national"]
+    assert (national["code"], national["name"]) == ("K02000001", "United Kingdom")
+    assert national["mean_net_change_gbp"] == pytest.approx(0, abs=0.01)
+    assert result.swap.scenario.id == SCENARIOS[scenario].id
+    assert result.swap.scenario.replaces == (*SCENARIOS[scenario].replaces, "domestic_rates")
+    assert result.swap.scenario.label.endswith("and domestic rates in Northern Ireland")
+
+
+def test_leaving_northern_ireland_out_ignores_its_rates(tmp_path):
+    households = with_northern_ireland(synthetic_microcosm_households()[0])
+    release = synthetic_release(tmp_path)
+    with_rates, without = (
+        simulate(release, SCENARIOS["B"], year=2026, engine=SyntheticEngine(each),
+                 sdlt_method="drawn")
+        for each in (households, households.drop(columns="domestic_rates"))
+    )
+    assert with_rates.swap.rate == without.swap.rate
+    assert with_rates.swap.scenario == SCENARIOS["B"]
+    assert "domestic_rates" not in with_rates.arrays
+    for name in ("land_value", "constituency", "land_value_tax"):
+        np.testing.assert_array_equal(with_rates.arrays[name], without.arrays[name])
+
+
+@pytest.mark.parametrize(
+    "rates, message",
+    [
+        ([900, 900, 0, 0, 1, 0], "1 households outside Northern Ireland"),
+        ([900, -1, 0, 0, 0, 0], "non-negative"),
+        ([0] * 6, "no household in Northern Ireland pays"),
+        (None, "no 'domestic_rates' column"),
+    ],
+)
+def test_unusable_domestic_rates_stop_the_run_after_the_baseline(tmp_path, rates, message):
+    households = with_northern_ireland(synthetic_microcosm_households()[0])
+    if rates is None:
+        households = households.drop(columns="domestic_rates")
+    else:
+        households["domestic_rates"] = np.array(rates, dtype=float)
+    engine = SyntheticEngine(households)
+    with pytest.raises(ValueError, match=message):
+        replace_rates(tmp_path, households, engine=lambda _: engine)
+    assert len(engine.calls) == 1
+
+
+def test_a_household_with_both_taxes_in_northern_ireland_is_refused(tmp_path):
+    households = with_northern_ireland(synthetic_microcosm_households()[0])
+    households.loc[households["region"] == "NORTHERN_IRELAND", "council_tax"] = 100.0
+    with pytest.raises(ValueError, match="have council tax too"):
+        replace_rates(tmp_path, households)
+
+
+def test_an_engine_that_keeps_domestic_rates_is_refused(tmp_path):
+    class KeepingEngine(SyntheticEngine):
+        def run(self, *args, zero_domestic_rates=False, **kwargs):
+            return super().run(*args, **kwargs)
+
+    households = with_northern_ireland(synthetic_microcosm_households()[0])
+    with pytest.raises(ValueError, match="must zero 'domestic_rates'"):
+        replace_rates(tmp_path, households, engine=KeepingEngine)
+
+
+def test_every_transition_design_uses_the_same_rate_with_domestic_rates(tmp_path):
+    households = with_northern_ireland(synthetic_microcosm_households()[0])
+    result, _ = replace_rates(tmp_path, households)
+    for name in ("deferral", "phase_in", "alternative_rates"):
+        design = run_from_file(result.arrays, DEFAULT_PARAMS_DIR / f"{name}.json")
+        assert design.swap.rate == result.swap.rate
+
+
+def test_an_unknown_northern_ireland_setting_is_refused(tmp_path):
+    with pytest.raises(ValueError, match="unknown Northern Ireland setting"):
+        simulate(synthetic_release(tmp_path), SCENARIOS["A"], year=2026,
+                 engine=SyntheticEngine(), northern_ireland="include")
 
 
 def test_uk_tenths_use_household_weight_and_keep_ties_together():

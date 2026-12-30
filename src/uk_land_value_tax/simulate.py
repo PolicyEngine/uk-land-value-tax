@@ -30,6 +30,8 @@ Definitions of the fields that need one:
   additions less the whole council tax reduction, so it is negative where the
   reduction exceeds the bill. ``council_tax_less_benefit`` stops at zero, so
   it would overstate the revenue replaced.
+* ``domestic_rates`` is a Northern Ireland household's rates bill as the dataset
+  supplies it. The array is there only under ``replace_domestic_rates``.
 * ``land_value`` includes direct and company holdings by default.
   ``direct_land_value`` always holds the directly owned part.
 * ``supplied_home_land`` is main-home land the dataset supplies. The rest of a
@@ -107,6 +109,7 @@ from .swap import (
     ABOLISH_COUNCIL_TAX,
     COUNCIL_TAX,
     DEFAULT_LAND_VARIABLE,
+    DOMESTIC_RATES,
     STAMP_DUTY_LAND_TAX,
     SwapResult,
     SwapScenario,
@@ -120,6 +123,11 @@ REGIONAL_LAND_SHARES = "household.wealth.land.intensity.property_wealth_by_regio
 
 NORTHERN_IRELAND_OPTIONS = ("replace_domestic_rates", "exclude")
 DEFAULT_NORTHERN_IRELAND = "exclude"
+NORTHERN_IRELAND_NOTE = (
+    "Results for Northern Ireland are provisional. The land share of its homes is a "
+    "placeholder, interpolated from the North East and North West of England. It also "
+    "affects the tax rate, and so every other result."
+)
 
 CONSTITUENCY_COLUMN = "constituency_code_oa"
 REGION_COLUMN = "region_code_oa"
@@ -218,6 +226,7 @@ class Engine(Protocol):
         dataset_year: int | None,
         reform: Mapping[str, object] | None,
         home_land_factor: float = 1.0,
+        zero_domestic_rates: bool = False,
     ) -> EngineRun: ...
 
 
@@ -276,6 +285,7 @@ class PolicyEngineUKEngine:
         dataset_year: int | None,
         reform: Mapping[str, object] | None,
         home_land_factor: float = 1.0,
+        zero_domestic_rates: bool = False,
     ) -> EngineRun:
         try:
             from policyengine_uk import Microsimulation
@@ -300,6 +310,10 @@ class PolicyEngineUKEngine:
             raise ValueError("the file doesn't say whether savings interest includes ISA interest")
         if HOME_LAND in household and HOME_LAND_SUPPLIED not in household:
             raise ValueError(f"the file has {HOME_LAND} but not {HOME_LAND_SUPPLIED}")
+        # They are an input, and 3.12.3 has no switch for them, so zero the input.
+        if zero_domestic_rates:
+            household = household.assign(**{DOMESTIC_RATES: 0.0})
+            dataset.household = household
         parameters = dict(reform or {})
         if home_land_factor != 1:
             if HOME_LAND in household:
@@ -474,6 +488,26 @@ def revenue_from(run: EngineRun, terms: Mapping[str, int]) -> np.ndarray:
     for variable, sign in terms.items():
         revenue -= sign * household_values(run, variable)
     return revenue
+
+
+def northern_ireland_rates(
+    run: EngineRun, regions: np.ndarray, weights: np.ndarray, council_tax: np.ndarray
+) -> np.ndarray:
+    """Each household's domestic rates, once they look usable."""
+    # The engine reads a column the dataset lacks as zero.
+    if run.household_column(DOMESTIC_RATES) is None:
+        raise ValueError(f"the dataset has no '{DOMESTIC_RATES}' column to replace")
+    rates = household_values(run, DOMESTIC_RATES, regions.shape)
+    if (rates < 0).any():
+        raise ValueError(f"'{DOMESTIC_RATES}' must be non-negative")
+    here = regions == MODEL_REGION_CODES["NORTHERN_IRELAND"]
+    if outside := np.count_nonzero(rates[~here]):
+        raise ValueError(f"{outside} households outside Northern Ireland have domestic rates")
+    if not (rates * weights).any():
+        raise ValueError("no household in Northern Ireland pays domestic rates")
+    if both := np.count_nonzero(council_tax[here]):
+        raise ValueError(f"{both} households in Northern Ireland have council tax too")
+    return rates
 
 
 def baseline_arrays(run: EngineRun, clone_id_multiplier: int | None, land_variable: str) -> dict:
@@ -660,15 +694,17 @@ def simulate_scenarios(
     company land stay as they are. ``sdlt_method`` sets how a swap that replaces
     stamp duty measures it on main homes, and has no effect on other swaps.
     ``allow_sdlt_gap`` accepts annualised and drawn totals that are far apart.
+
+    ``northern_ireland`` either leaves Northern Ireland out of both sides of each
+    swap, or keeps it in and replaces its domestic rates along with council tax.
     """
     if sdlt_method not in SDLT_METHODS:
         raise ValueError(f"unknown stamp duty method {sdlt_method!r}; choose from {SDLT_METHODS}")
     if not (np.isfinite(home_land_factor) and home_land_factor > 0):
         raise ValueError("the home land factor must be finite and positive")
-    if northern_ireland == "replace_domestic_rates":
-        raise NotImplementedError("replace_domestic_rates is not built yet")
-    if northern_ireland != "exclude":
+    if northern_ireland not in NORTHERN_IRELAND_OPTIONS:
         raise ValueError("unknown Northern Ireland setting")
+    replace_rates = northern_ireland == "replace_domestic_rates"
     engine = engine or PolicyEngineUKEngine()
     manifest = release.manifest
     run_args = {
@@ -679,7 +715,13 @@ def simulate_scenarios(
     baseline = engine.run(release.dataset_path, **run_args, reform=None)
     uk = baseline_arrays(baseline, manifest.clone_id_multiplier, land_variable)
     council_tax_terms = baseline.terms_dropped_by(ABOLISH_COUNCIL_TAX)
-    included = uk["region"] != MODEL_REGION_CODES["NORTHERN_IRELAND"]
+    if replace_rates:
+        uk["domestic_rates"] = northern_ireland_rates(
+            baseline, uk["region"], uk["weight"], uk["council_tax"]
+        )
+        included = np.ones(len(uk["region"]), dtype=bool)
+    else:
+        included = uk["region"] != MODEL_REGION_CODES["NORTHERN_IRELAND"]
     annualise = sdlt_method == "annualised" and any(
         STAMP_DUTY_LAND_TAX in scenario.replaces for scenario in scenarios
     )
@@ -712,6 +754,8 @@ def simulate_scenarios(
         sdlt = {}
         if COUNCIL_TAX in scenario.replaces:
             moved.update(council_tax_terms)
+            if replace_rates:
+                moved.add(DOMESTIC_RATES)
         if STAMP_DUTY_LAND_TAX in scenario.replaces:
             moved.update(SDLT_TERMS)
             sdlt = {term: household_values(baseline, term)[included] for term in SDLT_TERMS}
@@ -726,11 +770,14 @@ def simulate_scenarios(
         reformed = engine.run(
             release.dataset_path, **run_args,
             reform=reform_parameters(scenario, swap.rate, land_variable),
+            **({"zero_domestic_rates": True} if replace_rates else {}),
         )
         # Check the engine's entire run before selecting the modelled households.
         if not np.array_equal(baseline.calculate("household_id"), reformed.calculate("household_id")):
             raise ValueError("baseline and reform runs list households in different orders")
         _check_regions(uk["region"], regions(reformed), "baseline and reform 'region'")
+        if replace_rates and household_values(reformed, DOMESTIC_RATES).any():
+            raise ValueError("the reform must zero 'domestic_rates' for every household")
         if STAMP_DUTY_LAND_TAX in scenario.replaces:
             check_sdlt_reform(baseline, reformed, sdlt_method)
         change = modelled_change(baseline, reformed, moved)[included]

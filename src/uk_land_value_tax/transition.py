@@ -16,8 +16,10 @@ Each JSON file under ``params/transition/`` describes one design.
    returns household net changes and revenue relative to the taxes replaced.
 
 The simulate step supplies one dict of equal-length arrays per scenario,
-with one entry per household (survey clones included). It excludes Northern
-Ireland before solving the swap. ``publish.py`` publishes deferral only.
+with one entry per household (survey clones included). By default it excludes
+Northern Ireland before solving the swap. If it replaces domestic rates there
+instead, it supplies them as ``domestic_rates`` and every design counts them
+with council tax. ``publish.py`` publishes deferral only.
 
 * The analysis is static. Nobody moves, sells, rebuilds or changes behaviour,
   and land prices do not respond to the tax.
@@ -59,8 +61,9 @@ from typing import Any
 
 import numpy as np
 
-from .constituency import GREAT_BRITAIN_CODE
+from .constituency import national_code
 from .swap import (
+    DOMESTIC_RATES,
     STAMP_DUTY_LAND_TAX,
     SwapResult,
     SwapScenario,
@@ -100,6 +103,7 @@ _NON_NEGATIVE_FIELDS = (
     "weight",
     "sdlt_annualised",
     "residential_corporate_sdlt",
+    "domestic_rates",
     "land_value",
     "main_home_sdlt_in_income",
 )
@@ -148,6 +152,9 @@ def validate_households(
     bound on direct and main-home land is clipped to the bound.
     """
     fields = required_fields(scenario)
+    # The simulate step supplies these only when the swap replaces them.
+    if DOMESTIC_RATES in households:
+        fields = (*fields, DOMESTIC_RATES)
     missing = [name for name in fields if name not in households]
     if missing:
         raise ValueError(f"household arrays are missing fields: {', '.join(missing)}")
@@ -1078,7 +1085,7 @@ def deferral_support(households: Mapping[str, Any], params: DeferralParams) -> l
             "weighted_households": float(weight[chosen].sum()),
         }
 
-    everywhere = [(GREAT_BRITAIN_CODE, np.ones(len(weight), dtype=bool))]
+    everywhere = [(national_code(regions), np.ones(len(weight), dtype=bool))]
     return [
         {
             "area_code": code,
