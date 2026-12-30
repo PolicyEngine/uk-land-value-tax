@@ -13,6 +13,7 @@ import pandas as pd
 from . import release as release_module
 from .constituency import build_internal_table
 from .release import CONSTITUENCY_NAMES_ROLE, VerifiedRelease, load_manifest, verify
+from .sdlt import DEFAULT_SDLT_METHOD
 from .simulate import (
     DEFAULT_NORTHERN_IRELAND,
     Engine,
@@ -96,6 +97,8 @@ def run(
     land_variable: str = DEFAULT_LAND_VARIABLE,
     northern_ireland: str = DEFAULT_NORTHERN_IRELAND,
     home_land_factor: float = 1.0,
+    sdlt_method: str = DEFAULT_SDLT_METHOD,
+    allow_sdlt_gap: bool = False,
     engine: Engine | None = None,
     version_lookup: Callable[[str], str | None] | None = None,
     built_at: str | None = None,
@@ -119,6 +122,8 @@ def run(
         land_variable=land_variable,
         northern_ireland=northern_ireland,
         home_land_factor=home_land_factor,
+        sdlt_method=sdlt_method,
+        allow_sdlt_gap=allow_sdlt_gap,
     )
     rows = build_internal_table(result.arrays, constituency_names=names)
 
@@ -138,10 +143,16 @@ def run(
         "land_base_description": LAND_BASE_DESCRIPTIONS[land_variable],
         "closed_form_gap_gbp": result.closed_form_gap,
     }
+    if result.sdlt_method:
+        header["sdlt_method"] = result.sdlt_method
+    if result.main_home_sdlt_totals:
+        header["main_home_sdlt_totals_gbp"] = result.main_home_sdlt_totals
     output_dir.mkdir(parents=True, exist_ok=True)
     parts = [manifest.release, swap_scenario.id, year, land_variable]
     if home_land_factor != 1:
         parts.append(f"homes-x{home_land_factor}")
+    if result.sdlt_method:
+        parts.append(f"sdlt-{result.sdlt_method}")
     stem = _stem(*parts)
     table_path = output_dir / f"{stem}.table.json"
     table_path.write_text(json.dumps({**header, "rows": rows}, indent=2) + "\n")
@@ -157,6 +168,8 @@ def publish(
     internal_dir: Path = DEFAULT_OUTPUT_DIR,
     land_variable: str = DEFAULT_LAND_VARIABLE,
     home_land_factor: float = 1.0,
+    sdlt_method: str = DEFAULT_SDLT_METHOD,
+    allow_sdlt_gap: bool = False,
     confirm_public: bool = False,
     engine: Engine | None = None,
     version_lookup: Callable[[str], str | None] | None = None,
@@ -186,6 +199,8 @@ def publish(
         engine=engine or default_engine(),
         land_variable=land_variable,
         home_land_factor=home_land_factor,
+        sdlt_method=sdlt_method,
+        allow_sdlt_gap=allow_sdlt_gap,
     )
     support = {
         "internal": True,
@@ -194,6 +209,11 @@ def publish(
         "microcosm_release": manifest.release,
         "year": year,
         "home_land_factor": home_land_factor,
+        "sdlt_method": sdlt_method,
+        # Never public: the drawn total can rest on few buyers.
+        "main_home_sdlt_totals_gbp": {
+            result.swap.scenario.id: result.main_home_sdlt_totals for result in results
+        },
         "income_groups_within_constituencies": seat_group_support(results),
     }
     paths = write_table(
@@ -201,7 +221,9 @@ def publish(
         confirm_public=confirm_public, built_at=built_at,
     )
     internal_dir.mkdir(parents=True, exist_ok=True)
-    parts = [manifest.release, year, land_variable, f"homes-x{home_land_factor}"]
+    parts = [
+        manifest.release, year, land_variable, f"homes-x{home_land_factor}", f"sdlt-{sdlt_method}"
+    ]
     support_path = internal_dir / f"{_stem(*parts)}.support.json"
     support_path.write_text(json.dumps(support, indent=2) + "\n")
     return {**paths, "support": support_path}
