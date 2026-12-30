@@ -144,7 +144,7 @@ because the script can't check which commit they came from.
 
 Five figures are national totals: council tax, the land base, and stamp duty
 in total, from households and from companies. The script fills them only if
-`publish` ran with `--national-totals`, which needs agreement to release them.
+`publish` ran with `--national-totals`, which is for the published run only.
 Without it they stay empty and the script lists them. The totals are rounded to
 the decimals the report prints, so the check of rate times land still holds.
 
