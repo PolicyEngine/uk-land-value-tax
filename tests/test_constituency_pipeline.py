@@ -112,7 +112,7 @@ def test_cli_writes_the_internal_table(
     assert code == 0
     assert "internal" in capsys.readouterr().out
     written = sorted(path.name for path in output_dir.iterdir())
-    stem = "synthetic-release-1_council_tax_sdlt_swap_2026_land_value"
+    stem = "synthetic-release-1_council_tax_sdlt_swap_2026_land_value_sdlt-annualised"
     assert written == [f"{stem}.table.json"]
     table = json.loads((output_dir / written[0]).read_text())
     assert "source_household_id" not in json.dumps(table)
@@ -129,6 +129,61 @@ def test_cli_writes_the_internal_table(
     assert rows[("national", "K03000001")]["distinct_survey_households"] == 3
     assert table["company_land_share"] > 0
     assert table["northern_ireland"] == "exclude"
+
+
+def test_cli_records_the_stamp_duty_method_in_the_table_and_file_name(
+    internal_root, mocked_engine, pinned_engine_versions, capsys
+):
+    manifest, data = write_synthetic_release(internal_root)
+    output = internal_root / ".internal" / "constituency"
+    args = cli_args(manifest, data, output, "--scenario", "B")
+    for method in ("annualised", "drawn"):
+        assert cli.main([*args, "--sdlt-method", method]) == 0
+    stem = "synthetic-release-1_council_tax_sdlt_swap_2026_land_value_sdlt"
+    tables = {
+        path.name: json.loads(path.read_text())["sdlt_method"] for path in output.iterdir()
+    }
+    assert tables == {
+        f"{stem}-{method}.table.json": method for method in ("annualised", "drawn")
+    }
+
+    totals = {
+        path.name: json.loads(path.read_text()).get("main_home_sdlt_totals_gbp")
+        for path in output.iterdir()
+    }
+    assert totals == {
+        f"{stem}-annualised.table.json": {"annualised": pytest.approx(7_000), "drawn": 10_000},
+        f"{stem}-drawn.table.json": None,
+    }
+
+    column = "main_residence_purchase_probability"
+    households = mocked_engine.households
+    mocked_engine.households = households.assign(**{column: 0.05 * (households[column] > 0)})
+    assert cli.main(args) == 2
+    assert "--allow-sdlt-gap" in capsys.readouterr().err
+    assert cli.main([*args, "--allow-sdlt-gap"]) == 0
+    mocked_engine.households = mocked_engine.households.drop(columns=column)
+    assert cli.main(args) == 2
+    assert column in capsys.readouterr().err
+
+
+def test_the_council_tax_swap_is_the_same_file_under_either_stamp_duty_method(
+    internal_root, mocked_engine, pinned_engine_versions
+):
+    manifest, data = write_synthetic_release(internal_root)
+    inputs = ["main_residence_purchase_probability", "main_residence_first_purchase_share"]
+    written = set()
+    for households in (mocked_engine.households, mocked_engine.households.drop(columns=inputs)):
+        mocked_engine.households = households
+        for method in ("annualised", "drawn"):
+            path = constituency_pipeline.run(
+                manifest, data, year=2026, output_dir=internal_root / ".internal",
+                sdlt_method=method, built_at="2026-12-24T00:00:00Z",
+            )["table"]
+            written.add((path.name, path.read_bytes()))
+    ((name, body),) = written
+    assert name == "synthetic-release-1_council_tax_swap_2026_land_value.table.json"
+    assert "sdlt_method" not in json.loads(body)
 
 
 def test_cli_leaves_northern_ireland_out_of_every_table(

@@ -101,13 +101,13 @@ def test_verify_refuses_a_different_engine_version(tmp_path):
     ]
 
 
-@pytest.mark.parametrize("version", ["2.32.4", "2.175.0", "3.10.0", "3.11.0rc1"])
-def test_verify_refuses_matching_versions_that_ignore_supplied_home_land(tmp_path, version):
+@pytest.mark.parametrize("version", ["2.175.0", "3.10.0", "3.11.1", "3.12.2", "3.12.3rc1"])
+def test_verify_refuses_matching_versions_below_the_minimum(tmp_path, version):
     _, data_dir, raw = write_synthetic_release(tmp_path)
     raw["engine"]["policyengine_uk"] = version
     installed = {**PINNED, "policyengine-uk": version}
 
-    with pytest.raises(ReleaseVerificationError, match=r"supplied home land.*3\.11\.0"):
+    with pytest.raises(ReleaseVerificationError, match=r"need policyengine-uk >= 3\.12\.3"):
         verify(parse_manifest(raw), data_dir, version_lookup=installed.get)
 
 
@@ -120,14 +120,14 @@ def test_verify_refuses_invalid_policyengine_uk_pin_even_if_installed(tmp_path):
         verify(parse_manifest(raw), data_dir, version_lookup=installed.get)
 
 
-def test_verify_accepts_the_first_release_with_supplied_home_land(tmp_path):
+def test_verify_accepts_the_minimum_release(tmp_path):
     _, data_dir, raw = write_synthetic_release(tmp_path)
-    raw["engine"]["policyengine_uk"] = "3.11.0"
-    installed = {**PINNED, "policyengine-uk": "3.11.0"}
+    raw["engine"]["policyengine_uk"] = "3.12.3"
+    installed = {**PINNED, "policyengine-uk": "3.12.3"}
 
     verified = verify(parse_manifest(raw), data_dir, version_lookup=installed.get)
 
-    assert verified.manifest.policyengine_uk_version == "3.11.0"
+    assert verified.manifest.policyengine_uk_version == "3.12.3"
 
 
 def test_verify_refuses_an_absent_engine(tmp_path):
