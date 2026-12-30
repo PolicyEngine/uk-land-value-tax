@@ -12,6 +12,8 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from uk_land_value_tax.land_pattern import mhclg_home_land
+
 ILLUSTRATIVE = True
 SYNTHETIC_CLONE_ID_MULTIPLIER = 100
 
@@ -114,7 +116,8 @@ def synthetic_microcosm_households() -> tuple[pd.DataFrame, pd.DataFrame]:
 class SyntheticRun:
     data_year = 2023
 
-    def __init__(self, households, persons, reform):
+    def __init__(self, households, persons, reform, land_pattern_effect=None):
+        self.land_pattern_effect = land_pattern_effect
         self.households = households
         self.persons = persons
         self.reform = dict(reform or {})
@@ -225,7 +228,7 @@ class SyntheticEngine:
         self.reform_households = reform_households
         self.calls = []
 
-    def run(self, dataset_path, *, year, dataset_year, reform, home_land_factor=1.0):
+    def run(self, dataset_path, *, year, dataset_year, reform, home_land_factor=1.0, land_pattern=None):
         self.calls.append(
             {
                 "dataset_path": dataset_path,
@@ -233,12 +236,22 @@ class SyntheticEngine:
                 "dataset_year": dataset_year,
                 "reform": None if reform is None else dict(reform),
                 "home_land_factor": home_land_factor,
+                **({"land_pattern": land_pattern} if land_pattern else {}),
             }
         )
         households = self.households
         if reform is not None and self.reform_households is not None:
             households = self.reform_households
-        return SyntheticRun(households, self.persons, reform)
+        effect = None
+        if land_pattern:
+            land, effect = mhclg_home_land(households, land_pattern)
+            added = land - households["main_residence_land_value"]
+            households = households.assign(
+                main_residence_land_value=land,
+                household_land_value=households["household_land_value"] + added,
+                land_value=households["land_value"] + added,
+            )
+        return SyntheticRun(households, self.persons, reform, effect)
 
 
 def council_tax_removed(households: pd.DataFrame) -> pd.Series:

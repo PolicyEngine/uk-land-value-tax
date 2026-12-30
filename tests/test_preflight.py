@@ -14,6 +14,7 @@ import pytest
 pytest.importorskip("policyengine_uk")
 pytest.importorskip("policyengine.disclosure")
 
+from test_land_pattern import write_land_file  # noqa: E402
 from test_real_engine import BUYER_PEOPLE, BUYERS, PURCHASE_INPUTS, write  # noqa: E402
 
 from uk_land_value_tax import cli, preflight, release  # noqa: E402
@@ -259,6 +260,48 @@ def test_deferral_needs_land_under_main_homes(command, capsys):
         capsys, command("preflight", "--transition-params", str(PARAMS), **scotland)
     )
     assert code == 0 and "owners' homes: Scotland." in warnings
+
+
+AUTHORITIES = ["E1", "E2", "E2", "E1", "S1", "W1", "E1", "N1"]
+
+
+def test_publish_accepts_mhclgs_pattern_when_preflight_does(command, tmp_path, capsys):
+    options = ("--land-pattern", "mhclg", "--land-file", str(write_land_file(tmp_path / "land.json")))
+    arguments = command("preflight", *options, **changed(la_code_oa=AUTHORITIES))
+    code, problems, warnings = printed(capsys, arguments)
+    assert code == 0 and not warnings, problems
+    assert cli.main(["publish", *arguments[1:]]) == 0, capsys.readouterr().err
+    meta = json.loads((tmp_path / "out" / "results.meta.json").read_text())
+    assert meta["land_pattern"] == "mhclg"
+
+
+@pytest.mark.parametrize("authorities, message", [
+    (["E3", *AUTHORITIES[1:]], "lacks the local authority of 1 households"),
+    (None, "needs la_code_oa, which the dataset lacks"),
+])
+def test_an_authority_the_land_file_lacks_stops_both_commands(
+    command, tmp_path, capsys, authorities, message
+):
+    options = ("--land-pattern", "mhclg", "--land-file", str(write_land_file(tmp_path / "land.json")))
+    arguments = command(
+        "preflight", *options, **(changed(la_code_oa=authorities) if authorities else {})
+    )
+    code, problems, _ = printed(capsys, arguments)
+    assert code == 2 and message in problems and "Problems (1):" in problems
+    assert cli.main(["publish", *arguments[1:]]) == 2
+    assert message in capsys.readouterr().err
+
+
+def test_preflight_lists_faults_in_the_pattern_and_its_file_together(command, tmp_path, capsys):
+    (tmp_path / "land.json").write_text("{}")
+    arguments = command(
+        "preflight", "--land-pattern", "mhclg", "--land-file", str(tmp_path / "land.json"),
+        "--home-land-factor", "0.933", "--transition-params", str(PARAMS),
+    )
+    code, problems, _ = printed(capsys, arguments)
+    assert code == 2 and "Problems (2):" in problems
+    for message in ("with --home-land-factor", "with --transition-params", "isn't Microcosm's"):
+        assert message in problems
 
 
 def test_the_drawn_method_needs_no_purchase_inputs_but_warns(command, capsys):

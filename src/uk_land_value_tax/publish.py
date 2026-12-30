@@ -99,6 +99,7 @@ from .constituency import (
     check_constituency_names,
     validate_table_arrays,
 )
+from .land_pattern import LAND_PATTERN_RATIO
 from .release import ReleaseManifest, sha256_of
 from .simulate import SimulationResult
 from .transition import OWNER_OCCUPIER_TENURES, DeferralFile, check_home_land, regions_not_covered
@@ -215,7 +216,7 @@ def _checked_arrays(results: Sequence[SimulationResult]) -> dict[str, np.ndarray
                 continue
             if not np.array_equal(first.arrays[name], result.arrays[name]):
                 raise ValueError(f"the scenarios differ in '{name}'")
-        for setting in ("land_variable", "northern_ireland", "home_land_factor"):
+        for setting in ("land_variable", "northern_ireland", "home_land_factor", "land_pattern"):
             if getattr(first, setting) != getattr(result, setting):
                 raise ValueError(f"the scenarios differ in '{setting}'")
     for result in results:
@@ -1087,6 +1088,12 @@ def write_table(
         "northern_ireland": first.northern_ireland,
         "land_variable": first.land_variable,
         "home_land_factor": first.home_land_factor,
+        **({
+            "land_pattern": first.land_pattern.name,
+            "land_pattern_ratio": LAND_PATTERN_RATIO,
+            "land_file_sha256": first.land_pattern.file_sha256,
+            "for_report_comparison_only": True,
+        } if first.land_pattern else {}),
         "company_land_share": first.company_land_share,
         "supplied_home_land_share": first.supplied_home_land_share,
         "relative_change_income": RELATIVE_CHANGE_INCOME,

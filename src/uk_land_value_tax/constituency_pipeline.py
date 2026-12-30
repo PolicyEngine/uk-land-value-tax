@@ -13,6 +13,7 @@ import pandas as pd
 
 from . import release as release_module
 from .constituency import CONSTITUENCY_CODE_PATTERN, build_internal_table
+from .land_pattern import DEFAULT_LAND_PATTERN, check_pattern_options, load_land_pattern
 from .release import (
     CONSTITUENCY_NAMES_ROLE,
     ReleaseManifest,
@@ -210,16 +211,22 @@ def publish(
     version_lookup: Callable[[str], str | None] | None = None,
     built_at: str | None = None,
     transition_params: Path | None = None,
+    land_pattern: str = DEFAULT_LAND_PATTERN,
+    land_file: Path | None = None,
 ) -> dict[str, Path]:
     """Run both swaps, then write the public table and private support counts.
 
     ``transition_params`` is a folder with a deferral design to publish too. The
     support counts then compare its test with the pension age test.
+    ``land_pattern`` "mhclg" divides England's main-home land by authority as in
+    ``land_file``, for the report's comparison with the main run.
     """
     # policyengine is an optional dependency, needed only here.
     from .publish import seat_group_support, write_table
     from .transition import deferral_support, load_deferral
 
+    check_pattern_options(land_pattern, land_file, home_land_factor, transition_params)
+    pattern = load_land_pattern(land_file) if land_file else None
     internal_dir = ensure_internal_dir(internal_dir)
     deferral = load_deferral(transition_params) if transition_params else None
     # Refuse before the long run, not after it.
@@ -242,6 +249,7 @@ def publish(
         home_land_factor=home_land_factor,
         sdlt_method=sdlt_method,
         allow_sdlt_gap=allow_sdlt_gap,
+        land_pattern=pattern,
     )
     support = {
         "internal": True,
@@ -257,6 +265,10 @@ def publish(
         },
         "income_groups_within_constituencies": seat_group_support(results),
     }
+    if pattern:
+        support["land_pattern"] = pattern.name
+        support["land_file_sha256"] = pattern.file_sha256
+        support["land_pattern_effect"] = results[0].land_pattern_effect
     if deferral:
         [swap] = [each for each in results if each.swap.scenario.id == deferral.params.scenario]
         support["deferral"] = deferral_support(swap.arrays, deferral.params)
@@ -268,6 +280,8 @@ def publish(
     parts = [
         manifest.release, year, land_variable, f"homes-x{home_land_factor}", f"sdlt-{sdlt_method}"
     ]
+    if pattern:
+        parts.append(f"land-{pattern.name}")
     support_path = internal_dir / f"{_stem(*parts)}.support.json"
     support_path.write_text(json.dumps(support, indent=2) + "\n")
     return {**paths, "support": support_path}

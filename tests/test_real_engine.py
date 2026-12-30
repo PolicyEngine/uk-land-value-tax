@@ -17,9 +17,14 @@ from policyengine_uk.data.isa_income import (  # noqa: E402
     ISA_INCOME_CONTRACT_KEY,
 )
 
+from uk_land_value_tax.land_pattern import LandPattern  # noqa: E402
 from uk_land_value_tax.release import DataFile, ReleaseManifest, VerifiedRelease  # noqa: E402
 from uk_land_value_tax.sdlt import _RESIDENTIAL_SCALES  # noqa: E402
-from uk_land_value_tax.simulate import PolicyEngineUKEngine, simulate, simulate_scenarios  # noqa: E402
+from uk_land_value_tax.simulate import (  # noqa: E402
+    PolicyEngineUKEngine,
+    simulate,
+    simulate_scenarios,
+)
 from uk_land_value_tax.swap import SCENARIOS  # noqa: E402
 
 HOUSEHOLDS = pd.DataFrame(
@@ -314,6 +319,41 @@ def test_a_certain_purchase_gives_the_drawn_charge(tmp_path):
     # A second home's charge is in sdlt_annualised but isn't added back.
     assert (added >= 0).all() and added.any()
     assert not added[drawn.arrays["sdlt_annualised"] == 0].any()
+
+
+def test_mhclgs_pattern_moves_only_english_main_home_land_and_keeps_the_rates(tmp_path):
+    # Four English owners have £300,000 each. London's can hold £360,000, so the
+    # North West's keep £240,000 each, and not the £150,000 of the first scaling.
+    authorities = ["E1", "E2", "E2", "E1", "S1", "W1", "E1", "N1"]
+    path = write(
+        tmp_path / "buyers.h5", BUYERS.assign(la_code_oa=authorities), people=BUYER_PEOPLE, year=2026
+    )
+    pattern = LandPattern("mhclg", "0" * 64, {"E1": 1.5, "E2": 0.5})
+    central, moved = (
+        run(path, year=2026, **options).calculate("household_land_value")
+        for options in ({}, {"land_pattern": pattern})
+    )
+    np.testing.assert_allclose(moved - central, [6e4, -6e4, -6e4, 6e4, 0, 0, 0, 0], atol=0.1)
+    main, [result] = (
+        simulate_scenarios(
+            release_of(path), (SCENARIOS["A"],), year=2026,
+            land_variable="household_land_value", **options,
+        )
+        for options in ({}, {"land_pattern": pattern})
+    )
+    assert result.swap.rate == pytest.approx(main[0].swap.rate)
+    both_rates = [
+        simulate_scenarios(
+            release_of(path), (SCENARIOS["B"],), year=2026, sdlt_method="drawn",
+            land_variable="household_land_value", **options,
+        )[0].swap.rate
+        for options in ({}, {"land_pattern": pattern})
+    ]
+    assert both_rates[1] == pytest.approx(both_rates[0])
+    assert result.land_pattern_effect == pytest.approx({"land_over_limit_share": 0.15, "scale": 1.6})
+    np.testing.assert_allclose(
+        change_in(result) - change_in(main[0]), -result.swap.rate * (moved - central)[:7], atol=0.01
+    )
 
 
 @pytest.mark.parametrize("column", PURCHASE_INPUTS)
