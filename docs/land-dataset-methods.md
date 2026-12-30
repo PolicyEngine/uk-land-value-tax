@@ -39,7 +39,7 @@ The land value is a residual from a model. It covers land in use for housing, wi
 
 - **Nations:** England (296 authorities) and Wales (22). There are no rows for Scotland or Northern Ireland, because Price Paid Data covers England and Wales only.
 - **Authorities:** the 318 that existed in April 2023.
-- **Codes:** Barnsley and Sheffield carry their older codes, E08000016 and E08000019. ONS replaced these in 2025 with E08000038 and E08000039 after a boundary change ([Chronicle's record](https://github.com/PolicyEngine/chronicle/blob/main/docs/data-sources/uk-land-value-inputs-408.md)). The Valuation Office's 2026 table prints the new codes. **A join on current codes drops both authorities unless the codes are mapped.** The flag `code_alias` marks them.
+- **Codes:** Barnsley and Sheffield carry their older codes, E08000016 and E08000019. ONS replaced these in 2025 with E08000038 and E08000039 after a boundary change ([Chronicle's record](https://github.com/PolicyEngine/chronicle/blob/main/docs/data-sources/uk-land-value-inputs-408.md)). The Valuation Office's 2026 table prints the new codes. **A join on current codes drops both authorities unless the codes are mapped.** The flag `code_alias` marks them, and `superseded_codes` in `metadata.json` gives the current codes.
 - **Homes:** all properties with a council tax band, private and social. The Valuation Office's 318 authority rows add up to 9,480 fewer homes than its England and Wales total (27,438,780). Those homes are in no row of the dataset. The likely cause is a row of 9,630 homes marked "UNMATCHED" in the small-area table the counts come from ([CTSOP1.1](https://www.gov.uk/government/statistics/council-tax-stock-of-properties-2026)). Counts are printed in tens, so the two needn't be equal.
 
 ## Dates and price basis
@@ -185,7 +185,7 @@ The dataset's total for two nations is 13.0% above ONS's land under all UK homes
 - **Land per dwelling is slightly inexact.** The land is summed over 27,456,684 homes, counted by cell, but the column divides by the authorities' printed counts, 27,429,300. Reading `[c]` as 2.5 explains about half of the gap. The other cell counts, which are printed in tens, already add up to more than the area totals. The effect is 0.1% nationally, and between −0.1% and +0.2% by authority.
 - **Social homes are the weakest part.** Their counts apply 2021 shares to 2026 homes, and their values are regional averages.
 - **Many homes lack a floor area.** 30.4% of sold homes take an average, nearly always their own cell's.
-- **Every authority has some borrowed values.** All 318 rows carry `cells_fell_back`, so the flag doesn't separate stronger rows from weaker ones.
+- **Every authority has some borrowed values.** All 318 rows carry `cells_fell_back`, so the flag doesn't separate stronger rows from weaker ones. `metadata.json` lists the flags that are on every row.
 - **Depreciation is assumed.** ONS's workbooks don't state a profile for dwellings, so the straight line isn't verified.
 - **One region's values are 8.1% above the survey's.** Microcosm records this as unexplained.
 - **Costs and one check share a source.** Tax Policy Associates' model supplies the building costs, so agreement with its land shares would not be independent evidence.
@@ -207,11 +207,11 @@ Checked against the real output, with `--include-comparison`.
 | `home_value_gbp` | Value of all homes, land and buildings | Whole pounds |
 | `land_value_gbp` | Land under homes | Whole pounds |
 | `building_value_gbp` | Home value less land | Whole pounds, all positive |
-| `land_share` | Land ÷ home value | 0.441 to 0.957, unrounded |
-| `land_per_dwelling_gbp` | Land ÷ `dwellings` | Unrounded |
+| `land_share` | Land ÷ home value | 0.441 to 0.957, unrounded unless `--round-share` is used |
+| `land_per_dwelling_gbp` | Land ÷ `dwellings` | Unrounded unless `--round-per-dwelling-gbp` is used |
 | `source_flags` | Notes on the row, separated by `;` | Always filled |
 | `mhclg_pattern_land_value_gbp` | Optional: the comparison above | Empty for Wales |
-| `land_value_lower_level_gbp` | Optional: land under a second setting | Only if a setting is chosen |
+| `land_value_lower_level_gbp` | Optional: land under a second setting, or central land × a factor | Only with `--lower-level` or `--lower-level-factor` |
 
 `land_by_local_authority_alternatives.csv`, one row per setting and authority: `local_authority_code`, `setting`, `land_value_gbp`, `home_value_gbp`, `land_share`.
 
@@ -225,7 +225,7 @@ The flags:
 | `mhclg_capped:NAME` | In MHCLG pattern `NAME`, land was capped at home value |
 | `mhclg_missing:NAME` | MHCLG has no value in pattern `NAME` |
 
-Only the `central` pattern is exported. The flags also name eight other patterns that aren't in the files. Four of those (`density_minus_25`, `density_plus_25`, `gross_net_lower`, `gross_net_upper`) are identical to `central`, because scaling to a fixed total cancels a change that is the same everywhere. They test nothing.
+`scilly_imputed` and the two `mhclg_` flags appear only with `--include-comparison`. That option exports only the `central` pattern. The flags also name eight other patterns that aren't in the files. Four of those (`density_minus_25`, `density_plus_25`, `gross_net_lower`, `gross_net_upper`) are identical to `central`, because scaling to a fixed total cancels a change that is the same everywhere. They test nothing.
 
 ## Sources, licences and attribution
 
@@ -247,14 +247,14 @@ The estimates use published files only, and no survey microdata. UCL's linked fi
 | Valuation Office, now in HMRC, [council tax stock](https://www.gov.uk/government/statistics/council-tax-stock-of-properties-2026) | Counts, types, ages | OGL v3.0 | No statement of its own, so the OGL's general one |
 | MHCLG, [land values](https://www.gov.uk/government/publications/land-value-estimates-for-policy-appraisal-2023), [Market Value Survey](https://www.gov.uk/government/publications/market-value-survey-2024) and [energy certificate tables](https://www.gov.uk/government/statistical-data-sets/live-tables-on-energy-performance-of-buildings-certificates) | Comparison, social values, one setting | OGL v3.0 | No statement of its own, so the OGL's general one |
 | UCL, [linked price and certificate file](https://reshare.ukdataservice.ac.uk/856542/) | Floor areas, ages | CC BY 4.0 on its record. Its own licence document differs (see [point 3](#points-for-legal-confirmation)) | Citation, with a note that changes were made |
-| Tax Policy Associates, [model](https://github.com/DanNeidle/lvt_model_2026/blob/fef94f9e7a36ada25a9c29f1f6827759a12eed07/LICENSE) | Building costs | MIT | The copyright and licence notice, with copies of the software. The dataset would carry the whole notice in `metadata.json` |
+| Tax Policy Associates, [model](https://github.com/DanNeidle/lvt_model_2026/blob/fef94f9e7a36ada25a9c29f1f6827759a12eed07/LICENSE) | Building costs | MIT | The copyright and licence notice, with copies of the software. The exporter writes the whole notice to `metadata.json` |
 | Scottish Government and Northern Ireland's Department of Finance | Counts of homes, for the 0.888 share | OGL on their general copyright pages ([Scotland](https://www.gov.scot/crown-copyright/), [Northern Ireland](https://www.finance-ni.gov.uk/articles/crown-copyright-finance)); no extra terms were found on the tables' own pages | The OGL's general statement |
 
 The [OGL](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/) allows commercial and other reuse. It ends automatically if its conditions aren't met, and reuse must not suggest official status or endorsement.
 
 ### Proposed attribution text
 
-To go in the note, on the download page and in `metadata.json`:
+To go in the note and on the download page. The exporter already writes it to `metadata.json` for the pinned source file, marked as awaiting legal confirmation:
 
 > Contains HM Land Registry data © Crown copyright and database right 2021. This data is licensed under the Open Government Licence v3.0.
 >
@@ -291,11 +291,11 @@ These are recommendations, not decisions.
 
 | Choice | Proposal | Reason |
 |---|---|---|
-| Lower-level setting | **Route (b) as ruled on 21 December: central land × 0.933.** Leave the column out until the exporter can write it | It is the project's agreed lower level, and the results pipeline uses the same factor ([PR #30](https://github.com/PolicyEngine/uk-land-value-tax/pull/30), an open draft). See below |
-| Rounding | **Land and home values to the nearest £1 million** (`--round-gbp 1000000`), shares to 3 decimals, land per dwelling to the nearest £100 | Whole pounds suggest precision the method lacks. No authority's land moves by more than 0.1%. The shares and land per dwelling need a small exporter change, because they print unrounded today |
+| Lower-level setting | **Route (b) as ruled on 21 December: central land × 0.933** (`--lower-level-factor 0.933`) | It is the project's agreed lower level, and the results pipeline uses the same factor ([PR #30](https://github.com/PolicyEngine/uk-land-value-tax/pull/30), an open draft). See below |
+| Rounding | **Land and home values to the nearest £1 million** (`--round-gbp 1000000`), shares to 3 decimals (`--round-share 3`), land per dwelling to the nearest £100 (`--round-per-dwelling-gbp 100`) | Whole pounds suggest precision the method lacks. No authority's land moves by more than 0.1%. Use all three together: `--round-gbp` alone leaves shares unrounded, and they can give back the unrounded values. Land per dwelling divides the rounded land, so it moves most where homes are fewest |
 | Comparison column | **Leave it out,** and keep the comparison in this note | MHCLG says its estimates "should not be used for purposes other than policy appraisal". [microcosm#1521](https://github.com/PolicyEngine/microcosm/issues/1521) lists the column as part of the finished dataset, so this would change that plan. `--include-comparison` still writes it for our own checks |
 | Regional cost factors | **Drop them,** if María agrees to do the same in the next full build | Their source is unclear (point 7), and they change little. Without them (`regional_flat`) the total for England and Wales barely changes, 300 of the 318 authorities move by less than 5%, and the largest fall is 12%. The central setting still uses them, so dropping them needs a change to the exporter or to Microcosm's central setting |
-| Release date | **February 2027, in month 4 of issue #20's timeline, and only once four conditions are met** | The conditions: legal points 1 to 3, 7 and 8 answered; the national level confirmed, or labelled provisional in the files; attribution added to `metadata.json`; this note approved |
+| Release date | **February 2027, in month 4 of issue #20's timeline, and only once four conditions are met** | The conditions: legal points 1 to 3, 7 and 8 answered; the national level confirmed, or labelled provisional in the files; the attribution text confirmed; this note approved |
 
 **Why not `target_b`?** Microcosm's names for the two are close ("target (b)" and "route (b)"), but they differ:
 
@@ -304,7 +304,7 @@ These are recommendations, not decisions.
 | `target_b` in the source | £6.88tn | 0.738 | 0.88 to 1.00 of central |
 | Route (b) as ruled | £6.61tn | 0.709 | 0.933 of central everywhere |
 
-`target_b` uses ONS's land share for the end of 2021. The ruling moves ONS's land and buildings to one date first. `--lower-level` accepts only settings in the source, so it can't write the ruled version. Since that version scales every authority equally, it changes pounds and shares but not the order of authorities. `target_b` and `kappa_1` can stay in the alternatives file.
+`target_b` uses ONS's land share for the end of 2021. The ruling moves ONS's land and buildings to one date first. `--lower-level` accepts only settings in the source, so the ruled version has its own option, `--lower-level-factor`. Since that version scales every authority equally, it changes pounds and shares but not the order of authorities. `target_b` and `kappa_1` can stay in the alternatives file.
 
 ## Reproducing this note
 
@@ -312,7 +312,16 @@ These are recommendations, not decisions.
 uv run uk-land-value-tax-land-dataset --download --include-comparison --output-dir out/land
 ```
 
-The figures above use unrounded output. Don't commit the files.
+The figures above use unrounded output. With the proposed choices, the command would be:
+
+```bash
+uv run uk-land-value-tax-land-dataset --download \
+  --lower-level-factor 0.933 \
+  --round-gbp 1000000 --round-share 3 --round-per-dwelling-gbp 100 \
+  --output-dir out/land
+```
+
+Don't commit the files.
 
 [mc-doc]: https://github.com/PolicyEngine/microcosm/blob/5e17bc7416856b08307df402a1ba27c456112a4f/docs/uk-stock-cells-land-1524.md
 [mc-shares]: https://github.com/PolicyEngine/microcosm/blob/5e17bc7416856b08307df402a1ba27c456112a4f/packages/microcosm-build/src/microcosm/build/uk/la_land_shares.json
