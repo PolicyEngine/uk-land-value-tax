@@ -140,8 +140,15 @@ It fills the household tables, the tax rates and the seat counts. Add `--land`
 with Microcosm's `la_land_shares.json` for nine figures on land under homes, and
 `--land-provenance` with the `stock_cells.provenance.json` beside it for the
 number of private homes. Take both from the release's `land_dataset_commit`,
-because the script can't check which commit they came from. The rest, such as
-the revenue totals and the sensitivities, comes from other work. The script
+because the script can't check which commit they came from.
+
+Five figures are national totals: council tax, the land base, and stamp duty
+in total, from households and from companies. The script fills them only if
+`publish` ran with `--national-totals`, which is for the published run only.
+Without it they stay empty and the script lists them. The totals are rounded to
+the decimals the report prints, so the check of rate times land still holds.
+
+The rest, such as the sensitivities, comes from other work. The script
 lists what is still empty. `--base` takes a results file that already has those
 figures, and refuses one made for a different release. It never takes from that
 file a figure the script itself can fill, so give every input in one command.
