@@ -175,6 +175,7 @@ def publish(
     version_lookup: Callable[[str], str | None] | None = None,
     built_at: str | None = None,
     transition_params: Path | None = None,
+    national_totals: bool = False,
 ) -> dict[str, Path]:
     """Run both swaps, then write the public table and private support counts.
 
@@ -182,7 +183,7 @@ def publish(
     support counts then compare its test with the pension age test.
     """
     # policyengine is an optional dependency, needed only here.
-    from .publish import seat_group_support, write_table
+    from .publish import check_totals_method, seat_group_support, write_table
     from .transition import deferral_support, load_deferral
 
     internal_dir = ensure_internal_dir(internal_dir)
@@ -195,6 +196,8 @@ def publish(
     # Refuse before the long run, not after it.
     if not manifest.illustrative and not confirm_public:
         raise ValueError("real results need --confirm-public")
+    if national_totals:
+        check_totals_method(sdlt_method)
     verified = verify(
         manifest, data_dir, version_lookup=version_lookup or release_module.installed_version
     )
@@ -231,6 +234,7 @@ def publish(
     paths = write_table(
         results, manifest, year=year, output_dir=public_dir, constituency_names=names,
         confirm_public=confirm_public, built_at=built_at, deferral=deferral,
+        include_national_totals=national_totals,
     )
     internal_dir.mkdir(parents=True, exist_ok=True)
     parts = [

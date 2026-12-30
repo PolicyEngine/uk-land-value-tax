@@ -52,6 +52,9 @@ the home is the amount deferred plus a known share of its income. So where most
 defer, a reader can cancel council tax and land value tax between the two
 swaps, which leaves mostly stamp duty. That must pass the same rules too, and
 the deferral figure is withheld where it fails.
+
+National totals are off by default. ``national_totals`` says what they give a
+reader and what has to pass before any is written.
 """
 
 from __future__ import annotations
@@ -61,6 +64,7 @@ from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from itertools import combinations, product
+from math import fsum
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -101,6 +105,7 @@ from .constituency import (
 )
 from .release import ReleaseManifest, sha256_of
 from .simulate import SimulationResult
+from .swap import SCENARIOS
 from .transition import OWNER_OCCUPIER_TENURES, DeferralFile, regions_not_covered
 
 SCHEMA_VERSION = "3"
@@ -148,6 +153,25 @@ INCOME_TENTHS_INCOME = {
         "it, with stamp duty charged in full to this year's drawn buyers."
     ),
 }
+
+# The steps the national totals are rounded to, in pounds. They match the
+# decimals the report prints. They don't protect anyone: see national_totals.
+TOTAL_STEPS = {
+    "council_tax_gbp": 10**8,
+    "land_base_gbp": 10**10,
+    "sdlt_gbp": 10**8,
+    "household_sdlt_gbp": 10**8,
+    "company_sdlt_gbp": 10**8,
+}
+TOTAL_NOTES = [
+    "Annual amounts for Great Britain before either swap. Each total is rounded on its own to its "
+    "step in rounding_gbp, so the parts may not add up exactly.",
+    "Council tax is after council tax reduction. The land base is the one both rates apply to.",
+    "Stamp duty is residential stamp duty land tax, which only England has within Great Britain. "
+    "Main homes are charged each owner's yearly chance of buying, and that total isn't calibrated. "
+    "Second homes and leases are charged to this year's drawn buyers. Companies' stamp duty is the "
+    "part that falls on Great Britain's households as shareholders.",
+]
 
 
 def income_or_wealth_groups(tenths) -> np.ndarray:
@@ -1009,6 +1033,97 @@ def build_transitions(
     return frame, {(e.level, e.reform): e for e in estimates}
 
 
+def check_totals_method(sdlt_method: str | None) -> None:
+    """Refuse national totals beside stamp duty charged to drawn main-home buyers."""
+    if sdlt_method != "annualised":
+        raise ValueError(
+            "national totals need annualised stamp duty: with the published rates, any one of "
+            "them gives the stamp duty total, and the drawn one can rest on few buyers"
+        )
+
+
+def national_totals(
+    results: Sequence[SimulationResult], *, year: int, settings: DisclosureSettings
+) -> dict:
+    """Great Britain's council tax, land and stamp duty, if every part passes the rules.
+
+    Both tax rates are published in full and share one land base. So council tax
+    is the first rate times the land, and stamp duty is the land times the gap
+    between the rates. One total gives the others, more finely than their own
+    rounding. Leaving out only the one that fails would protect nothing, so if
+    any fails, none is written.
+
+    A total also turns published shares into amounts:
+
+    * Company land is a published share of the land. Company land and company
+      stamp duty both follow shareholdings, and their UK totals are public model
+      parameters. So a reader gets Great Britain's part of each, households' own
+      stamp duty, and Northern Ireland's part as what is left.
+    * Main-home land with a supplied value is a published share too, which leaves
+      the other land held directly.
+    * The annualised charge on main homes rests on many owners, so a reader could
+      estimate it from public tables. That leaves the stamp duty on second homes
+      and leases, which rests on the drawn buyers.
+
+    Each of these must pass the same rules as a published figure. No figure for a
+    smaller area can be solved for from the totals. Great Britain's change under
+    each swap was already known to be zero, so they only add the scale of the
+    three amounts, and no other published figure is an amount of one of them alone.
+    """
+    by_id = {result.swap.scenario.id: result for result in results}
+    second = by_id.get(SCENARIOS["B"].id)
+    if second is None or SCENARIOS["A"].id not in by_id:
+        raise ValueError("national totals need both swaps")
+    check_totals_method(second.sdlt_method)
+    if second.northern_ireland != "exclude":
+        raise ValueError("national totals cover Great Britain, so Northern Ireland must be left out")
+    if second.other_homes_sdlt is None or second.left_out is None:
+        raise ValueError("national totals need the parts of stamp duty that they are checked on")
+    arrays, left_out = second.arrays, second.left_out
+    household, company = arrays["sdlt_annualised"], arrays["residential_corporate_sdlt"]
+    totals = {
+        "council_tax_gbp": arrays["council_tax"],
+        "land_base_gbp": arrays["land_value"],
+        "sdlt_gbp": household + company,
+        "household_sdlt_gbp": household,
+        "company_sdlt_gbp": company,
+    }
+    derived = {
+        "company land": arrays["land_value"] - arrays["direct_land_value"],
+        "supplied main-home land": arrays["supplied_home_land"],
+        "other land held directly": arrays["direct_land_value"] - arrays["supplied_home_land"],
+        "stamp duty on second homes and leases": second.other_homes_sdlt,
+    }
+    checks = {name: (arrays, amounts) for name, amounts in {**totals, **derived}.items()}
+    checks["Northern Ireland's company stamp duty"] = (
+        left_out, left_out["residential_corporate_sdlt"]
+    )
+    for name, (households, amounts) in checks.items():
+        # Rounding can leave pennies where a household has none.
+        amounts = np.where(np.abs(amounts) > settings.change_tolerance, amounts, 0.0)
+        tier, _ = cell_tier(
+            family_supports(
+                households["weight"], amounts, households["source_household_id"].astype(str),
+                FAMILY_CHANGE,
+            ),
+            settings, one_area_per_record=True, noise=False,
+        )
+        if tier == WITHHELD:
+            raise DisclosureError(
+                f"national totals can't be published: {name} rests on too few survey households"
+            )
+    return {
+        "area_code": GREAT_BRITAIN_CODE,
+        "year": year,
+        **{
+            name: round(fsum(arrays["weight"] * amounts) / TOTAL_STEPS[name]) * TOTAL_STEPS[name]
+            for name, amounts in totals.items()
+        },
+        "rounding_gbp": TOTAL_STEPS,
+        "notes": TOTAL_NOTES,
+    }
+
+
 def _finished(frame: pd.DataFrame, names: Mapping[str, str]) -> pd.DataFrame:
     """Rows in a fixed order, with the name of each area."""
     frame = frame.sort_values(["level", "area_code", "reform", "outcome"])
@@ -1070,14 +1185,20 @@ def write_table(
     confirm_public: bool = False,
     built_at: str | None = None,
     deferral: DeferralFile | None = None,
+    include_national_totals: bool = False,
 ) -> dict[str, Path]:
     """Write results.csv and results.meta.json once both pass every check.
 
-    With a ``deferral`` design, also write transitions.csv.
+    With a ``deferral`` design, also write transitions.csv. With
+    ``include_national_totals``, the metadata also has ``national_totals``.
     """
     if not manifest.illustrative and not confirm_public:
         raise ValueError("real results need --confirm-public")
     settings = DisclosureSettings()
+    # First, since a refusal is quick and the table is slow.
+    totals = (
+        national_totals(results, year=year, settings=settings) if include_national_totals else None
+    )
     frame, _ = build_table(
         results, year=year, constituency_names=constituency_names, settings=settings
     )
@@ -1121,6 +1242,8 @@ def write_table(
             )
         ],
     }
+    if totals:
+        metadata["national_totals"] = totals
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=output_dir) as staging:

@@ -251,6 +251,10 @@ def test_annualised_stamp_duty_matches_a_hand_worked_swap(tmp_path):
     )
     np.testing.assert_allclose(result.arrays["council_tax"], 1_500)
     np.testing.assert_array_equal(result.arrays["residential_corporate_sdlt"], 0)
+    # The checks on national totals see the drawn purchases, and Northern Ireland.
+    np.testing.assert_allclose(result.other_homes_sdlt, [0, SECOND_HOME, 0, 0, 0, 0, LEASE])
+    assert result.left_out["source_household_id"].tolist() == ["2026:8"]
+    assert result.left_out["residential_corporate_sdlt"][0] > 0
     # £10,500 of council tax and £27,643.75 of stamp duty, on £1,907,187.50 of land.
     assert result.swap.rate == pytest.approx(0.02)
     np.testing.assert_allclose(
