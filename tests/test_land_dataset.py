@@ -401,6 +401,32 @@ def test_attribution_is_the_text_in_the_methods_note():
     assert "\n".join(quoted) == ld.ATTRIBUTION
 
 
+def test_mhclg_flags_are_only_there_with_the_comparison():
+    source = invented_source()
+    source["rows"][0][5] = ["a", "mhclg_capped:central", "scilly_imputed", "code_alias"]
+    source["rows"][1][5] = ["mhclg_missing:other"]
+    rows = main_rows(source)
+    assert rows["E99000001"]["source_flags"] == "a;code_alias"
+    assert rows["E99000002"]["source_flags"] == ""
+    described = metadata_of(source)["columns"][ld.MAIN_FILE]["source_flags"]
+    assert "MHCLG's patterns are left out" in described
+
+    rows = main_rows(source, include_comparison=True)
+    assert rows["E99000001"]["source_flags"] == (
+        "a;mhclg_capped:central;scilly_imputed;code_alias"
+    )
+    assert rows["E99000002"]["source_flags"] == "mhclg_missing:other"
+    metadata = metadata_of(source, include_comparison=True)
+    assert "left out" not in metadata["columns"][ld.MAIN_FILE]["source_flags"]
+
+
+def test_licence_notice_is_the_whole_of_the_models():
+    # sha256 of the model's LICENSE at fef94f9.
+    assert hashlib.sha256(ld.TPA_LICENCE.encode("utf-8")).hexdigest() == (
+        "4ad0c70a2318b5ce74236310b721e67a8d245826000ee80e958576b9b484abf6"
+    )
+
+
 # The pin
 
 
@@ -418,11 +444,13 @@ def test_pinned_source_records_where_it_came_from(monkeypatch):
         assert metadata["status"] == "draft"
         assert metadata["attribution"] == ld.ATTRIBUTION
         assert "awaiting legal confirmation" in metadata["attribution_status"]
+        assert metadata["tax_policy_associates_licence"] == ld.TPA_LICENCE
 
 
 def test_unpinned_source_gets_no_attribution():
     metadata = metadata_of(invented_source())
     assert metadata["attribution"] is None
+    assert metadata["tax_policy_associates_licence"] is None
     assert "isn't it" in metadata["attribution_status"]
 
 

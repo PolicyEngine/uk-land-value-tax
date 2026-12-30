@@ -63,7 +63,9 @@ COMPARISON_COLUMN = "mhclg_pattern_land_value_gbp"
 STATUS = "draft"
 # The text proposed in docs/land-dataset-methods.md. A test keeps the two equal.
 ATTRIBUTION = (
-    "Contains HM Land Registry data © Crown copyright and database right 2026. "
+    "Contains HM Land Registry data © Crown copyright and database right 2021. "
+    "This data is licensed under the Open Government Licence v3.0.\n\n"
+    "Contains HM Land Registry data © Crown copyright and database right 2020. "
     "This data is licensed under the Open Government Licence v3.0.\n\n"
     "Source: Office for National Statistics licensed under the Open Government "
     "Licence v.3.0.\n"
@@ -86,6 +88,34 @@ ATTRIBUTION = (
 )
 # Change this together with STATUS, once the text is confirmed.
 ATTRIBUTION_STATUS = "Proposed text, awaiting legal confirmation."
+# Its licence asks for the whole notice, as in the model's LICENSE at fef94f9.
+TPA_LICENCE = """\
+MIT License
+
+Copyright (c) 2026 Tax Policy Associates Limited
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+"""
+
+# The source's flags that only describe MHCLG's patterns.
+MHCLG_FLAG_PREFIX = "mhclg_"
+MHCLG_IMPUTED_FLAG = "scilly_imputed"
 
 # The source's flag for an authority that has a newer code, and the newer codes.
 OLD_CODE_FLAG = "code_alias"
@@ -366,6 +396,10 @@ def _pounds(values: np.ndarray, round_gbp: int | None) -> pd.Series:
     )
 
 
+def _is_mhclg_flag(flag: str) -> bool:
+    return flag.startswith(MHCLG_FLAG_PREFIX) or flag == MHCLG_IMPUTED_FLAG
+
+
 def main_table(
     source: LandSource,
     *,
@@ -399,7 +433,14 @@ def main_table(
             "building_value_gbp": shown_value - shown_land,
             "land_share": _share(land, value, round_share),
             "land_per_dwelling_gbp": _pounds(land_per_dwelling, round_per_dwelling_gbp),
-            "source_flags": [FLAG_SEPARATOR.join(flags) for flags in source.flags],
+            "source_flags": [
+                FLAG_SEPARATOR.join(
+                    flag
+                    for flag in flags
+                    if include_comparison or not _is_mhclg_flag(flag)
+                )
+                for flags in source.flags
+            ],
         }
     )
     if lower_level is not None:
@@ -446,8 +487,13 @@ def _attribution(pinned: bool) -> dict[str, str | None]:
                 "Left out: the text is written for the pinned source file, and this "
                 "isn't it."
             ),
+            "tax_policy_associates_licence": None,
         }
-    return {"attribution": ATTRIBUTION, "attribution_status": ATTRIBUTION_STATUS}
+    return {
+        "attribution": ATTRIBUTION,
+        "attribution_status": ATTRIBUTION_STATUS,
+        "tax_policy_associates_licence": TPA_LICENCE,
+    }
 
 
 def _source_notes(source: LandSource) -> dict[str, Any]:
@@ -520,6 +566,10 @@ def _metadata(
             "land under an authority's homes. MHCLG says its estimates \"should not "
             "be used for purposes other than policy appraisal\". Empty where the "
             "source has none."
+        )
+    else:
+        main_columns["source_flags"] += (
+            " Flags about MHCLG's patterns are left out, because no MHCLG column is here."
         )
     if round_gbp is None:
         rounding = "None. Values are as in the source"

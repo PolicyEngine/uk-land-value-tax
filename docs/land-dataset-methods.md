@@ -225,7 +225,7 @@ The flags:
 | `mhclg_capped:NAME` | In MHCLG pattern `NAME`, land was capped at home value |
 | `mhclg_missing:NAME` | MHCLG has no value in pattern `NAME` |
 
-Only the `central` pattern is exported. The flags also name eight other patterns that aren't in the files. Four of those (`density_minus_25`, `density_plus_25`, `gross_net_lower`, `gross_net_upper`) are identical to `central`, because scaling to a fixed total cancels a change that is the same everywhere. They test nothing.
+`scilly_imputed` and the two `mhclg_` flags appear only with `--include-comparison`. Only the `central` pattern is exported. The flags also name eight other patterns that aren't in the files. Four of those (`density_minus_25`, `density_plus_25`, `gross_net_lower`, `gross_net_upper`) are identical to `central`, because scaling to a fixed total cancels a change that is the same everywhere. They test nothing.
 
 ## Sources, licences and attribution
 
@@ -247,7 +247,7 @@ The estimates use published files only, and no survey microdata. UCL's linked fi
 | Valuation Office, now in HMRC, [council tax stock](https://www.gov.uk/government/statistics/council-tax-stock-of-properties-2026) | Counts, types, ages | OGL v3.0 | No statement of its own, so the OGL's general one |
 | MHCLG, [land values](https://www.gov.uk/government/publications/land-value-estimates-for-policy-appraisal-2023), [Market Value Survey](https://www.gov.uk/government/publications/market-value-survey-2024) and [energy certificate tables](https://www.gov.uk/government/statistical-data-sets/live-tables-on-energy-performance-of-buildings-certificates) | Comparison, social values, one setting | OGL v3.0 | No statement of its own, so the OGL's general one |
 | UCL, [linked price and certificate file](https://reshare.ukdataservice.ac.uk/856542/) | Floor areas, ages | CC BY 4.0 on its record. Its own licence document differs (see [point 3](#points-for-legal-confirmation)) | Citation, with a note that changes were made |
-| Tax Policy Associates, [model](https://github.com/DanNeidle/lvt_model_2026/blob/fef94f9e7a36ada25a9c29f1f6827759a12eed07/LICENSE) | Building costs | MIT | The copyright and licence notice, with copies of the software. The dataset would carry the whole notice in `metadata.json` |
+| Tax Policy Associates, [model](https://github.com/DanNeidle/lvt_model_2026/blob/fef94f9e7a36ada25a9c29f1f6827759a12eed07/LICENSE) | Building costs | MIT | The copyright and licence notice, with copies of the software. The exporter writes the whole notice to `metadata.json` |
 | Scottish Government and Northern Ireland's Department of Finance | Counts of homes, for the 0.888 share | OGL on their general copyright pages ([Scotland](https://www.gov.scot/crown-copyright/), [Northern Ireland](https://www.finance-ni.gov.uk/articles/crown-copyright-finance)); no extra terms were found on the tables' own pages | The OGL's general statement |
 
 The [OGL](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/) allows commercial and other reuse. It ends automatically if its conditions aren't met, and reuse must not suggest official status or endorsement.
@@ -315,7 +315,7 @@ uv run uk-land-value-tax-land-dataset --download --include-comparison --output-d
 The figures above use unrounded output. With the proposed choices, the command would be:
 
 ```bash
-uv run uk-land-value-tax-land-dataset --download --include-comparison \
+uv run uk-land-value-tax-land-dataset --download \
   --lower-level-factor 0.933 \
   --round-gbp 1000000 --round-share 3 --round-per-dwelling-gbp 100 \
   --output-dir out/land
