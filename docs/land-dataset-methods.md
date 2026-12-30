@@ -229,7 +229,7 @@ Only the `central` pattern is exported. The flags also name eight other patterns
 
 ## Sources, licences and attribution
 
-**This section records what each publisher's page says. It isn't legal advice.** Pages were read on 24 December 2026.
+**This section records what each publisher's page says. It isn't legal advice.** Pages were read on 24 December 2026, and HM Land Registry's two and Tax Policy Associates' licence again on 30 December.
 
 ### Which inputs are public
 
@@ -246,9 +246,9 @@ The estimates use published files only, and no survey microdata. UCL's linked fi
 | Ordnance Survey | Through the ONS lookup | OGL v3.0 for OS OpenData ([OS guide](https://www.ordnancesurvey.co.uk/customers/public-sector/public-sector-licensing/copyright-acknowledgments), written for public sector members) | "Contains OS data" statement |
 | Valuation Office, now in HMRC, [council tax stock](https://www.gov.uk/government/statistics/council-tax-stock-of-properties-2026) | Counts, types, ages | OGL v3.0 | No statement of its own, so the OGL's general one |
 | MHCLG, [land values](https://www.gov.uk/government/publications/land-value-estimates-for-policy-appraisal-2023), [Market Value Survey](https://www.gov.uk/government/publications/market-value-survey-2024) and [energy certificate tables](https://www.gov.uk/government/statistical-data-sets/live-tables-on-energy-performance-of-buildings-certificates) | Comparison, social values, one setting | OGL v3.0 | No statement of its own, so the OGL's general one |
-| UCL, [linked price and certificate file](https://reshare.ukdataservice.ac.uk/856542/) | Floor areas, ages | CC BY 4.0 | Citation, with a note that changes were made |
-| Tax Policy Associates, [model](https://github.com/DanNeidle/lvt_model_2026/blob/fef94f9e7a36ada25a9c29f1f6827759a12eed07/LICENSE) | Building costs | MIT | The copyright and licence notice, with copies of the software |
-| Scottish Government and Northern Ireland's Department of Finance | Counts of homes, for the 0.888 share | OGL on their general copyright pages ([Scotland](https://www.gov.scot/crown-copyright/), [Northern Ireland](https://www.finance-ni.gov.uk/articles/crown-copyright-finance)); the tables' own pages were not read | The OGL's general statement |
+| UCL, [linked price and certificate file](https://reshare.ukdataservice.ac.uk/856542/) | Floor areas, ages | CC BY 4.0 on its record. Its own licence document differs (see [point 3](#points-for-legal-confirmation)) | Citation, with a note that changes were made |
+| Tax Policy Associates, [model](https://github.com/DanNeidle/lvt_model_2026/blob/fef94f9e7a36ada25a9c29f1f6827759a12eed07/LICENSE) | Building costs | MIT | The copyright and licence notice, with copies of the software. The dataset would carry the whole notice in `metadata.json` |
+| Scottish Government and Northern Ireland's Department of Finance | Counts of homes, for the 0.888 share | OGL on their general copyright pages ([Scotland](https://www.gov.scot/crown-copyright/), [Northern Ireland](https://www.finance-ni.gov.uk/articles/crown-copyright-finance)); no extra terms were found on the tables' own pages | The OGL's general statement |
 
 The [OGL](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/) allows commercial and other reuse. It ends automatically if its conditions aren't met, and reuse must not suggest official status or endorsement.
 
@@ -256,7 +256,9 @@ The [OGL](https://www.nationalarchives.gov.uk/doc/open-government-licence/versio
 
 To go in the note and on the download page. The exporter already writes it to `metadata.json` for the pinned source file, marked as awaiting legal confirmation:
 
-> Contains HM Land Registry data © Crown copyright and database right 2026. This data is licensed under the Open Government Licence v3.0.
+> Contains HM Land Registry data © Crown copyright and database right 2021. This data is licensed under the Open Government Licence v3.0.
+>
+> Contains HM Land Registry data © Crown copyright and database right 2020. This data is licensed under the Open Government Licence v3.0.
 >
 > Source: Office for National Statistics licensed under the Open Government Licence v.3.0.
 > Contains OS data © Crown copyright and database right 2026.
@@ -272,14 +274,16 @@ To go in the note and on the download page. The exporter already writes it to `m
 
 ### Points for legal confirmation
 
-1. **Address data in Price Paid Data.** HM Land Registry's page says Royal Mail and Ordnance Survey permit its use for personal or non-commercial use, and to display property price information. Other uses need Royal Mail's agreement. The build uses addresses to match sales and place them in areas, but publishes none. Does that use, for a dataset others may reuse commercially, fall within the terms?
-2. **Address data in energy certificates.** The [certificate terms](https://get-energy-performance-data.communities.gov.uk/guidance/licensing-restrictions) allow address data only for purposes related to energy performance. UCL matched certificates to sales by address, and the build matches UCL's file to sales by address. Is a floor area obtained that way affected?
-3. **UCL's licence.** The record says CC BY 4.0. Microcosm's [provenance][mc-prov] records that a licence document inside the download limits some of its files, which hold address data, to non-commercial use. We have not opened that document. Which terms govern the parts used?
-4. **The year in HM Land Registry's statement.** Its pages print 2021 (Price Paid Data) and 2020 (House Price Index). The text above uses 2026, the year of the files. Should it copy the page exactly?
-5. **Northern Ireland postcodes.** ONS's lookup needs a separate licence for commercial use of these. The build uses the lookup for England and Wales only. Is a statement needed?
-6. **Scottish and Northern Irish counts.** We read only the publishers' general copyright pages, not the tables' own. Do those tables carry other terms?
-7. **The regional cost factors.** Tax Policy Associates' code labels them "BCIS regional location factors" and its base costs "BCIS/ABI-style", and its MIT licence covers its own code. BCIS (the Building Cost Information Service) sells its data. Where did both come from, and may we use figures based on them?
-8. **The dataset's own licence.** This repository has no licence file, so a release would not say what users may do. The choice has to fit the points above.
+Max is confirming these. **Points 1 to 3, 7 and 8 are open. Points 4 to 6 are settled.** The dataset is on hold until the open ones are answered.
+
+1. **Address data in Price Paid Data.** HM Land Registry's page says Royal Mail and Ordnance Survey permit its use for personal or non-commercial use, and to display property price information. Other uses need Royal Mail's agreement. The build uses addresses to match sales and place them in areas, but publishes none. The address fields used for matching come from this file, not from the energy certificates. Does that use, for a dataset others may reuse commercially, fall within the terms? We found nothing that says whether publishing averages counts as using the addresses.
+2. **Address data in energy certificates.** The [certificate terms](https://get-energy-performance-data.communities.gov.uk/guidance/licensing-restrictions) allow address data only for purposes related to energy performance. UCL matched certificates to sales by address, and the build matches UCL's file to sales by address. Does UCL's matching affect the floor areas taken from its file?
+3. **UCL's licence.** The record says CC BY 4.0. UCL's own licence document limits the address fields to non-commercial use, and puts the other fields under the Open Government Licence. Which terms govern the parts used? The build keeps using the file in the meantime.
+4. **The year in HM Land Registry's statement.** **Settled.** The text above copies both statements as printed: 2021 for Price Paid Data and 2020 for the House Price Index.
+5. **Northern Ireland postcodes.** **Settled.** ONS's lookup needs a separate licence for commercial use of these. The build uses only the rows for England and Wales, so no statement is added.
+6. **Scottish and Northern Irish counts.** **Settled.** No extra terms were found on either table. Both publishers' copyright pages give the Open Government Licence, so they are credited under it.
+7. **The building costs and regional factors.** Tax Policy Associates' code labels them "BCIS regional location factors" and its base costs "BCIS/ABI-style", and its MIT licence covers its own code. BCIS (the Building Cost Information Service) sells its data. Where did both come from, and may we use figures based on them? The regional factors could be dropped (see [Open choices](#open-choices-proposals)). The base costs would still need an answer.
+8. **The dataset's own licence.** This repository has no licence file, so a release would not say what users may do. The proposal is CC BY 4.0 for the data and MIT for the code, once points 1 to 3 and 7 are settled.
 
 ## Open choices: proposals
 
@@ -289,7 +293,8 @@ These are recommendations, not decisions.
 |---|---|---|
 | Lower-level setting | **Route (b) as ruled on 21 December: central land × 0.933** (`--lower-level-factor 0.933`) | It is the project's agreed lower level, and the results pipeline uses the same factor ([PR #30](https://github.com/PolicyEngine/uk-land-value-tax/pull/30), an open draft). See below |
 | Rounding | **Land and home values to the nearest £1 million** (`--round-gbp 1000000`), shares to 3 decimals (`--round-share 3`), land per dwelling to the nearest £100 (`--round-per-dwelling-gbp 100`) | Whole pounds suggest precision the method lacks. No authority's land moves by more than 0.1%. Use all three together: `--round-gbp` alone leaves shares unrounded, and they can give back the unrounded values. Land per dwelling divides the rounded land, so it moves most where homes are fewest |
-| Comparison column | **Include it** (`--include-comparison`) | [microcosm#1521](https://github.com/PolicyEngine/microcosm/issues/1521) lists it as part of the finished dataset, and it shows how much the spread depends on method. Its definition should sit beside it |
+| Comparison column | **Leave it out,** and keep the comparison in this note | MHCLG says its estimates "should not be used for purposes other than policy appraisal". [microcosm#1521](https://github.com/PolicyEngine/microcosm/issues/1521) lists the column as part of the finished dataset, so this would change that plan. `--include-comparison` still writes it for our own checks |
+| Regional cost factors | **Drop them,** if María agrees to do the same in the next full build | Their source is unclear (point 7), and they change little. Without them (`regional_flat`) the total for England and Wales is the same, 300 of the 318 authorities move by less than 5%, and the largest fall is 12%. The central setting still uses them, so dropping them needs a change to the exporter or to Microcosm's central setting |
 | Release date | **February 2027, in month 4 of issue #20's timeline, and only once four conditions are met** | The conditions: legal points 1 to 3, 7 and 8 answered; the national level confirmed, or labelled provisional in the files; the attribution text confirmed; this note approved |
 
 **Why not `target_b`?** Microcosm's names for the two are close ("target (b)" and "route (b)"), but they differ:
