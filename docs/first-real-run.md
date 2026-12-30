@@ -137,6 +137,8 @@ bash scripts/check_report.sh --pdf report/build/main.pdf
 
 - The dataset needs a new full build with microcosm#2225, and the runs must be done again on it.
 - The final check refuses second-swap shares from `drawn` stamp duty.
+- The terms of the survey data must be confirmed to allow the release.
+- María must confirm the national land level. The [ruling of 21 December](https://github.com/PolicyEngine/microcosm/issues/2123#issuecomment-7916979674) set it "for now", and the land base depends on it.
 - Every figure in the table below must be filled.
 - The report quotes some figures from one Microcosm build. A new build means reading them again.
 - Someone must approve the exact files in `report/release.json`. No such file exists, so the final check (`check_report.sh --final`) always fails today.
@@ -153,7 +155,7 @@ bash scripts/check_report.sh --pdf report/build/main.pdf
 | The constituency map | No | #34, or #41 for bands |
 | Land under homes and number of homes | Yes | Microcosm's public land files |
 | Land compared with public UK totals | Yes, with #48 | `comparison_sources.json` |
-| Revenue replaced and the land base in pounds | No | #50 and #52 can add them, once Max agrees to release them |
+| Revenue replaced and the land base in pounds | No | #50 and #52 add them on the published run, with `--national-totals`. That option refuses `drawn` stamp duty, so a rehearsal can't fill them |
 | Households deferring, and tax paid and deferred in total | No | Need disclosure checks first |
 | Land held by households as a share of the sector's total | No | Other work |
 | Results on MHCLG's land pattern | No | A separate run |
