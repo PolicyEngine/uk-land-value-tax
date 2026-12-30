@@ -1,0 +1,25 @@
+{
+  "design": "deferral",
+  "illustrative": true,
+  "description": "Illustrative pension age test from the D13 proposal, for internal comparison only: publish refuses it. Owner-occupiers with someone over State Pension age may defer the part of the land value tax on their main home above 10% of household net income, the same amount rule as the tax share test. Not a decision.",
+  "scenario": "council_tax_swap",
+  "rate": "revenue_neutral",
+  "eligibility": {
+    "owner_occupier": true,
+    "age_or_income": {
+      "pension_age": true,
+      "income_below": null,
+      "join": "or"
+    },
+    "tax_above_share_of_income": null,
+    "land_value_floor": null
+  },
+  "deferred_amount": {
+    "mode": "above_share_of_income",
+    "share_of_income": 0.1
+  },
+  "interest": {
+    "annual_rate": 0.0,
+    "year_one_accrual_fraction": 0.5
+  }
+}

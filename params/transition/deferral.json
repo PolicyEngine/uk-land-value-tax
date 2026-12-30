@@ -1,0 +1,21 @@
+{
+  "design": "deferral",
+  "illustrative": true,
+  "description": "Illustrative tax share test from the D13 proposal, and the one design that can be published. Owner-occupiers may defer the part of the land value tax on their main home above 10% of household net income. They still owe the deferred amount. It assumes the whole swap happens at once. Not a decision.",
+  "scenario": "council_tax_swap",
+  "rate": "revenue_neutral",
+  "eligibility": {
+    "owner_occupier": true,
+    "age_or_income": null,
+    "tax_above_share_of_income": 0.1,
+    "land_value_floor": null
+  },
+  "deferred_amount": {
+    "mode": "above_share_of_income",
+    "share_of_income": null
+  },
+  "interest": {
+    "annual_rate": 0.0,
+    "year_one_accrual_fraction": 0.5
+  }
+}
