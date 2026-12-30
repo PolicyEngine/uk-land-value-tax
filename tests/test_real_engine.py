@@ -186,7 +186,10 @@ OWNER_COLUMNS = {
     "council_tax_band": "E",
     "additional_residential_property_purchased": 0.0,
     "rent": 0.0,
+    # What stamp duty charges a lease on. policyengine-uk replaced the first input
+    # with the second, where -1 means none is given. Each version ignores the other.
     "cumulative_residential_rent": 0.0,
+    "new_residential_lease_rent_net_present_value_reported": -1.0,
     "mortgage_interest_repayment": 0.0,
     "mortgage_capital_repayment": 0.0,
 }
@@ -213,7 +216,8 @@ BUYERS.loc[1, "additional_residential_property_purchased"] = 200_000.0
 BUYERS.loc[6, [
     "tenure_type", "main_residence_value", "main_residence_land_value", "owned_land",
     "rent", "cumulative_residential_rent",
-]] = ["RENT_PRIVATELY", 0.0, 0.0, 107_187.5, 5_000.0, 130_000.0]
+    "new_residential_lease_rent_net_present_value_reported",
+]] = ["RENT_PRIVATELY", 0.0, 0.0, 107_187.5, 5_000.0, 130_000.0, 130_000.0]
 # All companies belong to Northern Ireland, so no company duty reaches the swap.
 BUYERS.loc[7, "corporate_wealth"] = 10_000.0
 BUYER_PEOPLE = pd.DataFrame(
