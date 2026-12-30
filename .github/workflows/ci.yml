@@ -37,7 +37,7 @@ jobs:
         run: python -m pip install -e '.[dev,simulation]'
 
       - name: Run the engine adapter and the published table on made-up households
-        run: pytest -q tests/test_real_engine.py tests/test_publish.py
+        run: pytest -q tests/test_real_engine.py tests/test_publish.py tests/test_preflight.py
 
   dashboard:
     runs-on: ubuntu-latest

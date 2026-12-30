@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -11,8 +12,14 @@ from pathlib import Path
 import pandas as pd
 
 from . import release as release_module
-from .constituency import build_internal_table
-from .release import CONSTITUENCY_NAMES_ROLE, VerifiedRelease, load_manifest, verify
+from .constituency import CONSTITUENCY_CODE_PATTERN, build_internal_table
+from .release import (
+    CONSTITUENCY_NAMES_ROLE,
+    ReleaseManifest,
+    VerifiedRelease,
+    load_manifest,
+    verify,
+)
 from .sdlt import DEFAULT_SDLT_METHOD
 from .simulate import (
     DEFAULT_NORTHERN_IRELAND,
@@ -70,6 +77,32 @@ def ensure_internal_dir(output_dir: Path) -> Path:
     return resolved
 
 
+def check_writable(directory: Path) -> None:
+    """Refuse a folder that can't be written to, before a long run and not after it."""
+    directory = Path(directory).expanduser().resolve()
+    existing = next(each for each in (directory, *directory.parents) if each.exists())
+    if not existing.is_dir() or not os.access(existing, os.W_OK | os.X_OK):
+        raise OutputLocationError(f"can't write to {directory}")
+
+
+def check_public_dir(public_dir: Path, deferral: object) -> None:
+    """Refuse a folder for the public table that is private, or holds an old deferral file."""
+    if INTERNAL_DIR_NAME in Path(public_dir).expanduser().resolve().parts:
+        raise OutputLocationError("write the public table outside .internal/")
+    if not deferral and (Path(public_dir) / "transitions.csv").exists():
+        raise ValueError("remove the old transitions.csv, which these results wouldn't match")
+
+
+def check_confirmed(manifest: ReleaseManifest, confirm_public: bool) -> None:
+    if not manifest.illustrative and not confirm_public:
+        raise ValueError("real results need --confirm-public")
+
+
+def check_named(manifest: ReleaseManifest) -> None:
+    if not manifest.illustrative and manifest.file_with_role(CONSTITUENCY_NAMES_ROLE) is None:
+        raise ValueError("real results need a constituency_names file in the manifest")
+
+
 def load_constituency_names(verified: VerifiedRelease) -> dict[str, str] | None:
     path = verified.path_for_role(CONSTITUENCY_NAMES_ROLE)
     if path is None:
@@ -80,6 +113,8 @@ def load_constituency_names(verified: VerifiedRelease) -> dict[str, str] | None:
         raise ValueError(f"constituency names file lacks columns: {sorted(missing)}")
     if frame["code"].duplicated().any():
         raise ValueError("constituency names file repeats a code")
+    if malformed := sum(not CONSTITUENCY_CODE_PATTERN.match(str(code)) for code in frame["code"]):
+        raise ValueError(f"constituency names file has {malformed} malformed codes")
     return dict(zip(frame["code"], frame["name"]))
 
 
@@ -186,21 +221,18 @@ def publish(
     from .transition import deferral_support, load_deferral
 
     internal_dir = ensure_internal_dir(internal_dir)
-    if INTERNAL_DIR_NAME in Path(public_dir).expanduser().resolve().parts:
-        raise OutputLocationError("write the public table outside .internal/")
     deferral = load_deferral(transition_params) if transition_params else None
-    if not deferral and (Path(public_dir) / "transitions.csv").exists():
-        raise ValueError("remove the old transitions.csv, which these results wouldn't match")
-    manifest = load_manifest(manifest_path)
     # Refuse before the long run, not after it.
-    if not manifest.illustrative and not confirm_public:
-        raise ValueError("real results need --confirm-public")
+    check_public_dir(public_dir, deferral)
+    check_writable(public_dir)
+    check_writable(internal_dir)
+    manifest = load_manifest(manifest_path)
+    check_confirmed(manifest, confirm_public)
+    check_named(manifest)
     verified = verify(
         manifest, data_dir, version_lookup=version_lookup or release_module.installed_version
     )
     names = load_constituency_names(verified)
-    if names is None and not manifest.illustrative:
-        raise ValueError("real results need a constituency_names file in the manifest")
     results = simulate_scenarios(
         verified,
         tuple(SCENARIOS.values()),

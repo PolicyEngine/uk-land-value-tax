@@ -96,12 +96,12 @@ from .constituency import (
     NATION_CODES,
     NATIONAL_NAMES,
     REGION_NAMES,
-    nation_of,
+    check_constituency_names,
     validate_table_arrays,
 )
 from .release import ReleaseManifest, sha256_of
 from .simulate import SimulationResult
-from .transition import OWNER_OCCUPIER_TENURES, DeferralFile, regions_not_covered
+from .transition import OWNER_OCCUPIER_TENURES, DeferralFile, check_home_land, regions_not_covered
 
 SCHEMA_VERSION = "3"
 AXES = ("income", "wealth")
@@ -759,16 +759,11 @@ def build_table(
     The estimates hold unrounded figures. Never write them to a public file.
     """
     arrays = _checked_arrays(results)
-    names = {
-        code: name for code, name in (constituency_names or {}).items()
-        if nation_of(code) != NATION_CODES["N"]
-    }
-    if names:
-        present = set(arrays["constituency"][arrays["weight"] > 0])
-        if missing := len(set(names) - present):
-            raise ValueError(f"{missing} named constituencies have no households")
-        if unknown := len(present - set(names)):
-            raise ValueError(f"{unknown} constituencies missing from the names lookup")
+    names = {}
+    if constituency_names:
+        names = check_constituency_names(
+            constituency_names, arrays["constituency"], arrays["weight"]
+        )
 
     base = arrays["baseline_net_income"]
     reformed = {result.swap.scenario.id: _reformed_income(result, base) for result in results}
@@ -892,9 +887,7 @@ def build_transitions(
     design = deferral.run(result.arrays)
     if design.swap.rate != result.swap.rate:
         raise ValueError("deferral must use the static swap's rate")
-    not_covered = regions_not_covered(result.arrays)
-    if set(not_covered) == set(arrays["region"][arrays["weight"] > 0]):
-        raise ValueError("no main home has a land value, so nobody can defer")
+    not_covered = check_home_land(result.arrays)
     reform = f"{scenario}.deferral"
     before = reformed[scenario]
     after = before + design.amount_deferred

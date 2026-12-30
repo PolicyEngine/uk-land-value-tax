@@ -221,6 +221,28 @@ class Engine(Protocol):
     ) -> EngineRun: ...
 
 
+def dataset_file_problems(
+    path: Path, household_columns, file_year: int, dataset_year: int | None, year: int
+) -> list[str]:
+    """What the file must say about itself, because policyengine-uk would only guess."""
+    problems = []
+    if dataset_year is not None and dataset_year != file_year:
+        problems.append(
+            f"the manifest's dataset_year is {dataset_year}, but the file holds {file_year}"
+        )
+    if year < file_year:
+        # policyengine-uk would use a default for every household, without a warning.
+        problems.append(f"the results are for {year}, before the file's year, {file_year}")
+    # policyengine-uk fills either gap without a warning: it assumes savings
+    # interest includes ISA interest, and ignores the supplied land.
+    isa_income = import_module("policyengine_uk.data.isa_income")
+    if isa_income.read_h5_contract(path) is isa_income.MISSING_CONTRACT:
+        problems.append("the file doesn't say whether savings interest includes ISA interest")
+    if HOME_LAND in household_columns and HOME_LAND_SUPPLIED not in household_columns:
+        problems.append(f"the file has {HOME_LAND} but not {HOME_LAND_SUPPLIED}")
+    return problems
+
+
 class _PolicyEngineUKRun:
     def __init__(self, simulation, year: int, household: pd.DataFrame, data_year: int):
         self.data_year = data_year
@@ -288,18 +310,11 @@ class PolicyEngineUKEngine:
 
         dataset = UKSingleYearDataset(file_path=str(dataset_path))
         file_year = int(str(dataset.time_period)[:4])
-        if dataset_year is not None and dataset_year != file_year:
-            raise ValueError(
-                f"the manifest's dataset_year is {dataset_year}, but the file holds {file_year}"
-            )
         household = dataset.household.copy()
-        # policyengine-uk fills either gap without a warning: it assumes savings
-        # interest includes ISA interest, and ignores the supplied land.
-        isa_income = import_module("policyengine_uk.data.isa_income")
-        if isa_income.read_h5_contract(dataset_path) is isa_income.MISSING_CONTRACT:
-            raise ValueError("the file doesn't say whether savings interest includes ISA interest")
-        if HOME_LAND in household and HOME_LAND_SUPPLIED not in household:
-            raise ValueError(f"the file has {HOME_LAND} but not {HOME_LAND_SUPPLIED}")
+        if problems := dataset_file_problems(
+            dataset_path, household, file_year, dataset_year, year
+        ):
+            raise ValueError("; ".join(problems))
         parameters = dict(reform or {})
         if home_land_factor != 1:
             if HOME_LAND in household:
@@ -476,6 +491,18 @@ def revenue_from(run: EngineRun, terms: Mapping[str, int]) -> np.ndarray:
     return revenue
 
 
+def tenures(run: EngineRun) -> np.ndarray:
+    return np.array(
+        [TENURE_CATEGORIES.get(str(value), "other") for value in run.calculate("tenure_type")],
+        dtype=object,
+    )
+
+
+def supplied_home_land(run: EngineRun) -> np.ndarray:
+    """Main-home land, where the dataset says it supplies it."""
+    return household_values(run, HOME_LAND) * (household_values(run, HOME_LAND_SUPPLIED) != 0)
+
+
 def baseline_arrays(run: EngineRun, clone_id_multiplier: int | None, land_variable: str) -> dict:
     """The shared household arrays from a finished baseline run."""
     constituency = run.household_column(CONSTITUENCY_COLUMN)
@@ -494,9 +521,6 @@ def baseline_arrays(run: EngineRun, clone_id_multiplier: int | None, land_variab
     elif not np.array_equal(dataset_ids, model_ids):
         raise ValueError("the engine's household order differs from the dataset's")
     region = regions(run)
-    tenure = [
-        TENURE_CATEGORIES.get(str(value), "other") for value in run.calculate("tenure_type")
-    ]
     arrays = {
         name: np.asarray(run.calculate(variable), dtype=np.float64)
         for name, variable in BASELINE_VARIABLES.items()
@@ -509,10 +533,9 @@ def baseline_arrays(run: EngineRun, clone_id_multiplier: int | None, land_variab
             "region": region,
             "source_household_id": source_ids,
             "land_value": np.asarray(run.calculate(land_variable), dtype=np.float64),
-            "supplied_home_land": household_values(run, HOME_LAND)
-            * (household_values(run, HOME_LAND_SUPPLIED) != 0),
+            "supplied_home_land": supplied_home_land(run),
             "head_age": head_ages(run),
-            "tenure": np.array(tenure, dtype=object),
+            "tenure": tenures(run),
             "is_pension_age": np.asarray(run.calculate("is_SP_age"), dtype=np.float64) > 0,
         }
     )
@@ -641,6 +664,13 @@ def simulate(
     )[0]
 
 
+def check_options(sdlt_method: str, home_land_factor: float) -> None:
+    if sdlt_method not in SDLT_METHODS:
+        raise ValueError(f"unknown stamp duty method {sdlt_method!r}; choose from {SDLT_METHODS}")
+    if not (np.isfinite(home_land_factor) and home_land_factor > 0):
+        raise ValueError("the home land factor must be finite and positive")
+
+
 def simulate_scenarios(
     release: VerifiedRelease,
     scenarios: tuple[SwapScenario, ...],
@@ -661,10 +691,7 @@ def simulate_scenarios(
     stamp duty measures it on main homes, and has no effect on other swaps.
     ``allow_sdlt_gap`` accepts annualised and drawn totals that are far apart.
     """
-    if sdlt_method not in SDLT_METHODS:
-        raise ValueError(f"unknown stamp duty method {sdlt_method!r}; choose from {SDLT_METHODS}")
-    if not (np.isfinite(home_land_factor) and home_land_factor > 0):
-        raise ValueError("the home land factor must be finite and positive")
+    check_options(sdlt_method, home_land_factor)
     if northern_ireland == "replace_domestic_rates":
         raise NotImplementedError("replace_domestic_rates is not built yet")
     if northern_ireland != "exclude":
