@@ -168,7 +168,7 @@ Real data needs `--confirm-public`.
 
 #### National totals
 
-`--national-totals` adds Great Britain's totals to `results.meta.json`, under `national_totals`: council tax after reductions, the land base, and residential stamp duty in total, from households and from companies. It is off by default, because these amounts aren't agreed for release. Without it the files don't change by a byte. `results.csv` is the same either way.
+`--national-totals` adds Great Britain's totals to `results.meta.json`, under `national_totals`: council tax after reductions, the land base, and residential stamp duty in total, from households and from companies. It is off by default. Use it for the published run, once a release is approved. Without it the files don't change by a byte. `results.csv` is the same either way.
 
 Money totals are rounded to £100 million and land to £10 billion, the decimals the report prints. The steps are in the metadata. Rate times land equals revenue within that rounding. The rounding doesn't protect anyone. The metadata gives both rates in full, on one land base, so any one total gives the others:
 
