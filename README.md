@@ -88,6 +88,8 @@ uv run uk-land-value-tax-land-dataset --download --output-dir out/land
 
 Use `--input PATH` instead of `--download` for a local copy. The command stops if the file isn't the pinned one, unless you pass `--allow-unpinned`. `--settings`, `--lower-level`, `--round-gbp` and `--include-comparison` change what the files hold; `--help` explains them. Don't commit the output.
 
+[docs/tpa-cross-check.md](docs/tpa-cross-check.md) compares these values with Tax Policy Associates' open model. `uv run uk-land-value-tax-tpa-cross-check --output-dir out/tpa` reruns the comparison.
+
 ## Deployment
 
 The dashboard is deployed on [Vercel](https://vercel.com) and updates automatically on pushes to `main`. The Vercel project is configured with:
